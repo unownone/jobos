@@ -699,19 +699,11 @@ func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session ag
 	return nil, errString("skill not found")
 }
 
-func (s *Server) toolRecordUse(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, kind, name string) (gin.H, error) {
+func (s *Server) toolRecordUse(_ *gin.Context, _ agentflow.Grant, session agentflow.AgentSession, kind, name string) (gin.H, error) {
+	// In-memory session audit only. Durable skill load counts come from
+	// get_skill / read_skill (noteSkillLoad). Agents that follow the usual
+	// read_skill then record_use path must not double-increment use_count.
 	use := s.flow().RecordUse(session.ID, kind, name)
-	if strings.EqualFold(kind, "skill") && strings.TrimSpace(name) != "" {
-		skills, err := s.DB.ListSkills(c.Request.Context(), grant.AccountID, "", "", "")
-		if err == nil {
-			for _, skill := range skills {
-				if skill.Slug == name || skill.Name == name || skill.ID == name {
-					s.noteSkillLoad(c, grant, skill, session.Label)
-					break
-				}
-			}
-		}
-	}
 	return gin.H{"id": use.ID, "kind": use.Kind, "name": use.Name, "session_id": use.SessionID, "created_at": use.CreatedAt}, nil
 }
 
