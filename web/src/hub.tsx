@@ -71,6 +71,41 @@ function jobLink(job: Pick<JobRow, "url" | "apply_url">): string {
 }
 
 /** Short board label for a posting URL — origin name, not the full path. */
+/** Common multi-part public suffixes so fallback labels skip "co"/"com". */
+const MULTI_PART_SUFFIXES = [
+  "co.uk",
+  "org.uk",
+  "ac.uk",
+  "gov.uk",
+  "com.au",
+  "net.au",
+  "org.au",
+  "co.in",
+  "com.br",
+  "co.jp",
+  "co.za",
+  "com.sg",
+  "com.mx",
+  "co.nz",
+  "com.cn",
+];
+
+function registrableName(host: string): string {
+  const parts = host.split(".").filter(Boolean);
+  for (const suffix of MULTI_PART_SUFFIXES) {
+    const n = suffix.split(".").length;
+    if (parts.length <= n) continue;
+    if (parts.slice(-n).join(".") !== suffix) continue;
+    const base = parts[parts.length - n - 1];
+    return base.charAt(0).toUpperCase() + base.slice(1);
+  }
+  if (parts.length >= 2) {
+    const base = parts[parts.length - 2];
+    return base.charAt(0).toUpperCase() + base.slice(1);
+  }
+  return host || "Link";
+}
+
 function jobOriginLabel(raw: string): string {
   const href = raw.trim();
   if (!href) return "";
@@ -86,14 +121,14 @@ function jobOriginLabel(raw: string): string {
     [/(^|\.)wellfound\.com$/, "Wellfound"],
     [/(^|\.)angel\.co$/, "Wellfound"],
     [/(^|\.)greenhouse\.io$/, "Greenhouse"],
+    [/(^|\.)boards\.greenhouse\.io$/, "Greenhouse"],
     [/(^|\.)lever\.co$/, "Lever"],
+    [/(^|\.)jobs\.lever\.co$/, "Lever"],
     [/(^|\.)ashbyhq\.com$/, "Ashby"],
     [/(^|\.)workday\.com$/, "Workday"],
     [/(^|\.)myworkdayjobs\.com$/, "Workday"],
-    [/(^|\.)indeed\.com$/, "Indeed"],
-    [/(^|\.)glassdoor\.com$/, "Glassdoor"],
-    [/(^|\.)boards\.greenhouse\.io$/, "Greenhouse"],
-    [/(^|\.)jobs\.lever\.co$/, "Lever"],
+    [/(^|\.)indeed\.(com|co\.uk|ca|com\.au)$/, "Indeed"],
+    [/(^|\.)glassdoor\.(com|co\.uk|ca|com\.au)$/, "Glassdoor"],
     [/(^|\.)remoteok\.com$/, "RemoteOK"],
     [/(^|\.)ycombinator\.com$/, "YC"],
     [/(^|\.)workatastartup\.com$/, "Work at a Startup"],
@@ -103,12 +138,7 @@ function jobOriginLabel(raw: string): string {
   for (const [pattern, label] of known) {
     if (pattern.test(host)) return label;
   }
-  const parts = host.split(".").filter(Boolean);
-  if (parts.length >= 2) {
-    const base = parts[parts.length - 2];
-    return base.charAt(0).toUpperCase() + base.slice(1);
-  }
-  return host || "Link";
+  return registrableName(host);
 }
 
 function jobStatusKey(job: JobRow): string {
