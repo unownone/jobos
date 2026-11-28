@@ -219,12 +219,12 @@ describe("join pending", () => {
   });
 
   it("does not pending redeem when the secret is missing", async () => {
-    const user = userEvent.setup();
     window.history.pushState({}, "", "/join/inv1");
     fetchApi.mockResolvedValue({});
     renderJoin();
-    await user.click(screen.getByRole("button", { name: "Redeem invite" }));
-    expect(screen.getByRole("button", { name: "Redeem invite" })).toHaveAccessibleName("Redeem invite");
+    const redeem = screen.getByRole("button", { name: "Redeem invite" });
+    expect(redeem).toHaveAccessibleName("Redeem invite");
+    expect(redeem).toBeDisabled();
     expect(screen.getByText(/missing the secret/i)).toBeInTheDocument();
     expect(fetchApi).not.toHaveBeenCalled();
   });

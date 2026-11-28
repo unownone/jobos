@@ -2188,7 +2188,7 @@ export function Join() {
         {secret ? (
           <p className="banner info">Invite secret detected in the URL.</p>
         ) : (
-          <p className="banner warn">Missing ?s= secret in this URL. Sharing apps often strip query params — open the original full link, or use MCP paste from Invites.</p>
+          <p className="banner warn">This URL is missing the secret (?s=…). Sharing apps often strip query params — open the original full link, or use MCP paste from Invites.</p>
         )}
         <input id="name" placeholder="bot name" value={name} onChange={(e) => setName(e.target.value)} disabled={busy.pending("redeem")} />
         <input id="model" placeholder="model" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy.pending("redeem")} />
@@ -2196,7 +2196,7 @@ export function Join() {
         <input id="bed" placeholder="bed" value={bed} onChange={(e) => setBed(e.target.value)} disabled={busy.pending("redeem")} />
         <input id="provider" placeholder="provider" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={busy.pending("redeem")} />
         <input id="capabilities" placeholder="capabilities" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} disabled={busy.pending("redeem")} />
-        <PendingButton type="submit" pending={busy.pending("redeem")} pendingLabel="Redeeming…">
+        <PendingButton type="submit" pending={busy.pending("redeem")} disabled={!secret} pendingLabel="Redeeming…">
           Redeem invite
         </PendingButton>
         {key ? (
