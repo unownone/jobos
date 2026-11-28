@@ -770,7 +770,7 @@ Create `web/src/onboarding-pending.test.tsx`. Mock `./api` the same way as Task 
 Tests:
 
 1. Deferred `api` means `getByRole("status")` has text `Loading profile…` in `.sr-only`, and `queryByLabelText(/full name/i)` is null. The region `[data-pending-region="profile"]` has `aria-busy="true"`.
-2. Resolve `api` with `{ yaml: "" }`. The Full name field appears. Click `Save profile` with empty fields. The button stays named `Save profile` and enabled (validation did not start a task). The error text `Name, email, a title, and a target location are required` is shown.
+2. Resolve `api` with yaml that has a name and email and nothing else (`name: Ada Lovelace` and `email: ada@example.com`). Non-empty yaml loads the existing profile editor, so `Save profile` is on screen and titles and locations are still empty. Click `Save profile`. The button stays named `Save profile` and enabled (validation did not start a task). The error text `Name, email, a title, and a target location are required` is shown. Do not call PUT. A blank `{ yaml: "" }` stays on step 1, which has Continue and no Save. Do not add a Save button to step 1. That would be new product behavior.
 3. Resolve candidate yaml:
 
 ```text
