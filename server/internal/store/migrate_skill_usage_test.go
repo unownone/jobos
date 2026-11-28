@@ -15,15 +15,8 @@ func TestSchemaSQLDoesNotIndexSkillsLastUsedBeforeAlter(t *testing.T) {
 	}
 }
 
-// Reproduces prod migrate failure: existing skills table without last_used_at,
-// then schemaSQL used to CREATE INDEX skills_last_used_idx before ALTER ADD.
-func TestMigrateAddsSkillUsageOnLegacySkillsTable(t *testing.T) {
-	raw := postgresTestURL(t)
-	p := openIsolatedPostgres(t, raw)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	// Legacy shape: skills without use_count / last_used_at (pre-#63).
+func seedLegacySkillsTable(t *testing.T, p *Postgres, ctx context.Context) {
+	t.Helper()
 	_, err := p.pool.Exec(ctx, `
 		CREATE TABLE skills (
 			id TEXT PRIMARY KEY,
@@ -52,6 +45,43 @@ func TestMigrateAddsSkillUsageOnLegacySkillsTable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert legacy row: %v", err)
 	}
+}
+
+func skillUsageSchemaPresent(t *testing.T, p *Postgres, ctx context.Context) (cols bool, usesTable bool, idx bool) {
+	t.Helper()
+	err := p.pool.QueryRow(ctx, `
+		SELECT
+			EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'skills' AND column_name = 'use_count'
+			)
+			AND EXISTS (
+				SELECT 1 FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = 'skills' AND column_name = 'last_used_at'
+			),
+			EXISTS (
+				SELECT 1 FROM information_schema.tables
+				WHERE table_schema = current_schema() AND table_name = 'skill_uses'
+			),
+			EXISTS (
+				SELECT 1 FROM pg_indexes
+				WHERE schemaname = current_schema() AND indexname = 'skills_last_used_idx'
+			)`).Scan(&cols, &usesTable, &idx)
+	if err != nil {
+		t.Fatalf("schema probe: %v", err)
+	}
+	return cols, usesTable, idx
+}
+
+// Reproduces prod migrate failure: existing skills table without last_used_at,
+// then schemaSQL used to CREATE INDEX skills_last_used_idx before ALTER ADD.
+func TestMigrateAddsSkillUsageOnLegacySkillsTable(t *testing.T) {
+	raw := postgresTestURL(t)
+	p := openIsolatedPostgres(t, raw)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	seedLegacySkillsTable(t, p, ctx)
 
 	if err := p.Migrate(ctx); err != nil {
 		t.Fatalf("Migrate on legacy skills table: %v", err)
@@ -59,7 +89,7 @@ func TestMigrateAddsSkillUsageOnLegacySkillsTable(t *testing.T) {
 
 	var useCount int
 	var lastUsed string
-	err = p.pool.QueryRow(ctx, `SELECT use_count, last_used_at FROM skills WHERE id='sk_legacy'`).Scan(&useCount, &lastUsed)
+	err := p.pool.QueryRow(ctx, `SELECT use_count, last_used_at FROM skills WHERE id='sk_legacy'`).Scan(&useCount, &lastUsed)
 	if err != nil {
 		t.Fatalf("select usage columns: %v", err)
 	}
@@ -67,13 +97,77 @@ func TestMigrateAddsSkillUsageOnLegacySkillsTable(t *testing.T) {
 		t.Fatalf("defaults: use_count=%d last_used_at=%q", useCount, lastUsed)
 	}
 
-	var skillUsesExists bool
-	err = p.pool.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM information_schema.tables
-			WHERE table_schema = current_schema() AND table_name = 'skill_uses'
-		)`).Scan(&skillUsesExists)
-	if err != nil || !skillUsesExists {
-		t.Fatalf("skill_uses missing: exists=%v err=%v", skillUsesExists, err)
+	cols, usesTable, idx := skillUsageSchemaPresent(t, p, ctx)
+	if !cols || !usesTable || !idx {
+		t.Fatalf("after up: cols=%v uses=%v idx=%v", cols, usesTable, idx)
+	}
+}
+
+// TestMigrateSkillUsageUpDownRoundTrip proves the skill-usage migration is
+// reversible on a real test DB: legacy → up → data → down → up again.
+func TestMigrateSkillUsageUpDownRoundTrip(t *testing.T) {
+	raw := postgresTestURL(t)
+	p := openIsolatedPostgres(t, raw)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	seedLegacySkillsTable(t, p, ctx)
+
+	// UP
+	if err := p.Migrate(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	cols, usesTable, idx := skillUsageSchemaPresent(t, p, ctx)
+	if !cols || !usesTable || !idx {
+		t.Fatalf("after up: cols=%v uses=%v idx=%v", cols, usesTable, idx)
+	}
+	if err := p.RecordSkillUse(ctx, "acc1", "sk_legacy", "agent_1", "discovery", "2026-11-29T00:00:00Z"); err != nil {
+		t.Fatalf("record use after up: %v", err)
+	}
+	var useCount int
+	if err := p.pool.QueryRow(ctx, `SELECT use_count FROM skills WHERE id='sk_legacy'`).Scan(&useCount); err != nil {
+		t.Fatalf("use_count after record: %v", err)
+	}
+	if useCount != 1 {
+		t.Fatalf("use_count=%d want 1", useCount)
+	}
+
+	// DOWN
+	if err := p.MigrateSkillUsageDown(ctx); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	cols, usesTable, idx = skillUsageSchemaPresent(t, p, ctx)
+	if cols || usesTable || idx {
+		t.Fatalf("after down want all false: cols=%v uses=%v idx=%v", cols, usesTable, idx)
+	}
+	// Skills row must survive the down.
+	var slug string
+	if err := p.pool.QueryRow(ctx, `SELECT slug FROM skills WHERE id='sk_legacy'`).Scan(&slug); err != nil {
+		t.Fatalf("skills row missing after down: %v", err)
+	}
+	if slug != "legacy" {
+		t.Fatalf("slug=%q", slug)
+	}
+	// Second down is idempotent.
+	if err := p.MigrateSkillUsageDown(ctx); err != nil {
+		t.Fatalf("down again: %v", err)
+	}
+
+	// UP again
+	if err := p.Migrate(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	cols, usesTable, idx = skillUsageSchemaPresent(t, p, ctx)
+	if !cols || !usesTable || !idx {
+		t.Fatalf("after second up: cols=%v uses=%v idx=%v", cols, usesTable, idx)
+	}
+	if err := p.pool.QueryRow(ctx, `SELECT use_count FROM skills WHERE id='sk_legacy'`).Scan(&useCount); err != nil {
+		t.Fatalf("use_count after second up: %v", err)
+	}
+	if useCount != 0 {
+		t.Fatalf("use_count after re-up=%d want 0 (usage table was dropped)", useCount)
+	}
+	if err := p.RecordSkillUse(ctx, "acc1", "sk_legacy", "agent_2", "apply", "2026-11-29T01:00:00Z"); err != nil {
+		t.Fatalf("record use after second up: %v", err)
 	}
 }
