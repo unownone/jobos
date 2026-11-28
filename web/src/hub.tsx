@@ -799,6 +799,10 @@ export function Board({ me }: { me: SessionMe }) {
   const [connections, setConnections] = useState(0);
   const [working, setWorking] = useState(0);
   const [sharedToken, setSharedToken] = useState(false);
+  const [booted, setBooted] = useState(false);
+  const busy = useKeyedPending();
+
+  const jobsRegionBusy = busy.pending("jobs") || busy.pending("save") || busy.pending("pause") || busy.pending("resume");
 
   const statusCounts = useMemo(() => countByStatus(jobs), [jobs]);
   const stoppedCount = useMemo(() => jobs.filter((job) => job.stopped).length, [jobs]);
@@ -890,14 +894,20 @@ export function Board({ me }: { me: SessionMe }) {
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
-    load().catch((err) => {
-      setLoaded(true);
-      if (isCandidateRequired(err)) {
-        setNeedsCandidate(true);
-        setError("Onboard the candidate profile before the board can load jobs.");
-        return;
+    void busy.run("jobs", async () => {
+      try {
+        await load();
+      } catch (err) {
+        setLoaded(true);
+        if (isCandidateRequired(err)) {
+          setNeedsCandidate(true);
+          setError("Onboard the candidate profile before the board can load jobs.");
+          return;
+        }
+        setError(errMessage(err));
+      } finally {
+        setBooted(true);
       }
-      setError(errMessage(err));
     });
     const source = new EventSource("/api/stream", { withCredentials: true });
     source.onopen = () => setLive(true);
@@ -938,38 +948,56 @@ export function Board({ me }: { me: SessionMe }) {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || !selected) return;
-    const body: Record<string, unknown> = {
-      company: draft.company,
-      title: draft.title,
-      notes: draft.notes,
-      status: draft.status,
-      url: draft.url,
-      apply_url: draft.apply_url,
-    };
-    if (draft.status === "rejected") {
-      body.rejection = { by: draft.rejection_by, company_remarks: draft.company_remarks, user_remarks: draft.user_remarks };
-    }
-    const data = await api<{ job: JobRow }>(`/api/jobs/${selected}`, { method: "PATCH", body: JSON.stringify(body) });
-    const rows = await load();
-    const fresh = rows.find((job) => job.id === data.job.id) || data.job;
-    open(fresh);
-    setSide("Saved");
+    await busy.run("save", async () => {
+      try {
+        const body: Record<string, unknown> = {
+          company: draft.company,
+          title: draft.title,
+          notes: draft.notes,
+          status: draft.status,
+          url: draft.url,
+          apply_url: draft.apply_url,
+        };
+        if (draft.status === "rejected") {
+          body.rejection = { by: draft.rejection_by, company_remarks: draft.company_remarks, user_remarks: draft.user_remarks };
+        }
+        const data = await api<{ job: JobRow }>(`/api/jobs/${selected}`, { method: "PATCH", body: JSON.stringify(body) });
+        const rows = await load();
+        const fresh = rows.find((job) => job.id === data.job.id) || data.job;
+        open(fresh);
+        setSide("Saved");
+      } catch (err) {
+        setSide(errMessage(err));
+      }
+    });
   }
 
   async function confirmPause() {
-    await api(`/api/jobs/${selected}/pause`, { method: "POST", body: JSON.stringify({ reason: pauseReason }) });
-    setPauseReason("");
-    setPausing(false);
-    const rows = await load();
-    const fresh = rows.find((job) => job.id === selected);
-    if (fresh) open(fresh);
+    await busy.run("pause", async () => {
+      try {
+        await api(`/api/jobs/${selected}/pause`, { method: "POST", body: JSON.stringify({ reason: pauseReason }) });
+        setPauseReason("");
+        setPausing(false);
+        const rows = await load();
+        const fresh = rows.find((job) => job.id === selected);
+        if (fresh) open(fresh);
+      } catch (err) {
+        setSide(errMessage(err));
+      }
+    });
   }
 
   async function resume() {
-    await api(`/api/jobs/${selected}/resume`, { method: "POST", body: "{}" });
-    const rows = await load();
-    const fresh = rows.find((job) => job.id === selected);
-    if (fresh) open(fresh);
+    await busy.run("resume", async () => {
+      try {
+        await api(`/api/jobs/${selected}/resume`, { method: "POST", body: "{}" });
+        const rows = await load();
+        const fresh = rows.find((job) => job.id === selected);
+        if (fresh) open(fresh);
+      } catch (err) {
+        setSide(errMessage(err));
+      }
+    });
   }
 
   return (
@@ -1000,6 +1028,7 @@ export function Board({ me }: { me: SessionMe }) {
             </div>
           </header>
 
+          {booted ? (
           <section className={`metric-strip ${jobs.length ? "" : "metric-strip-ready"}`.trim()} aria-label="Board summary">
             <div className="metric">
               <span className="metric-value">{jobs.length}</span>
@@ -1047,6 +1076,7 @@ export function Board({ me }: { me: SessionMe }) {
               <span className="metric-label">Agent-ready</span>
             </div>
           </section>
+          ) : null}
 
           <div className="row toolbar board-toolbar">
             <input id="q" value={q} placeholder="Search company, title, or URL" onChange={(e) => setQ(e.target.value)} />
@@ -1085,14 +1115,30 @@ export function Board({ me }: { me: SessionMe }) {
                 <option value={20}>20 / page</option>
               </select>
             </label>
-            <button id="refresh" type="button" className="quiet" onClick={() => load().catch((err) => setError(errMessage(err)))}>Refresh</button>
+            <PendingButton
+              id="refresh"
+              className="quiet"
+              pending={busy.pending("jobs") && booted}
+              disabled={!booted || busy.pending("save") || busy.pending("pause") || busy.pending("resume")}
+              pendingLabel="Refreshing…"
+              onClick={() => { void busy.run("jobs", () => load().catch((err) => setError(errMessage(err)))); }}
+            >
+              Refresh
+            </PendingButton>
           </div>
           {error ? <p className="error">{error}</p> : null}
 
-          {!loaded ? (
-            <p className="muted">Loading jobs…</p>
+          {!booted ? (
+            <div data-pending-region="jobs" aria-busy="true">
+              <Scaffold rows={6} label="Loading jobs…" />
+            </div>
           ) : !jobs.length ? (
-            <section className="board-empty" aria-label="Empty board">
+            <section
+              className="board-empty"
+              aria-label="Empty board"
+              data-pending-region="jobs"
+              aria-busy={jobsRegionBusy ? true : undefined}
+            >
               <div className="board-empty-hero card-panel">
                 <h3>No jobs on the board yet</h3>
                 <p className="muted">Mint a discovery invite, redeem it from an agent with a browser, and shortlisted roles show up in this list automatically.</p>
@@ -1123,7 +1169,11 @@ export function Board({ me }: { me: SessionMe }) {
               </div>
             </section>
           ) : (
-            <div className="split board-split">
+            <div
+              className="split board-split"
+              data-pending-region="jobs"
+              aria-busy={jobsRegionBusy ? true : undefined}
+            >
               <div className="job-table-wrap card-panel">
                 {!filteredJobs.length ? (
                   <p className="muted board-filter-empty">No jobs match these filters.</p>
@@ -1209,14 +1259,14 @@ export function Board({ me }: { me: SessionMe }) {
                   <label>Your remarks<textarea id="f_user_remarks" value={draft.user_remarks} onChange={(e) => setDraft({ ...draft, user_remarks: e.target.value })} /></label>
                   <p id="sideErr">{side}</p>
                   <div className="row">
-                    <button id="saveBtn" type="submit">Save</button>
-                    <button id="pauseBtn" type="button" className="quiet" onClick={() => setPausing(true)}>Pause</button>
-                    <button id="resumeBtn" type="button" className="quiet" onClick={resume}>Resume</button>
+                    <PendingButton id="saveBtn" type="submit" pending={busy.pending("save")} disabled={busy.pending("pause") || busy.pending("resume")} pendingLabel="Saving…">Save</PendingButton>
+                    <PendingButton id="pauseBtn" className="quiet" disabled={busy.pending("save") || busy.pending("pause") || busy.pending("resume")} onClick={() => setPausing(true)}>Pause</PendingButton>
+                    <PendingButton id="resumeBtn" className="quiet" pending={busy.pending("resume")} disabled={busy.pending("save") || busy.pending("pause")} pendingLabel="Resuming…" onClick={() => { void resume(); }}>Resume</PendingButton>
                   </div>
                   {pausing ? (
                     <div className="row">
                       <input id="laneReason" value={pauseReason} placeholder="Why pause" onChange={(e) => setPauseReason(e.target.value)} />
-                      <button id="laneConfirm" type="button" onClick={confirmPause}>Confirm pause</button>
+                      <PendingButton id="laneConfirm" pending={busy.pending("pause")} disabled={busy.pending("save") || busy.pending("resume")} pendingLabel="Pausing…" onClick={() => { void confirmPause(); }}>Confirm pause</PendingButton>
                     </div>
                   ) : null}
                 </form>
