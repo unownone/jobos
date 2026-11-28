@@ -85,7 +85,9 @@ func TestScanSkillNullOwnerUserID(t *testing.T) {
 	row := stubRow{vals: []any{
 		"sk_1", "shared", "demo-skill", "Demo", "skill", "discovery", `["source"]`, "shared",
 		nil, // owner_user_id NULL
-		"approved", "cursor", "# body", "seed", 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z",
+		"approved", "cursor", "# body", "seed", 1,
+		nil, nil, // use_count, last_used_at
+		"2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z",
 	}}
 	s, err := scanSkill(row)
 	if err != nil {
@@ -97,12 +99,15 @@ func TestScanSkillNullOwnerUserID(t *testing.T) {
 	if s.Slug != "demo-skill" || s.Status != "approved" {
 		t.Fatalf("unexpected skill: %+v", s)
 	}
+	if s.UseCount != 0 {
+		t.Fatalf("UseCount=%d, want 0", s.UseCount)
+	}
 }
 
 func TestScanSkillNullSoftColumns(t *testing.T) {
 	row := stubRow{vals: []any{
 		"sk_2", nil, nil, nil, nil, nil, nil, nil,
-		nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	}}
 	s, err := scanSkill(row)
 	if err != nil {

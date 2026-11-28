@@ -170,8 +170,38 @@ type FreshInvite = {
 type AgentRow = { id: string; display_name?: string; track?: string; kind?: string };
 type AgentNamed = { name?: string; track?: string; last_seen?: string; last_work_at?: string };
 type AgentGrant = { id: string; name?: string; client_name?: string; live?: boolean; shared?: boolean; last_used_at?: string; agents?: AgentNamed[] };
-type SkillRow = { id: string; slug?: string; name?: string; tags?: string[]; status?: string; scope?: string };
-type McpRow = { id: string; slug?: string; name?: string; kind?: string; status?: string; source?: string };
+type SkillRow = {
+  id: string;
+  slug?: string;
+  name?: string;
+  tags?: string[];
+  status?: string;
+  scope?: string;
+  body?: string;
+  role?: string;
+  origin?: string;
+  version?: number;
+  use_count?: number;
+  last_used_at?: string;
+  updated_at?: string;
+};
+type SkillUseRow = {
+  agent_user_id?: string;
+  agent_label?: string;
+  load_count?: number;
+  last_used_at?: string;
+};
+type McpRow = {
+  id: string;
+  slug?: string;
+  name?: string;
+  kind?: string;
+  status?: string;
+  source?: string;
+  install?: string;
+  notes?: string;
+  auth?: string;
+};
 type CandidateStatus = {
   onboarded?: boolean;
   resume_present?: boolean;
@@ -1325,30 +1355,122 @@ export function Users({ me }: { me: SessionMe }) {
   );
 }
 
+const SKILL_STATUSES = ["approved", "draft", "recorded", "proctoring", "rejected", "retired"] as const;
+const REGISTRY_PAGE_SIZES = [10, 20] as const;
+
+function parseSkillTags(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.map(String);
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return raw.trim() ? raw.split(",").map((t) => t.trim()).filter(Boolean) : [];
+    }
+  }
+  return [];
+}
+
 export function Skills({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
   const [tag, setTag] = useState("");
+  const [status, setStatus] = useState("");
+  const [used, setUsed] = useState("");
+  const [sort, setSort] = useState("name");
+  const [q, setQ] = useState("");
+  const [pageSize, setPageSize] = useState<number>(10);
+  const [skillPage, setSkillPage] = useState(0);
+  const [mcpPage, setMcpPage] = useState(0);
+  const [mcpQ, setMcpQ] = useState("");
   const [skills, setSkills] = useState<SkillRow[]>([]);
+  const [skillTotal, setSkillTotal] = useState(0);
   const [mcps, setMcps] = useState<McpRow[]>([]);
+  const [mcpTotal, setMcpTotal] = useState(0);
+  const [selectedId, setSelectedId] = useState("");
+  const [detail, setDetail] = useState<SkillRow | null>(null);
+  const [uses, setUses] = useState<SkillUseRow[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [editStatus, setEditStatus] = useState("draft");
+  const [editTags, setEditTags] = useState("");
+  const [mcpDetail, setMcpDetail] = useState<McpRow | null>(null);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [needsCandidate, setNeedsCandidate] = useState(false);
   const [cand, setCand] = useState<CandidateStatus | null>(null);
 
-  async function load(next = tag) {
-    const [skillData, mcpData] = await Promise.all([
-      api<{ skills?: SkillRow[] }>(`/api/registry/skills${next ? `?tag=${encodeURIComponent(next)}` : ""}`),
-      api<{ mcps?: McpRow[] }>("/api/registry/mcps"),
-    ]);
-    setSkills(skillData.skills || []);
-    setMcps(mcpData.mcps || []);
+  const skillPageCount = Math.max(1, Math.ceil(skillTotal / pageSize) || 1);
+  const mcpPageCount = Math.max(1, Math.ceil(mcpTotal / pageSize) || 1);
+  const currentSkillPage = Math.min(skillPage, skillPageCount - 1);
+  const currentMcpPage = Math.min(mcpPage, mcpPageCount - 1);
+
+  async function loadSkills(opts?: { page?: number; size?: number }) {
+    const size = opts?.size ?? pageSize;
+    const page = opts?.page ?? currentSkillPage;
+    const params = new URLSearchParams();
+    params.set("limit", String(size));
+    params.set("offset", String(page * size));
+    if (tag) params.set("tag", tag);
+    if (status) params.set("status", status);
+    if (used) params.set("used", used);
+    if (sort) params.set("sort", sort);
+    if (q.trim()) params.set("q", q.trim());
+    const skillData = await api<{ skills?: SkillRow[]; total?: number }>(`/api/registry/skills?${params}`);
+    const rows = (skillData.skills || []).map((s) => ({ ...s, tags: parseSkillTags(s.tags) }));
+    setSkills(rows);
+    setSkillTotal(skillData.total ?? rows.length);
+    setSkillPage(page);
     setNeedsCandidate(false);
     setError("");
   }
 
+  async function loadMcps(opts?: { page?: number; size?: number }) {
+    const size = opts?.size ?? pageSize;
+    const page = opts?.page ?? currentMcpPage;
+    const params = new URLSearchParams();
+    params.set("limit", String(size));
+    params.set("offset", String(page * size));
+    if (mcpQ.trim()) params.set("q", mcpQ.trim());
+    const mcpData = await api<{ mcps?: McpRow[]; total?: number; count?: number }>(`/api/registry/mcps?${params}`);
+    const rows = mcpData.mcps || [];
+    setMcps(rows);
+    setMcpTotal(mcpData.total ?? mcpData.count ?? rows.length);
+    setMcpPage(page);
+  }
+
+  async function loadAll() {
+    await Promise.all([loadSkills({ page: 0 }), loadMcps({ page: 0 })]);
+  }
+
+  async function openSkill(id: string) {
+    setSelectedId(id);
+    setMcpDetail(null);
+    setEditing(false);
+    const data = await api<{ skill?: SkillRow; uses?: SkillUseRow[] }>(`/api/registry/skills/${encodeURIComponent(id)}`);
+    const skill = data.skill ? { ...data.skill, tags: parseSkillTags(data.skill.tags) } : null;
+    setDetail(skill);
+    setUses(data.uses || []);
+    if (skill) {
+      setEditName(skill.name || skill.slug || "");
+      setEditBody(skill.body || "");
+      setEditStatus(skill.status || "draft");
+      setEditTags((skill.tags || []).join(", "));
+    }
+  }
+
+  async function openMcp(id: string) {
+    setSelectedId("");
+    setDetail(null);
+    setUses([]);
+    setEditing(false);
+    const data = await api<{ mcp?: McpRow }>(`/api/registry/mcps/${encodeURIComponent(id)}`);
+    setMcpDetail(data.mcp || null);
+  }
+
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
-    load("").catch((err) => {
+    loadAll().catch((err) => {
       if (isCandidateRequired(err)) {
         setNeedsCandidate(true);
         setError("Onboard the candidate before the skill registry opens.");
@@ -1356,15 +1478,56 @@ export function Skills({ me }: { me: SessionMe }) {
       }
       setError(errMessage(err));
     });
+    // initial load only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (skillPage !== currentSkillPage) setSkillPage(currentSkillPage);
+  }, [skillPageCount, currentSkillPage, skillPage]);
+
+  useEffect(() => {
+    if (mcpPage !== currentMcpPage) setMcpPage(currentMcpPage);
+  }, [mcpPageCount, currentMcpPage, mcpPage]);
 
   async function seed() {
     try {
       const data = await api<{ seeded?: number }>("/api/registry/seed", { method: "POST", body: "{}" });
       setMsg(`Seeded ${data.seeded ?? 0} registry rows`);
-      await load(tag);
+      await loadAll();
     } catch (err) {
       setError(errMessage(err));
+    }
+  }
+
+  async function saveSkill() {
+    if (!detail) return;
+    try {
+      const tags = editTags.split(",").map((t) => t.trim()).filter(Boolean);
+      const data = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(detail.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editName.trim(),
+          body: editBody,
+          status: editStatus,
+          tags,
+        }),
+      });
+      setMsg(`Saved ${data.skill?.slug || data.skill?.name || detail.id}`);
+      setEditing(false);
+      await loadSkills({ page: currentSkillPage });
+      await openSkill(detail.id);
+    } catch (err) {
+      setError(errMessage(err));
+    }
+  }
+
+  function formatWhen(raw?: string) {
+    if (!raw) return "never";
+    try {
+      return new Date(raw).toLocaleString("en-IN", { timeZone: "Asia/Calcutta" }) + " IST";
+    } catch {
+      return raw;
     }
   }
 
@@ -1373,7 +1536,7 @@ export function Skills({ me }: { me: SessionMe }) {
       <CandidateGateBanner status={cand} />
       <div className="card-panel">
         <h2>Skills & MCPs</h2>
-        <p className="muted">Shared starters agents load by tag. Seed once after a fresh Hub, then filter.</p>
+        <p className="muted">Search, filter, preview, and edit registry entries. Usage counts rise when agents load a skill.</p>
         {needsCandidate ? (
           <div className="empty-state">
             <p className="error">{error}</p>
@@ -1381,42 +1544,208 @@ export function Skills({ me }: { me: SessionMe }) {
           </div>
         ) : (
           <>
-            <div className="row toolbar">
-              <select id="tag" value={tag} onChange={(e) => setTag(e.target.value)}>
-                <option value="">all</option>
-                <option value="source">source</option>
-                <option value="apply">apply</option>
-                <option value="outreach">outreach</option>
-                <option value="research">research</option>
-                <option value="maintain">maintain</option>
-              </select>
-              <button id="reload" type="button" onClick={() => load(tag).catch((err) => setError(errMessage(err)))}>Reload</button>
+            <div className="row board-toolbar">
+              <label className="board-filter">
+                <span className="sr-only">Search skills</span>
+                <input
+                  id="skill-q"
+                  type="search"
+                  placeholder="Search skills by name"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") loadSkills({ page: 0 }).catch((err) => setError(errMessage(err)));
+                  }}
+                />
+              </label>
+              <label className="board-filter">
+                <span className="sr-only">Tag</span>
+                <select id="tag" value={tag} onChange={(e) => setTag(e.target.value)}>
+                  <option value="">all tags</option>
+                  <option value="source">source</option>
+                  <option value="apply">apply</option>
+                  <option value="outreach">outreach</option>
+                  <option value="research">research</option>
+                  <option value="maintain">maintain</option>
+                </select>
+              </label>
+              <label className="board-filter">
+                <span className="sr-only">Status</span>
+                <select id="skill-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="">all states</option>
+                  {SKILL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </label>
+              <label className="board-filter">
+                <span className="sr-only">Usage</span>
+                <select id="skill-used" value={used} onChange={(e) => setUsed(e.target.value)}>
+                  <option value="">used + unused</option>
+                  <option value="used">used</option>
+                  <option value="unused">unused</option>
+                </select>
+              </label>
+              <label className="board-filter">
+                <span className="sr-only">Sort</span>
+                <select id="skill-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+                  <option value="name">name</option>
+                  <option value="updated">updated</option>
+                  <option value="last_used">last used</option>
+                  <option value="use_count">use count</option>
+                </select>
+              </label>
+              <label className="board-filter">
+                <span className="sr-only">Page size</span>
+                <select value={pageSize} onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setPageSize(next);
+                  Promise.all([
+                    loadSkills({ page: 0, size: next }),
+                    loadMcps({ page: 0, size: next }),
+                  ]).catch((err) => setError(errMessage(err)));
+                }}>
+                  {REGISTRY_PAGE_SIZES.map((n) => <option key={n} value={n}>{n}/page</option>)}
+                </select>
+              </label>
+              <button id="reload" type="button" onClick={() => {
+                loadSkills({ page: 0 }).catch((err) => setError(errMessage(err)));
+                loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)));
+              }}>Apply</button>
               <button id="seed" type="button" onClick={seed}>Seed</button>
             </div>
             <p id="msg" className="live">{msg}</p>
             {error ? <p className="error">{error}</p> : null}
-            <h3>Skills</h3>
-            <ul id="skills" className="registry-list">
-              {skills.map((skill) => (
-                <li key={skill.id}>
-                  <strong>{skill.slug || skill.name}</strong>
-                  <span className="muted"> {skill.scope || "shared"} · {skill.status || "approved"}</span>
-                  <div className="tag-row">{(skill.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
-                </li>
-              ))}
-            </ul>
-            {!skills.length ? <p className="muted">No skills yet. Click Seed.</p> : null}
-            <h3>MCPs</h3>
-            <ul id="mcps" className="registry-list">
-              {mcps.map((mcp) => (
-                <li key={mcp.id}>
-                  <strong>{mcp.slug || mcp.name || mcp.id}</strong>
-                  <span className="muted"> {mcp.kind || "mcp"} · {mcp.status || "adopted"}</span>
-                  {mcp.source ? <div className="mono small">{mcp.source}</div> : null}
-                </li>
-              ))}
-            </ul>
-            {!mcps.length ? <p className="muted">No MCPs yet. Seed loads mcp.example.json when the Hub repo root is set.</p> : null}
+
+            <div className="registry-layout">
+              <div className="registry-list-pane">
+                <h3>Skills <span className="muted mono small">{skillTotal}</span></h3>
+                <ul id="skills" className="registry-list">
+                  {skills.map((skill) => (
+                    <li key={skill.id} className={selectedId === skill.id ? "is-selected" : undefined}>
+                      <button type="button" className="registry-row-btn" onClick={() => openSkill(skill.id).catch((err) => setError(errMessage(err)))}>
+                        <span className="registry-row-title">
+                          <strong>{skill.slug || skill.name}</strong>
+                          <span className="muted"> {skill.scope || "shared"} · {skill.status || "approved"}</span>
+                        </span>
+                        <span className="registry-row-meta muted">
+                          {skill.use_count ?? 0} loads · last {formatWhen(skill.last_used_at)}
+                        </span>
+                        <div className="tag-row">{(skill.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {!skills.length ? <p className="muted">No skills match. Adjust filters or Seed.</p> : null}
+                <div className="row board-pager">
+                  <button type="button" disabled={currentSkillPage <= 0} onClick={() => loadSkills({ page: currentSkillPage - 1 }).catch((err) => setError(errMessage(err)))}>Prev</button>
+                  <span className="muted">Page {currentSkillPage + 1} / {skillPageCount}</span>
+                  <button type="button" disabled={currentSkillPage >= skillPageCount - 1} onClick={() => loadSkills({ page: currentSkillPage + 1 }).catch((err) => setError(errMessage(err)))}>Next</button>
+                </div>
+
+                <h3>MCPs <span className="muted mono small">{mcpTotal}</span></h3>
+                <div className="row board-toolbar">
+                  <label className="board-filter">
+                    <span className="sr-only">Search MCPs</span>
+                    <input
+                      type="search"
+                      placeholder="Search MCPs"
+                      value={mcpQ}
+                      onChange={(e) => setMcpQ(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)));
+                      }}
+                    />
+                  </label>
+                  <button type="button" onClick={() => loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)))}>Search</button>
+                </div>
+                <ul id="mcps" className="registry-list">
+                  {mcps.map((mcp) => (
+                    <li key={mcp.id} className={mcpDetail?.id === mcp.id ? "is-selected" : undefined}>
+                      <button type="button" className="registry-row-btn" onClick={() => openMcp(mcp.id).catch((err) => setError(errMessage(err)))}>
+                        <strong>{mcp.slug || mcp.name || mcp.id}</strong>
+                        <span className="muted"> {mcp.kind || "mcp"} · {mcp.status || "adopted"}</span>
+                        {mcp.source ? <div className="mono small">{mcp.source}</div> : null}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {!mcps.length ? <p className="muted">No MCPs match. Seed loads mcp.example.json when the Hub repo root is set.</p> : null}
+                <div className="row board-pager">
+                  <button type="button" disabled={currentMcpPage <= 0} onClick={() => loadMcps({ page: currentMcpPage - 1 }).catch((err) => setError(errMessage(err)))}>Prev</button>
+                  <span className="muted">Page {currentMcpPage + 1} / {mcpPageCount}</span>
+                  <button type="button" disabled={currentMcpPage >= mcpPageCount - 1} onClick={() => loadMcps({ page: currentMcpPage + 1 }).catch((err) => setError(errMessage(err)))}>Next</button>
+                </div>
+              </div>
+
+              <div className="registry-detail-pane">
+                {detail ? (
+                  <>
+                    <div className="row" style={{ justifyContent: "space-between", gap: "0.5rem" }}>
+                      <h3>{detail.slug || detail.name}</h3>
+                      <button type="button" className="button quiet" onClick={() => setEditing((v) => !v)}>
+                        {editing ? "Cancel edit" : "Edit"}
+                      </button>
+                    </div>
+                    <p className="muted">
+                      {detail.scope || "shared"} · {detail.status || "approved"} · v{detail.version ?? 1}
+                      {detail.origin ? ` · ${detail.origin}` : ""}
+                    </p>
+                    <p className="mono small">{detail.use_count ?? 0} loads · last used {formatWhen(detail.last_used_at)}</p>
+                    <div className="tag-row">{(detail.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
+
+                    {editing ? (
+                      <form className="registry-edit" onSubmit={(e) => { e.preventDefault(); saveSkill().catch((err) => setError(errMessage(err))); }}>
+                        <label>
+                          Name
+                          <input value={editName} onChange={(e) => setEditName(e.target.value)} required />
+                        </label>
+                        <label>
+                          Status
+                          <select value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
+                            {SKILL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                          </select>
+                        </label>
+                        <label>
+                          Tags (comma-separated)
+                          <input value={editTags} onChange={(e) => setEditTags(e.target.value)} />
+                        </label>
+                        <label>
+                          Body
+                          <textarea rows={16} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
+                        </label>
+                        <button type="submit">Save skill</button>
+                      </form>
+                    ) : (
+                      <pre className="registry-preview">{detail.body || "(empty body)"}</pre>
+                    )}
+
+                    <h4>Usage by agent</h4>
+                    {uses.length ? (
+                      <ul className="registry-use-list">
+                        {uses.map((u, i) => (
+                          <li key={`${u.agent_user_id}-${u.agent_label}-${i}`}>
+                            <strong>{u.agent_label || u.agent_user_id || "agent"}</strong>
+                            <span className="muted"> · {u.load_count ?? 0} loads · last {formatWhen(u.last_used_at)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted">No agent loads recorded yet.</p>
+                    )}
+                  </>
+                ) : mcpDetail ? (
+                  <>
+                    <h3>{mcpDetail.slug || mcpDetail.name || mcpDetail.id}</h3>
+                    <p className="muted">{mcpDetail.kind || "mcp"} · {mcpDetail.status || "adopted"}</p>
+                    {mcpDetail.source ? <p className="mono small">{mcpDetail.source}</p> : null}
+                    {mcpDetail.install ? <pre className="registry-preview">{mcpDetail.install}</pre> : null}
+                    {mcpDetail.notes ? <p>{mcpDetail.notes}</p> : null}
+                    {mcpDetail.auth ? <p className="muted">Auth: {mcpDetail.auth}</p> : null}
+                  </>
+                ) : (
+                  <p className="muted">Select a skill or MCP to preview.</p>
+                )}
+              </div>
+            </div>
           </>
         )}
       </div>
