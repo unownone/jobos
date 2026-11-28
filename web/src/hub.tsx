@@ -70,6 +70,77 @@ function jobLink(job: Pick<JobRow, "url" | "apply_url">): string {
   return (job.apply_url || job.url || "").trim();
 }
 
+/** Short board label for a posting URL — origin name, not the full path. */
+/** Common multi-part public suffixes so fallback labels skip "co"/"com". */
+const MULTI_PART_SUFFIXES = [
+  "co.uk",
+  "org.uk",
+  "ac.uk",
+  "gov.uk",
+  "com.au",
+  "net.au",
+  "org.au",
+  "co.in",
+  "com.br",
+  "co.jp",
+  "co.za",
+  "com.sg",
+  "com.mx",
+  "co.nz",
+  "com.cn",
+];
+
+function registrableName(host: string): string {
+  const parts = host.split(".").filter(Boolean);
+  for (const suffix of MULTI_PART_SUFFIXES) {
+    const n = suffix.split(".").length;
+    if (parts.length <= n) continue;
+    if (parts.slice(-n).join(".") !== suffix) continue;
+    const base = parts[parts.length - n - 1];
+    return base.charAt(0).toUpperCase() + base.slice(1);
+  }
+  if (parts.length >= 2) {
+    const base = parts[parts.length - 2];
+    return base.charAt(0).toUpperCase() + base.slice(1);
+  }
+  return host || "Link";
+}
+
+function jobOriginLabel(raw: string): string {
+  const href = raw.trim();
+  if (!href) return "";
+  let host = "";
+  try {
+    host = new URL(href.includes("://") ? href : `https://${href}`).hostname.toLowerCase();
+  } catch {
+    return "Link";
+  }
+  host = host.replace(/^www\./, "");
+  const known: [RegExp, string][] = [
+    [/(^|\.)linkedin\.com$/, "LinkedIn"],
+    [/(^|\.)wellfound\.com$/, "Wellfound"],
+    [/(^|\.)angel\.co$/, "Wellfound"],
+    [/(^|\.)greenhouse\.io$/, "Greenhouse"],
+    [/(^|\.)boards\.greenhouse\.io$/, "Greenhouse"],
+    [/(^|\.)lever\.co$/, "Lever"],
+    [/(^|\.)jobs\.lever\.co$/, "Lever"],
+    [/(^|\.)ashbyhq\.com$/, "Ashby"],
+    [/(^|\.)workday\.com$/, "Workday"],
+    [/(^|\.)myworkdayjobs\.com$/, "Workday"],
+    [/(^|\.)indeed\.(com|co\.uk|ca|com\.au)$/, "Indeed"],
+    [/(^|\.)glassdoor\.(com|co\.uk|ca|com\.au)$/, "Glassdoor"],
+    [/(^|\.)remoteok\.com$/, "RemoteOK"],
+    [/(^|\.)ycombinator\.com$/, "YC"],
+    [/(^|\.)workatastartup\.com$/, "Work at a Startup"],
+    [/(^|\.)hiring\.cafe$/, "Hiring.cafe"],
+    [/(^|\.)hiringcafe\.com$/, "Hiring.cafe"],
+  ];
+  for (const [pattern, label] of known) {
+    if (pattern.test(host)) return label;
+  }
+  return registrableName(host);
+}
+
 function jobStatusKey(job: JobRow): string {
   return job.stopped ? "stopped" : (job.status || "discovered");
 }
@@ -938,7 +1009,7 @@ export function Board({ me }: { me: SessionMe }) {
                         <tr>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("company")}>Company{sortKey === "company" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("title")}>Title{sortKey === "title" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
-                          <th>URL</th>
+                          <th>Source</th>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("status")}>Status{sortKey === "status" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                         </tr>
                       </thead>
@@ -960,7 +1031,7 @@ export function Board({ me }: { me: SessionMe }) {
                                     title={link}
                                     onClick={(e) => e.stopPropagation()}
                                   >
-                                    {link.replace(/^https?:\/\//, "").slice(0, 42)}{link.replace(/^https?:\/\//, "").length > 42 ? "…" : ""}
+                                    {jobOriginLabel(link)}
                                   </a>
                                 ) : (
                                   <span className="muted">—</span>
