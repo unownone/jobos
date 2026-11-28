@@ -65,13 +65,17 @@ describe("onboarding pending", () => {
         <Onboarding me={{ actor: "ada", role: "admin" }} />
       </MemoryRouter>,
     );
-    gate.resolve({ yaml: "" });
+    gate.resolve({
+      yaml: `name: Ada Lovelace
+email: ada@example.com`,
+    });
     await screen.findByLabelText(/full name/i);
     const save = screen.getByRole("button", { name: "Save profile" });
     await user.click(save);
     expect(save).toHaveAccessibleName("Save profile");
     expect(save).toBeEnabled();
     expect(screen.getByText("Name, email, a title, and a target location are required")).toBeInTheDocument();
+    expect(fetchApi.mock.calls.some((call) => call[0] === "/api/candidate" && call[1]?.method === "PUT")).toBe(false);
   });
 
   it("labels save while PUT is in flight and recovers on failure", async () => {

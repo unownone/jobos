@@ -696,18 +696,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
                   <PendingButton type="button" className="quiet" disabled={busy.any} id={`back${step - 1}`} onClick={() => setStep(step - 1)}>Back</PendingButton>
                 ) : null}
                 {!reviewing && !editAll && step === 1 ? (
-                  <>
-                    <PendingButton id="to2" type="button" disabled={busy.any} onClick={() => advance(1)}>Continue</PendingButton>
-                    <PendingButton
-                      id="save"
-                      type="submit"
-                      pending={busy.pending("save")}
-                      disabled={busy.any}
-                      pendingLabel="Saving…"
-                    >
-                      Save profile
-                    </PendingButton>
-                  </>
+                  <PendingButton id="to2" type="button" disabled={busy.any} onClick={() => advance(1)}>Continue</PendingButton>
                 ) : null}
                 {!reviewing && !editAll && step === 3 ? (
                   <PendingButton
