@@ -153,7 +153,7 @@ func (s *Server) createJob(c *gin.Context) {
 }
 
 func jobFromMap(account, id string, body map[string]any) store.Job {
-	j := store.Job{AccountID: account, ID: id, Company: str(body, "company"), Title: str(body, "title"), Location: str(body, "location"), Remote: str(body, "remote"), URL: str(body, "url"), ApplyURL: str(body, "apply_url"), ApplyKind: str(body, "apply_kind"), ATS: str(body, "ats"), ReqID: str(body, "req_id"), Notes: str(body, "notes"), Description: str(body, "description"), Expectations: str(body, "expectations"), Pay: str(body, "pay"), PostedAt: str(body, "posted_at"), StopReason: str(body, "stop_reason")}
+	j := store.Job{AccountID: account, ID: id, Company: str(body, "company"), Title: str(body, "title"), Status: str(body, "status"), Location: str(body, "location"), Remote: str(body, "remote"), URL: str(body, "url"), ApplyURL: str(body, "apply_url"), ApplyKind: str(body, "apply_kind"), ATS: str(body, "ats"), ReqID: str(body, "req_id"), Notes: str(body, "notes"), Description: str(body, "description"), Expectations: str(body, "expectations"), Pay: str(body, "pay"), PostedAt: str(body, "posted_at"), StopReason: str(body, "stop_reason")}
 	j.Sources = jsonField(body, "sources", "[]")
 	j.Owners = jsonField(body, "owners", "{}")
 	j.ApplyPacket = jsonField(body, "apply_packet", "{}")
@@ -466,7 +466,8 @@ func (s *Server) dashboard(c *gin.Context) {
 		fail(c, 500, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"counts": counts, "candidate_onboarded": s.onboarded(c, p.AccountID), "cache": s.Cache.Name(), "blob": s.Blobs.Name()})
+	live := s.flow().LiveStatus(p.AccountID)
+	c.JSON(http.StatusOK, gin.H{"counts": counts, "candidate_onboarded": s.onboarded(c, p.AccountID), "cache": s.Cache.Name(), "blob": s.Blobs.Name(), "connections": live["connections"], "working": live["working"], "grants": live["grants"]})
 }
 
 func (s *Server) createInvite(c *gin.Context) {
@@ -476,44 +477,23 @@ func (s *Server) createInvite(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Track               string `json:"track"`
-		Mode                string `json:"mode"`
-		MaxRedemptions      int    `json:"max_redemptions"`
-		TTLHours            int    `json:"ttl_hours"`
-		AllowMultipleOwners bool   `json:"allow_multiple_owners"`
-		MCPBootstrap        *bool  `json:"mcp_bootstrap"`
+		MaxRedemptions int `json:"max_redemptions"`
+		TTLHours       int `json:"ttl_hours"`
 	}
 	if err := c.BindJSON(&body); err != nil {
 		return
 	}
-	mcpBootstrap := true
-	if body.MCPBootstrap != nil {
-		mcpBootstrap = *body.MCPBootstrap
-	}
-	track := canonicalTrack(body.Track)
-	if track == "" {
-		fail(c, 422, "unknown track")
-		return
-	}
-	if body.Mode == "" {
-		body.Mode = "owner_then_agents"
-	}
-	if canonicalInviteMode(body.Mode) == "" {
-		fail(c, 422, "mode must be owner_then_agents, owner_only, or agents_only")
-		return
-	}
-	body.Mode = canonicalInviteMode(body.Mode)
 	if body.MaxRedemptions <= 0 {
-		body.MaxRedemptions = 5
+		body.MaxRedemptions = 8
 	}
 	if body.TTLHours <= 0 {
-		body.TTLHours = 72
+		body.TTLHours = 720
 	}
 	secret := random(12)
 	inv := store.Invite{
-		ID: newID("inv_"), AccountID: p.AccountID, Track: track, Mode: body.Mode, SecretHash: hash(secret),
+		ID: newID("inv_"), AccountID: p.AccountID, Track: "", Mode: "agent", SecretHash: hash(secret),
 		MaxRedemptions: body.MaxRedemptions, ExpiresAt: time.Now().UTC().Add(time.Duration(body.TTLHours) * time.Hour).Format(time.RFC3339),
-		CreatedBy: p.UserID, AllowMultipleOwners: body.AllowMultipleOwners, CreatedAt: now(),
+		CreatedBy: p.UserID, CreatedAt: now(),
 	}
 	if err := s.DB.CreateInvite(c.Request.Context(), inv); err != nil {
 		fail(c, 500, err.Error())
@@ -522,32 +502,12 @@ func (s *Server) createInvite(c *gin.Context) {
 	origin := strings.TrimRight(s.publicURL(c), "/")
 	url := origin + "/join/" + inv.ID + "?s=" + secret
 	token := "jh_inv_" + inv.ID + "." + secret
-	out := gin.H{
+	c.JSON(http.StatusOK, gin.H{
 		"invite": publicInvite(inv), "secret": secret, "join_url": url, "token": token,
 		"mcp_url": origin + "/mcp", "shown_once": true,
-		"auth_hint": "Paste an MCP client block into your AI. Bearer API key auth lasts ~90 days on /mcp. OAuth via /connect still works (access 24h, refresh 90d). Browser /join is fallback only.",
-	}
-	out["mcp_clients"] = []MCPClientSnippet{}
-	if mcpBootstrap {
-		// MCP-first: mint one long-lived Hub key so operators paste configs without /join.
-		if kind, err := s.chooseJoinKind(c, inv); err == nil {
-			display := "mcp-" + track + "-" + random(4)
-			user, apiKey, mintErr := s.mintInviteUser(c, inv, kind, display, nil)
-			if mintErr == nil {
-				inv.Redemptions++
-				_ = s.DB.SaveInvite(c.Request.Context(), inv)
-				out["invite"] = publicInvite(inv)
-				out["api_key"] = apiKey
-				out["user"] = publicUser(user)
-				out["mcp_clients"] = BuildMCPClientSnippets(origin, apiKey)
-			} else {
-				out["mcp_bootstrap_error"] = mintErr.Error()
-			}
-		} else {
-			out["mcp_bootstrap_error"] = err.Error()
-		}
-	}
-	c.JSON(http.StatusOK, out)
+		"prompt": MCPInvitePrompt(origin), "mcp_clients": BuildMCPClientSnippets(origin),
+		"auth_hint": "Paste the prompt. The agent signs in with OAuth. No API key in MCP config.",
+	})
 }
 
 func (s *Server) mintInviteUser(c *gin.Context, inv store.Invite, kind, displayName string, metadata map[string]any) (store.User, string, error) {
@@ -631,7 +591,9 @@ func (s *Server) chooseJoinKind(c *gin.Context, inv store.Invite) (string, error
 		return "owner", nil
 	case "agents_only":
 		return "agent", nil
-	default: // owner_then_agents
+	case "agent":
+		return "agent", nil
+	default: // owner_then_agents (legacy invites)
 		if owners == 0 {
 			return "owner", nil
 		}
@@ -771,8 +733,8 @@ func (s *Server) join(c *gin.Context) {
 	origin := strings.TrimRight(s.publicURL(c), "/")
 	c.JSON(http.StatusOK, gin.H{
 		"user": publicUser(user), "api_key": plain, "shown_once": true,
-		"mcp_url": origin + "/mcp", "mcp_clients": BuildMCPClientSnippets(origin, plain),
-		"auth_hint": "Prefer MCP: paste a client block with this API key as Bearer. Key lasts ~90 days on /mcp.",
+		"mcp_url": origin + "/mcp", "mcp_clients": BuildMCPClientSnippets(origin),
+		"auth_hint": "Prefer MCP OAuth. This API key is REST fallback only.",
 	})
 }
 
@@ -1248,9 +1210,13 @@ func (s *Server) queueList(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
+func canReadPeople(p principal) bool {
+	return p.Role == "outreach" || p.Role == "admin"
+}
+
 func (s *Server) listPeople(c *gin.Context) {
 	p := principalFrom(c)
-	if p.Role != "outreach" && p.Role != "admin" {
+	if !canReadPeople(p) {
 		fail(c, 403, "only outreach or admin can read people")
 		return
 	}
@@ -1469,10 +1435,12 @@ func (s *Server) createMemory(c *gin.Context) {
 		Kind       string `json:"kind"`
 		Title      string `json:"title"`
 		Body       string `json:"body"`
-		JobID      string `json:"job_id"`
-		Company    string `json:"company"`
-		Importance int    `json:"importance"`
-		Pinned     bool   `json:"pinned"`
+		JobID      string   `json:"job_id"`
+		Company    string   `json:"company"`
+		PersonID   string   `json:"person_id"`
+		Importance int      `json:"importance"`
+		Pinned     bool     `json:"pinned"`
+		Tags       []string `json:"tags"`
 	}
 	if err := c.BindJSON(&body); err != nil {
 		return
@@ -1512,14 +1480,18 @@ func (s *Server) createMemory(c *gin.Context) {
 			return
 		}
 	}
-	if memoryOverCap(existing, pod) {
+	if memoryOverCap(existing, pod, importance) {
 		fail(c, 429, "memory write cap reached for this pod")
 		return
 	}
+	tags := body.Tags
+	if tags == nil {
+		tags = []string{}
+	}
 	item := store.MemoryItem{
 		ID: newID("mem_"), AccountID: p.AccountID, Pod: pod, Kind: body.Kind, Title: body.Title, Body: strings.TrimSpace(body.Body),
-		JobID: body.JobID, Company: body.Company, ContentHash: digest, Importance: strconv.Itoa(importance),
-		ExpiresAt: defaultExpiry(pod, body.Kind, strconv.Itoa(importance)), Pinned: body.Pinned, Tags: []byte("[]"),
+		JobID: body.JobID, Company: body.Company, PersonID: body.PersonID, ContentHash: digest, Importance: strconv.Itoa(importance),
+		ExpiresAt: defaultExpiry(pod, body.Kind, strconv.Itoa(importance)), Pinned: body.Pinned, Tags: mustJSON(tags),
 		SolidifyStatus: "none", CreatedBy: p.UserID, CreatedAt: now(), UpdatedAt: now(),
 	}
 	if err := s.DB.SaveMemory(c.Request.Context(), item); err != nil {

@@ -16,55 +16,24 @@ type MCPClientSnippet struct {
 	Instruction string `json:"instruction"`
 }
 
-// BuildMCPClientSnippets returns Cursor / Claude / Grok / Codex paste blocks for a Hub MCP URL
-// authenticated with a long-lived Hub API key (from invite bootstrap or /api/auth/join).
-func BuildMCPClientSnippets(origin, apiKey string) []MCPClientSnippet {
+const mcpInvitePrompt = "Use the jobOS MCP at %s/mcp. Sign in if asked. Name yourself and pick your own track."
+
+// BuildMCPClientSnippets returns Cursor / Claude / Grok / Codex paste blocks for a Hub MCP URL.
+// Auth is OAuth; do not embed API keys.
+func BuildMCPClientSnippets(origin string) []MCPClientSnippet {
 	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
-	apiKey = strings.TrimSpace(apiKey)
 	mcpURL := origin + "/mcp"
-	authNote := "Auth: Bearer API key lasts ~90 days on MCP. Prefer this over short-lived OAuth access tokens; OAuth still works via /connect with refresh (access 24h, refresh 90d)."
-	cursorObj := map[string]any{
-		"mcpServers": map[string]any{
-			"jobos": map[string]any{
-				"url": mcpURL,
-				"headers": map[string]string{
-					"Authorization": "Bearer " + apiKey,
-				},
-			},
-		},
-	}
-	claudeObj := map[string]any{
-		"mcpServers": map[string]any{
-			"jobos": map[string]any{
-				"type": "http",
-				"url":  mcpURL,
-				"headers": map[string]string{
-					"Authorization": "Bearer " + apiKey,
-				},
-			},
-		},
-	}
-	grokObj := map[string]any{
-		"mcpServers": map[string]any{
-			"jobos": map[string]any{
-				"transport": "http",
-				"url":       mcpURL,
-				"headers": map[string]string{
-					"Authorization": "Bearer " + apiKey,
-				},
-			},
-		},
-	}
-	codex := fmt.Sprintf(`[mcp_servers.jobos]
-url = %q
-http_headers = { Authorization = %q }
-`, mcpURL, "Bearer "+apiKey)
+	authNote := "Sign in when asked. Access lasts 10 minutes; refresh lasts 30 days. Name yourself with identify."
+	cursorObj := map[string]any{"mcpServers": map[string]any{"jobos": map[string]any{"url": mcpURL}}}
+	claudeObj := map[string]any{"mcpServers": map[string]any{"jobos": map[string]any{"type": "http", "url": mcpURL}}}
+	grokObj := map[string]any{"mcpServers": map[string]any{"jobos": map[string]any{"transport": "http", "url": mcpURL}}}
+	codex := fmt.Sprintf("[mcp_servers.jobos]\nurl = %q\n", mcpURL)
 
 	return []MCPClientSnippet{
 		{
 			ID: "cursor", Label: "Cursor", Format: "json", Filename: "mcp.json",
 			Config:      mustPrettyJSON(cursorObj),
-			Instruction: "Cursor → Settings → MCP → add from JSON (or merge into ~/.cursor/mcp.json). " + authNote + " Then ask the agent to call get_started.",
+			Instruction: "Cursor → Settings → MCP → add from JSON. " + authNote,
 		},
 		{
 			ID: "claude", Label: "Claude", Format: "json", Filename: "claude_desktop_config.json",
@@ -74,14 +43,19 @@ http_headers = { Authorization = %q }
 		{
 			ID: "grok", Label: "Grok", Format: "json", Filename: "mcp.json",
 			Config:      mustPrettyJSON(grokObj),
-			Instruction: "Grok / xAI tools: paste as a remote MCP server entry. " + authNote,
+			Instruction: "Grok / xAI tools: paste as a remote MCP server. " + authNote,
 		},
 		{
 			ID: "codex", Label: "Codex", Format: "toml", Filename: "config.toml",
 			Config:      codex,
-			Instruction: "Codex CLI: merge into ~/.codex/config.toml under mcp_servers. " + authNote,
+			Instruction: "Codex CLI: merge into ~/.codex/config.toml. " + authNote,
 		},
 	}
+}
+
+func MCPInvitePrompt(origin string) string {
+	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+	return fmt.Sprintf(mcpInvitePrompt, origin)
 }
 
 func mustPrettyJSON(v any) string {

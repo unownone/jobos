@@ -6,41 +6,34 @@ One admin. No team collaboration is required. Agents read, find, and add skills,
 
 ## Connect (MCP-first)
 
-**Preferred — invite paste**
+**Preferred — one OAuth MCP URL**
 
-1. Admin opens Invites and creates an MCP invite (bootstraps a long-lived Hub API key).
-2. Copy a client block (Cursor, Claude, Grok, or Codex) and paste it into the AI’s MCP settings.
-3. The block points at `{HUB_PUBLIC_URL}/mcp` with `Authorization: Bearer jh_agt_…` / `jh_own_…`.
-4. That Bearer key lasts ~90 days on MCP. Ask the agent to call `get_started` and operate only through MCP tools.
+1. Admin opens Invites and copies the short prompt: use `{HUB_PUBLIC_URL}/mcp`, sign in if asked, name yourself, pick a track.
+2. Paste a URL-only client block (Cursor, Claude, Grok, or Codex). There is no `Authorization` header and no Hub API key in MCP config.
+3. The client POSTs `/mcp` without a token, gets `401` plus `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource/mcp`, and starts OAuth.
+4. If the admin is already signed in, `GET /oauth/authorize` 302s to the client `redirect_uri` with a code (loopback and app schemes auto-complete; public `https` redirect URIs need one Approve click). If they are signed out, Hub sends them to `/login?next=…` and the same authorize URL finishes after login.
+5. `POST /oauth/token` returns an access token (10 minutes, `expires_in: 600`) and a refresh token (30 days). Refresh rotates. Reusing an old refresh token revokes the grant. After the refresh expires, the client must send the user through `/oauth/authorize` again.
+6. Browser login is a 30-day sliding session so a signed-in admin can approve agents without logging in every time. Idle 30 days means sign in again.
+7. Call `identify` with a name and track, then `get_started`. Switch tracks on this same connection.
 
-Set `HUB_PUBLIC_URL=https://ikr.one` (or `HUB_PUBLIC_HOST=ikr.one`) in production so paste snippets and join links use the public host, not `*.run.app`.
+Set `HUB_PUBLIC_URL=https://ikr.one` (or `HUB_PUBLIC_HOST=ikr.one`) in production so paste snippets use the public host, not `*.run.app`.
 
-**Alternate — OAuth on /connect**
-
-1. Log in at `/login`.
-2. Open `/connect`.
-3. Add the shown URL (`/mcp` on that origin) to the AI’s MCP settings.
-4. The AI receives `401` with `WWW-Authenticate` pointing at `/.well-known/oauth-protected-resource/mcp`.
-5. It registers, opens `/oauth/authorize`, and the admin approves.
-6. `POST /oauth/token` returns an access token (~24 hours) and a refresh token (90 days). Refresh rotates. Reusing an old refresh token revokes the grant.
-7. `POST /mcp` speaks MCP. `DELETE /mcp` ends the agent session. The grant can initialize a new one.
-
-Browser `/join/{id}?s=…` remains a fallback that also returns MCP client snippets after redeem.
+Hub REST API keys (`jh_agt_…` / `jh_own_…`) stay for HTTP. Pasting them into MCP returns `401`. Join (`/join/{id}?s=…`) remains an HTTP fallback and is not what the Invites page offers.
 
 ## Session
 
-The agent session belongs to the connection. jobOS does not pick lanes.
+One grant is one MCP connection. The agent names itself; two names on one grant mark that token as shared (delegated). Connect separately instead of sharing a refresh token.
 
-- `ask_session_lanes` — the question to ask the human.
-- `set_session_lanes` — store `find`, `apply`, and/or `outreach` after they answer.
+- `identify` — name and track. Call from `get_started` and again when the track changes.
+- `set_session_lanes` — pick `find`, `apply`, and/or `outreach`. Switch without a human gate.
 - `report_capabilities` — `browser` and `email`, honestly.
-- `evaluate_lane` — find and apply need a browser. Outreach needs email. Unreported capabilities cannot pass.
+- `evaluate_lane` — find and apply need a browser. Outreach needs email. Unreported capabilities cannot pass. A lane that is not currently set is still allowed once capabilities pass.
 
 ## Work
 
 `get_started` is the first tool. Prompts the human can say: get started, find jobs, apply jobs, outreach jobs.
 
-`start_loop` then `next_loop` until the loop is `done` or `blocked`. The agent calls `next_loop` again without a new human message.
+`start_loop` then `next_loop` until the loop is `done` or `blocked`. Each `next_loop` needs a `write_memory` since the last tick or `memory_report.nothing_new`. Call `end_loop` when the run is finished; if Hub asks to skillify a new portal or apply flow, use the client’s native question UI and send the answers back. The agent calls `next_loop` again without a new human message.
 
 `read_skill` prefixes the playbook with the capability gate. `record_use` stores which skill or MCP the agent actually used. `recall_memory` / `write_memory` are the memory pods. `read_steers` returns notes the admin saved on `/connect`.
 

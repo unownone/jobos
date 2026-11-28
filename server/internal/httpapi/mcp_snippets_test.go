@@ -6,7 +6,7 @@ import (
 )
 
 func TestBuildMCPClientSnippets(t *testing.T) {
-	snippets := BuildMCPClientSnippets("https://ikr.one/", "jh_agt_testkey123")
+	snippets := BuildMCPClientSnippets("https://ikr.one/")
 	if len(snippets) < 4 {
 		t.Fatalf("expected cursor/claude/grok/codex, got %d", len(snippets))
 	}
@@ -19,11 +19,8 @@ func TestBuildMCPClientSnippets(t *testing.T) {
 		if !strings.Contains(snip.Config, "https://ikr.one/mcp") {
 			t.Fatalf("missing mcp url in %s: %s", snip.ID, snip.Config)
 		}
-		if !strings.Contains(snip.Config, "jh_agt_testkey123") {
-			t.Fatalf("missing api key in %s", snip.ID)
-		}
-		if !strings.Contains(strings.ToLower(snip.Instruction), "bearer") {
-			t.Fatalf("auth instruction missing in %s", snip.ID)
+		if strings.Contains(snip.Config, "jh_agt_") || strings.Contains(snip.Config, "Authorization") {
+			t.Fatalf("snippet must be URL-only: %s", snip.Config)
 		}
 	}
 	for _, want := range []string{"cursor", "claude", "grok", "codex"} {
@@ -64,6 +61,7 @@ func TestToolCatalogCoversParitySurface(t *testing.T) {
 		"add_token_burn", "list_token_burns", "token_burn_summary",
 		"a2a_directory", "list_peers", "create_peer", "send_peer", "poll_events",
 		"whoami", "meta", "onboarding",
+		"identify", "start_loop", "next_loop", "end_loop",
 	}
 	for _, name := range required {
 		if !names[name] {

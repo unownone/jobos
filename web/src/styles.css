@@ -928,6 +928,17 @@ a.button.quiet, .button.quiet {
   .store-grid { grid-template-columns: 1fr 1fr; }
 }
 
+.hunt-graph { display: grid; gap: 1rem; }
+.hunt-svg { width: 100%; min-height: 16rem; background: var(--panel-2); border: 1px solid var(--line); }
+.graph-edge { stroke: color-mix(in srgb, var(--ink) 25%, transparent); stroke-width: 1.2; }
+.graph-node { cursor: pointer; }
+.graph-node text { font-size: 11px; fill: var(--ink); }
+.graph-job { fill: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
+.graph-memory { fill: color-mix(in srgb, var(--good) 18%, var(--panel)); }
+.graph-person { fill: color-mix(in srgb, var(--hot, #c46) 18%, var(--panel)); }
+.graph-node.dim, .graph-edge.dim { opacity: 0.18; }
+.graph-drawer { border-top: 1px solid var(--line); padding-top: 1rem; }
+
 @media (max-width: 520px) {
   .public-top { flex-direction: column; align-items: flex-start; }
   .public-nav { width: 100%; justify-content: flex-start; }

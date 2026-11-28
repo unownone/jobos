@@ -28,7 +28,7 @@ func (s *Server) toolMeta(c *gin.Context, grant agentflow.Grant) (gin.H, error) 
 		"candidate_onboarded": s.onboarded(c, p.AccountID),
 		"mcp":                 true,
 		"streams":             gin.H{"sse": "/api/stream", "websocket": "/ws", "poll_events": "MCP poll_events"},
-		"auth":                "prefer long-lived Hub API key Bearer on /mcp",
+		"auth":                "OAuth on /mcp (access 10m, refresh 30d)",
 	}, nil
 }
 
@@ -59,71 +59,33 @@ func (s *Server) toolCreateInvite(c *gin.Context, grant agentflow.Grant, args ma
 	if p.Role != "admin" {
 		return nil, errString("admin only")
 	}
-	track := canonicalTrack(strAny(args["track"]))
-	if track == "" {
-		return nil, errString("unknown track")
-	}
-	mode := "owner_then_agents"
-	if rawMode, ok := args["mode"]; ok {
-		// Match HTTP: omit / empty → default; explicit invalid → reject.
-		if s := strAny(rawMode); s != "" {
-			mode = canonicalInviteMode(s)
-			if mode == "" {
-				return nil, errString("mode must be owner_then_agents, owner_only, or agents_only")
-			}
-		}
-	}
-	maxRedemptions := intAny(args["max_redemptions"], 5)
+	maxRedemptions := intAny(args["max_redemptions"], 8)
 	if maxRedemptions <= 0 {
-		maxRedemptions = 5
+		maxRedemptions = 8
 	}
-	ttlHours := intAny(args["ttl_hours"], 72)
+	ttlHours := intAny(args["ttl_hours"], 720)
 	if ttlHours <= 0 {
-		ttlHours = 72
-	}
-	allowMultiple := truthy(args["allow_multiple_owners"])
-	mcpBootstrap := true
-	if raw, ok := args["mcp_bootstrap"]; ok {
-		mcpBootstrap = truthy(raw)
+		ttlHours = 720
 	}
 	secret := random(12)
 	inv := store.Invite{
-		ID: newID("inv_"), AccountID: p.AccountID, Track: track, Mode: mode, SecretHash: hash(secret),
+		ID: newID("inv_"), AccountID: p.AccountID, Track: "", Mode: "agent", SecretHash: hash(secret),
 		MaxRedemptions: maxRedemptions, ExpiresAt: time.Now().UTC().Add(time.Duration(ttlHours) * time.Hour).Format(time.RFC3339),
-		CreatedBy: p.UserID, AllowMultipleOwners: allowMultiple, CreatedAt: now(),
+		CreatedBy: p.UserID, CreatedAt: now(),
 	}
 	if err := s.DB.CreateInvite(c.Request.Context(), inv); err != nil {
 		return nil, err
 	}
 	origin := strings.TrimRight(s.publicURL(c), "/")
-	out := gin.H{
+	return gin.H{
 		"invite": publicInvite(inv), "secret": secret,
 		"join_url": origin + "/join/" + inv.ID + "?s=" + secret,
 		"token":    "jh_inv_" + inv.ID + "." + secret,
 		"mcp_url":  origin + "/mcp", "shown_once": true,
-		"mcp_clients": []MCPClientSnippet{},
-		"auth_hint":   "Paste an MCP client block. Bearer API key lasts ~90 days on /mcp.",
-	}
-	if !mcpBootstrap {
-		return out, nil
-	}
-	kind, err := s.chooseJoinKind(c, inv)
-	if err != nil {
-		out["mcp_bootstrap_error"] = err.Error()
-		return out, nil
-	}
-	user, apiKey, mintErr := s.mintInviteUser(c, inv, kind, "mcp-"+track+"-"+random(4), nil)
-	if mintErr != nil {
-		out["mcp_bootstrap_error"] = mintErr.Error()
-		return out, nil
-	}
-	inv.Redemptions++
-	_ = s.DB.SaveInvite(c.Request.Context(), inv)
-	out["invite"] = publicInvite(inv)
-	out["api_key"] = apiKey
-	out["user"] = publicUser(user)
-	out["mcp_clients"] = BuildMCPClientSnippets(origin, apiKey)
-	return out, nil
+		"prompt":      MCPInvitePrompt(origin),
+		"mcp_clients": BuildMCPClientSnippets(origin),
+		"auth_hint":   "Paste the prompt. Agents sign in with OAuth.",
+	}, nil
 }
 
 func (s *Server) toolRevokeInvite(c *gin.Context, grant agentflow.Grant, id string) (gin.H, error) {

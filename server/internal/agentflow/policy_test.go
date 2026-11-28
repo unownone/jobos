@@ -10,11 +10,7 @@ func session(lanes []string, browser, email, reported bool) SessionView {
 }
 
 func TestFindBlocksUntilLanesAndBrowser(t *testing.T) {
-	unset := EvaluateLane(session(nil, false, false, false), "find")
-	if unset["can"] != false || unset["reason"] != "lanes_unset" || !strings.Contains(unset["instruction"].(string), "Ask the human") {
-		t.Fatalf("%#v", unset)
-	}
-	unreported := EvaluateLane(session([]string{"find", "apply"}, false, false, false), "find")
+	unreported := EvaluateLane(session(nil, false, false, false), "find")
 	if unreported["reason"] != "capabilities_not_reported" {
 		t.Fatal(unreported["reason"])
 	}
@@ -40,8 +36,8 @@ func TestApplyNeedsBrowserAndOutreachNeedsEmail(t *testing.T) {
 		t.Fatalf("%#v", outreach)
 	}
 	outside := EvaluateLane(session([]string{"find"}, true, true, true), "apply")
-	if outside["reason"] != "lane_not_in_session" {
-		t.Fatal(outside["reason"])
+	if outside["can"] != true || outside["skill"] != "job-apply" {
+		t.Fatalf("%#v", outside)
 	}
 }
 

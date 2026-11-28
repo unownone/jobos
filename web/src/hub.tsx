@@ -26,12 +26,6 @@ const FILTER_STATUSES = [
   "apply_blocked", "outreach_ready", "outreaching", "waiting", "chatting", "interview", "offer",
   "rejected", "closed_expired", "closed_rejected", "closed_withdrawn",
 ];
-const TRACKS = [
-  { id: "discovery", label: "Discovery", help: "Find and shortlist jobs. Never Easy Apply." },
-  { id: "application", label: "Application", help: "Submit from an apply packet and log proof." },
-  { id: "outreach", label: "Outreach", help: "Email with resume PDF + short LinkedIn notes." },
-  { id: "maintenance", label: "Maintenance", help: "Skill registry, proctor queue, catalog." },
-] as const;
 const KINDS = {
   worker: ["working_note", "reminder", "fact"],
   track: ["portal_quirk", "blocker", "tool_failure", "company_note", "process_note", "person_hint", "search_coverage"],
@@ -144,8 +138,9 @@ function jobOriginLabel(raw: string): string {
 function jobStatusKey(job: JobRow): string {
   return job.stopped ? "stopped" : (job.status || "discovered");
 }
-type MemoryScope = keyof typeof KINDS;
-type MemoryItem = { id: string; pod: string; kind: string; title: string; body: string };
+type MemoryItem = { id: string; pod: string; kind: string; title: string; body: string; company?: string; job_id?: string; person_id?: string };
+type GraphNode = { id: string; type: "memory" | "job" | "person"; label: string; company?: string; kind?: string; body?: string; status?: string; title?: string; pod?: string };
+type GraphEdge = { from: string; to: string; kind: string };
 type InviteRow = {
   id: string;
   track: string;
@@ -167,13 +162,14 @@ type McpClientSnippet = {
 type FreshInvite = {
   join_url: string;
   token?: string;
-  api_key?: string;
+  prompt?: string;
   mcp_url?: string;
   mcp_clients?: McpClientSnippet[];
   auth_hint?: string;
-  mcp_bootstrap_error?: string;
 };
 type AgentRow = { id: string; display_name?: string; track?: string; kind?: string };
+type AgentNamed = { name?: string; track?: string; last_seen?: string; last_work_at?: string };
+type AgentGrant = { id: string; name?: string; client_name?: string; live?: boolean; shared?: boolean; last_used_at?: string; agents?: AgentNamed[] };
 type SkillRow = {
   id: string;
   slug?: string;
@@ -333,6 +329,10 @@ export function Login() {
       await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
       const next = params.get("next") || "/board";
       const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/board";
+      if (!signup && safe.startsWith("/oauth/")) {
+        window.location.assign(safe);
+        return;
+      }
       navigate(signup ? "/onboarding" : safe);
     } catch (err) {
       setError(errMessage(err));
@@ -723,6 +723,9 @@ export function Board({ me }: { me: SessionMe }) {
   const [pauseReason, setPauseReason] = useState("");
   const [live, setLive] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [connections, setConnections] = useState(0);
+  const [working, setWorking] = useState(0);
+  const [sharedToken, setSharedToken] = useState(false);
 
   const statusCounts = useMemo(() => countByStatus(jobs), [jobs]);
   const stoppedCount = useMemo(() => jobs.filter((job) => job.stopped).length, [jobs]);
@@ -800,6 +803,11 @@ export function Board({ me }: { me: SessionMe }) {
     setJobs(data.jobs || []);
     setNeedsCandidate(false);
     setLoaded(true);
+    api<{ connections?: number; working?: number; grants?: AgentGrant[] }>("/api/dashboard").then((dash) => {
+      setConnections(dash.connections || 0);
+      setWorking(dash.working || 0);
+      setSharedToken((dash.grants || []).some((grant) => grant.shared));
+    }).catch(() => {});
     return data.jobs || [];
   }
 
@@ -924,6 +932,20 @@ export function Board({ me }: { me: SessionMe }) {
               <span className="metric-value">{jobs.length}</span>
               <span className="metric-label">Jobs</span>
             </div>
+            <div className="metric">
+              <span className="metric-value">{connections}</span>
+              <span className="metric-label">MCP connections</span>
+            </div>
+            <div className="metric">
+              <span className="metric-value">{working}</span>
+              <span className="metric-label">Working agents</span>
+            </div>
+            {sharedToken ? (
+              <div className="metric metric-soft metric-wide">
+                <span className="metric-value">Shared token</span>
+                <span className="metric-label">One OAuth grant is named by more than one agent — they should connect separately</span>
+              </div>
+            ) : null}
             {jobs.length
               ? statusCounts.filter((item) => item.count > 0).map((item) => (
                 <div key={item.key} className="metric">
@@ -1176,30 +1198,27 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
-const INVITE_MODES = [
-  { id: "owner_then_agents", label: "Owner then agents", help: "First join on an empty track becomes the owner; later joins are agents." },
-  { id: "owner_only", label: "Owner only", help: "Every redemption is a track owner. Needs multi-owner if the track already has one." },
-  { id: "agents_only", label: "Agents only", help: "All redemptions are agents. An owner must already exist or be minted another way." },
-] as const;
-
 export function Invites({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
-  const [track, setTrack] = useState("discovery");
-  const [mode, setMode] = useState<(typeof INVITE_MODES)[number]["id"]>("owner_then_agents");
-  const [maxRedemptions, setMaxRedemptions] = useState(5);
-  const [ttlHours, setTtlHours] = useState(72);
-  const [allowMultiple, setAllowMultiple] = useState(false);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [fresh, setFresh] = useState<FreshInvite | null>(null);
+  const [grants, setGrants] = useState<AgentGrant[]>([]);
+  const [connections, setConnections] = useState(0);
+  const [working, setWorking] = useState(0);
   const [error, setError] = useState("");
   const [copyNote, setCopyNote] = useState("");
-  const [clientTab, setClientTab] = useState("cursor");
   const [needsCandidate, setNeedsCandidate] = useState(false);
   const [cand, setCand] = useState<CandidateStatus | null>(null);
 
   async function load() {
-    const data = await api<{ invites?: InviteRow[] }>("/api/invites");
-    setInvites(data.invites || []);
+    const [inviteData, status] = await Promise.all([
+      api<{ invites?: InviteRow[] }>("/api/invites"),
+      api<{ connections?: number; working?: number; grants?: AgentGrant[] }>("/api/agent/status").catch(() => ({ connections: 0, working: 0, grants: [] })),
+    ]);
+    setInvites(inviteData.invites || []);
+    setConnections(status.connections || 0);
+    setWorking(status.working || 0);
+    setGrants(status.grants || []);
     setNeedsCandidate(false);
   }
 
@@ -1219,19 +1238,8 @@ export function Invites({ me }: { me: SessionMe }) {
     event.preventDefault();
     setError("");
     try {
-      const data = await api<FreshInvite>("/api/invites", {
-        method: "POST",
-        body: JSON.stringify({
-          track,
-          mode,
-          max_redemptions: maxRedemptions,
-          ttl_hours: ttlHours,
-          allow_multiple_owners: allowMultiple,
-          mcp_bootstrap: true,
-        }),
-      });
+      const data = await api<FreshInvite>("/api/invites", { method: "POST", body: "{}" });
       setFresh(data);
-      setClientTab(data.mcp_clients?.[0]?.id || "cursor");
       setCopyNote("");
       await load();
     } catch (err) {
@@ -1249,56 +1257,12 @@ export function Invites({ me }: { me: SessionMe }) {
     await load();
   }
 
-  const trackMeta = TRACKS.find((item) => item.id === track) || TRACKS[0];
-  const modeMeta = INVITE_MODES.find((item) => item.id === mode) || INVITE_MODES[0];
-  const clients = fresh?.mcp_clients || [];
-  const activeClient = clients.find((item) => item.id === clientTab) || clients[0] || null;
-  const prompt = fresh
-    ? (fresh.api_key
-      ? `Paste the ${activeClient?.label || "MCP"} config into your AI. MCP URL ${fresh.mcp_url || ""}. Auth is the long-lived Bearer API key in that block (~90 days). Call get_started, then operate only through MCP tools. Browser join ${fresh.join_url} is fallback only.`
-      : `Join ${fresh.join_url} (browser fallback), then paste MCP config with the shown API key. Prefer MCP over raw HTTP.`)
-    : "Create an invite. Paste an MCP client block into Cursor, Claude, Grok, or Codex — do not rely on the /join form.";
+  const prompt = fresh?.prompt || "Create an invite, then paste the prompt into your AI.";
   const hostWarn = fresh ? inviteHostMismatch(fresh.join_url) : "";
-
-  async function copyJoin() {
-    if (!fresh) return;
-    const ok = await copyText(fresh.join_url);
-    setCopyNote(ok ? "Join URL copied (fallback). Keep the ?s= secret intact." : "Copy failed — select the URL manually.");
-  }
 
   async function copyPrompt() {
     const ok = await copyText(prompt);
-    setCopyNote(ok ? "Agent prompt copied." : "Copy failed — select the prompt manually.");
-  }
-
-  async function copyMcpConfig() {
-    if (!activeClient) return;
-    const ok = await copyText(activeClient.config);
-    setCopyNote(ok ? `${activeClient.label} MCP config copied. Paste into that client.` : "Copy failed — select the config manually.");
-  }
-
-  async function copyApiKey() {
-    if (!fresh?.api_key) return;
-    const ok = await copyText(fresh.api_key);
-    setCopyNote(ok ? "API key copied. Shown once — store as Bearer for /mcp." : "Copy failed.");
-  }
-
-  async function shareJoin() {
-    if (!fresh) return;
-    if (typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: "jobOS MCP invite", text: prompt, url: fresh.mcp_url || fresh.join_url });
-        setCopyNote("Shared. Prefer pasting the MCP config block, not only the URL.");
-        return;
-      } catch {
-        // Fall through to clipboard when the share sheet is dismissed or unavailable.
-      }
-    }
-    if (activeClient) {
-      await copyMcpConfig();
-      return;
-    }
-    await copyJoin();
+    setCopyNote(ok ? "Prompt copied." : "Copy failed — select the prompt manually.");
   }
 
   return (
@@ -1306,7 +1270,8 @@ export function Invites({ me }: { me: SessionMe }) {
       <CandidateGateBanner status={cand} />
       <div className="card-panel">
         <h2>Invites</h2>
-        <p id="soon" className="muted">MCP-first join: mint a track invite, then paste a client config into the agent&apos;s AI. Browser /join is fallback only.</p>
+        <p id="soon" className="muted">One MCP URL. Agents sign in, name themselves, and pick a track.</p>
+        <p className="muted">{connections} live MCP connections · {working} working agents</p>
         {needsCandidate ? (
           <div className="empty-state">
             <p className="error">{error}</p>
@@ -1315,104 +1280,45 @@ export function Invites({ me }: { me: SessionMe }) {
         ) : (
           <>
             <form id="form" className="stack" onSubmit={create}>
-              <label>
-                Track
-                <select id="track" value={track} onChange={(e) => setTrack(e.target.value)}>
-                  {TRACKS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                </select>
-                <span className="field-hint">{trackMeta.help}</span>
-              </label>
-              <label>
-                Mode
-                <select id="mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-                  {INVITE_MODES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                </select>
-                <span className="field-hint">{modeMeta.help}</span>
-              </label>
-              <div className="row">
-                <label>
-                  Max redemptions
-                  <input type="number" min={1} max={50} value={maxRedemptions} onChange={(e) => setMaxRedemptions(Number(e.target.value) || 1)} />
-                </label>
-                <label>
-                  TTL (hours)
-                  <input type="number" min={1} max={720} value={ttlHours} onChange={(e) => setTtlHours(Number(e.target.value) || 1)} />
-                </label>
-              </div>
-              <label className="check">
-                <input type="checkbox" checked={allowMultiple} onChange={(e) => setAllowMultiple(e.target.checked)} />
-                Allow multiple owners on this track
-              </label>
-              <span className="field-hint">Needed for a second owner_only invite when the track already has an owner. Creating an invite burns one redemption for the MCP API key.</span>
               <button type="submit">Create MCP invite</button>
             </form>
             {fresh ? (
               <div id="created" className="banner info invite-share">
-                <p className="eyebrow">Shown once — paste into your AI</p>
-                <p className="muted small">{fresh.auth_hint || "Bearer API key on /mcp (~90 days). OAuth via /connect still works."}</p>
-                {fresh.mcp_url ? <p>MCP URL: <span className="mono">{fresh.mcp_url}</span></p> : null}
-                {fresh.api_key ? (
-                  <p>API key: <span id="api-key" className="mono">{fresh.api_key}</span></p>
-                ) : (
-                  <p className="error">{fresh.mcp_bootstrap_error || "No MCP API key minted — use browser join, then paste a key."}</p>
-                )}
+                <p className="eyebrow">Paste this</p>
                 {hostWarn ? <p className="error">{hostWarn}</p> : null}
-                {clients.length ? (
-                  <div className="mcp-client-blocks">
-                    <div className="row tabs" role="tablist" aria-label="MCP clients">
-                      {clients.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={activeClient?.id === item.id}
-                          className={activeClient?.id === item.id ? "" : "quiet"}
-                          onClick={() => setClientTab(item.id)}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                    </div>
-                    {activeClient ? (
-                      <>
-                        <p className="field-hint">{activeClient.instruction}</p>
-                        <textarea
-                          id="mcp-config"
-                          className="mono mcp-config"
-                          readOnly
-                          value={activeClient.config}
-                          rows={12}
-                        />
-                      </>
-                    ) : null}
-                  </div>
-                ) : null}
+                <textarea id="prompt" className="mono mcp-config" readOnly value={prompt} rows={4} />
                 <div className="row actions">
-                  {activeClient ? <button type="button" onClick={copyMcpConfig}>Copy {activeClient.label} config</button> : null}
-                  {fresh.api_key ? <button type="button" className="quiet" onClick={copyApiKey}>Copy API key</button> : null}
-                  <button type="button" className="quiet" onClick={copyPrompt}>Copy agent prompt</button>
-                  <button type="button" className="quiet" onClick={shareJoin}>Share</button>
-                  <button type="button" className="quiet" onClick={copyJoin}>Copy /join URL</button>
+                  <button type="button" onClick={copyPrompt}>Copy prompt</button>
                 </div>
                 {copyNote ? <p className="muted small">{copyNote}</p> : null}
-                <details className="invite-fallback">
-                  <summary>Browser /join fallback</summary>
-                  <p className="mono small" id="url">{fresh.join_url}</p>
-                </details>
               </div>
-            ) : null}
-            <textarea id="prompt" readOnly value={prompt} />
+            ) : <textarea id="prompt" readOnly value={prompt} />}
             {error ? <p className="error">{error}</p> : null}
+            <h3>Live connections</h3>
+            <table id="agents">
+              <thead>
+                <tr><th>Name</th><th>Track</th><th>Shared</th></tr>
+              </thead>
+              <tbody>
+                {grants.map((grant) => (
+                  <tr key={grant.id}>
+                    <td>{grant.name || grant.client_name || grant.id}</td>
+                    <td>{(grant.agents || []).map((a) => a.track || "—").join(", ")}</td>
+                    <td>{grant.shared ? "delegated — agents should name themselves separately" : "one"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!grants.length ? <p className="muted">No MCP connections yet.</p> : null}
             <table id="rows">
               <thead>
-                <tr><th>Track</th><th>Uses</th><th>Owners</th><th /></tr>
+                <tr><th>Invite</th><th>Uses</th><th /></tr>
               </thead>
               <tbody>
                 {invites.map((inv) => (
                   <tr key={inv.id}>
-                    <td>{inv.track}</td>
+                    <td>{inv.id}</td>
                     <td>{inv.revoked_at ? "revoked" : `${inv.redemptions ?? 0}/${inv.max_redemptions ?? 0}`}</td>
-                    <td>{inv.allow_multiple_owners ? "multi" : "single"}</td>
                     <td>{inv.revoked_at ? null : <button type="button" className="quiet" onClick={() => revoke(inv.id)}>Revoke</button>}</td>
                   </tr>
                 ))}
@@ -1848,109 +1754,130 @@ export function Skills({ me }: { me: SessionMe }) {
 }
 
 export function Memory({ me }: { me: SessionMe }) {
-  const [pods, setPods] = useState<string[]>(["track:discovery", "common"]);
-  const [pod, setPod] = useState("track:discovery");
-  const [filter, setFilter] = useState("");
-  const [kind, setKind] = useState("portal_quirk");
+  const [nodes, setNodes] = useState<GraphNode[]>([]);
+  const [edges, setEdges] = useState<GraphEdge[]>([]);
+  const [q, setQ] = useState("");
+  const [selected, setSelected] = useState<GraphNode | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [items, setItems] = useState<MemoryItem[]>([]);
-  const [editing, setEditing] = useState("");
+  const [kind, setKind] = useState("process_note");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    api<{ pods?: string[] }>("/api/memory/pods").then((data) => {
-      const next = data.pods || [];
-      if (next.length) {
-        setPods(next);
-        const preferred = next.find((item) => item === "track:discovery") || next[0];
-        setPod(preferred);
-        const scope = preferred.startsWith("track:") ? "track" : preferred === "common" ? "common" : "worker";
-        setKind(KINDS[scope][0]);
-      }
-    }).catch((err) => setError(errMessage(err)));
-  }, []);
-
-  async function load(next = filter) {
-    const data = await api<{ items?: MemoryItem[] }>(`/api/memory/items${next ? `?pod=${encodeURIComponent(next)}` : ""}`);
-    setItems(data.items || []);
+  async function load() {
+    const data = await api<{ nodes?: GraphNode[]; edges?: GraphEdge[] }>("/api/memory/graph");
+    setNodes(data.nodes || []);
+    setEdges(data.edges || []);
   }
-  useEffect(() => { load("").catch((err) => setError(errMessage(err))); }, []);
+  useEffect(() => { load().catch((err) => setError(errMessage(err))); }, []);
 
-  function scopeOf(value: string): MemoryScope {
-    if (value.startsWith("track:")) return "track";
-    if (value === "common") return "common";
-    return "worker";
-  }
+  const query = q.trim().toLowerCase();
+  const visible = nodes.filter((node) => !query || `${node.label} ${node.company || ""} ${node.body || ""}`.toLowerCase().includes(query));
+  const visibleIds = new Set(visible.map((node) => node.id));
+  const layout = useMemo(() => {
+    const cols = { job: 80, memory: 360, person: 640 };
+    const y: Record<string, number> = { job: 40, memory: 40, person: 40 };
+    const pos: Record<string, { x: number; y: number }> = {};
+    for (const node of nodes) {
+      const col = node.type in cols ? node.type : "memory";
+      pos[node.id] = { x: cols[col as keyof typeof cols], y: y[col] };
+      y[col] += 56;
+    }
+    return { pos, height: Math.max(y.job, y.memory, y.person, 240) };
+  }, [nodes]);
 
-  async function add(event: FormEvent<HTMLFormElement>) {
+  const neighbors = selected
+    ? edges.filter((edge) => edge.from === selected.id || edge.to === selected.id).map((edge) => {
+      const other = edge.from === selected.id ? edge.to : edge.from;
+      return nodes.find((node) => node.id === other);
+    }).filter(Boolean) as GraphNode[]
+    : [];
+
+  const writeTarget = (() => {
+    if (selected?.type === "person") return { pod: "track:outreach", kinds: KINDS.track };
+    if (selected?.type === "job") return { pod: "track:discovery", kinds: KINDS.track };
+    const pod = selected?.pod || "common";
+    if (pod === "common" || pod.startsWith("common")) return { pod: "common", kinds: KINDS.common };
+    if (pod.startsWith("track")) return { pod, kinds: KINDS.track };
+    return { pod, kinds: KINDS.worker };
+  })();
+  const writeKind = writeTarget.kinds.includes(kind) ? kind : writeTarget.kinds[0];
+
+  async function addFact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await api("/api/memory/items", { method: "POST", body: JSON.stringify({ pod, kind, title, body }) });
+    const payload: Record<string, string> = { pod: writeTarget.pod, kind: writeKind, title, body };
+    if (selected?.type === "job") payload.job_id = selected.id.replace(/^job:/, "");
+    if (selected?.type === "person") payload.person_id = selected.id.replace(/^person:/, "");
+    if (selected?.company) payload.company = selected.company;
+    await api("/api/memory/items", { method: "POST", body: JSON.stringify(payload) });
     setStatus("Stored");
-    setEditing("");
-    await load(filter);
+    setTitle("");
+    setBody("");
+    await load();
   }
 
-  function edit(item: MemoryItem) {
-    setEditing(item.id);
-    setPod(item.pod);
-    setKind(item.kind);
-    setTitle(item.title);
-    setBody(item.body);
+  async function remove() {
+    if (!selected || selected.type !== "memory") return;
+    await api(`/api/memory/items/${selected.id.replace(/^memory:/, "")}`, { method: "DELETE" });
+    setSelected(null);
+    await load();
   }
 
-  async function save() {
-    await api(`/api/memory/items/${editing}`, { method: "PATCH", body: JSON.stringify({ title, body, kind }) });
-    setStatus("Updated");
-    setEditing("");
-    await load(filter);
-  }
-
-  const kinds = KINDS[scopeOf(pod)] || KINDS.track;
   return (
-    <Shell me={me} narrow>
-      <div className="card-panel">
+    <Shell me={me}>
+      <div className="card-panel hunt-graph">
         <h2>Memory</h2>
-        <p className="muted">Durable facts only — portal quirks, blockers, dead tools. No transcripts or secrets.</p>
+        <p className="muted">Facts, jobs, and people. Click a node to read or add a linked fact.</p>
         {error ? <p className="error">{error}</p> : null}
-        <form className="stack wide" onSubmit={add}>
-          <label>Pod
-            <select id="write-pod" value={pod} onChange={(e) => { setPod(e.target.value); setKind(KINDS[scopeOf(e.target.value)][0]); }}>
-              {pods.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
-          <label>Kind
-            <select id="write-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-              {kinds.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
-          <label>Title<input id="write-title" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-          <label>Body<textarea id="write-body" value={body} onChange={(e) => setBody(e.target.value)} /></label>
-          <div className="row">
-            <button id="add-item" type="submit">Add</button>
-            {editing ? <button id="save-item" type="button" onClick={save}>Save</button> : null}
-          </div>
-          <p id="compose-status">{status}</p>
-        </form>
-        <div className="row toolbar">
-          <select id="pod" value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="">all</option>
-            {pods.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <button id="load" type="button" onClick={() => load(filter)}>Load</button>
-        </div>
-        <table id="rows">
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>{item.title}</td>
-                <td>{item.body}</td>
-                <td><button type="button" data-edit={item.id} onClick={() => edit(item)}>Edit</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <input id="graph-search" value={q} placeholder="Search" onChange={(e) => setQ(e.target.value)} />
+        <svg className="hunt-svg" viewBox={`0 0 820 ${layout.height}`} role="img" aria-label="Hunt memory graph">
+          {edges.map((edge, i) => {
+            const a = layout.pos[edge.from];
+            const b = layout.pos[edge.to];
+            if (!a || !b) return null;
+            const dim = query && (!visibleIds.has(edge.from) || !visibleIds.has(edge.to));
+            return <line key={`${edge.from}-${edge.to}-${i}`} x1={a.x + 90} y1={a.y + 16} x2={b.x + 10} y2={b.y + 16} className={dim ? "graph-edge dim" : "graph-edge"} />;
+          })}
+          {nodes.map((node) => {
+            const p = layout.pos[node.id];
+            if (!p) return null;
+            const dim = query && !visibleIds.has(node.id);
+            return (
+              <g key={node.id} className={dim ? "graph-node dim" : "graph-node"} onClick={() => setSelected(node)}>
+                <rect x={p.x} y={p.y} width={180} height={40} rx={6} className={`graph-${node.type}`} />
+                <text x={p.x + 10} y={p.y + 24}>{node.label.slice(0, 28)}</text>
+              </g>
+            );
+          })}
+        </svg>
+        {selected ? (
+          <aside className="graph-drawer" id="rows">
+            <p className="eyebrow">{selected.type}</p>
+            <h3>{selected.label}</h3>
+            {selected.body ? <p>{selected.body}</p> : null}
+            {neighbors.length ? (
+              <ul>
+                {neighbors.map((node) => (
+                  <li key={node.id}><button type="button" className="text-link" onClick={() => setSelected(node)}>{node.label}</button></li>
+                ))}
+              </ul>
+            ) : <p className="muted">No neighbors.</p>}
+            <form className="stack" onSubmit={addFact}>
+              <label>Kind
+                <select id="write-kind" value={writeKind} onChange={(e) => setKind(e.target.value)}>
+                  {writeTarget.kinds.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+              <label>Title<input id="write-title" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+              <label>Body<textarea id="write-body" value={body} onChange={(e) => setBody(e.target.value)} /></label>
+              <div className="row">
+                <button id="add-item" type="submit">Add fact</button>
+                {selected.type === "memory" ? <button id="save-item" type="button" className="quiet" onClick={remove}>Delete</button> : null}
+              </div>
+              <p id="compose-status">{status}</p>
+            </form>
+          </aside>
+        ) : null}
       </div>
     </Shell>
   );

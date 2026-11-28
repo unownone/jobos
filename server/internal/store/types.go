@@ -174,6 +174,7 @@ type MemoryItem struct {
 	Body           string          `json:"body"`
 	JobID          string          `json:"job_id,omitempty"`
 	Company        string          `json:"company,omitempty"`
+	PersonID       string          `json:"person_id,omitempty"`
 	ContentHash    string          `json:"content_hash"`
 	Importance     string          `json:"importance,omitempty"`
 	ExpiresAt      string          `json:"expires_at,omitempty"`
@@ -333,6 +334,7 @@ type Store interface {
 
 	CreateSession(ctx context.Context, s Session) error
 	SessionByHash(ctx context.Context, hash string) (Session, error)
+	SaveSession(ctx context.Context, s Session) error
 	DeleteSession(ctx context.Context, id string) error
 
 	CreateAPIKey(ctx context.Context, k APIKey) error
@@ -402,4 +404,68 @@ type Store interface {
 
 	PutKV(ctx context.Context, key, value, at string) error
 	GetKV(ctx context.Context, key string) (string, error)
+
+	SaveOAuthClient(ctx context.Context, c OAuthClient) error
+	ListOAuthClients(ctx context.Context) ([]OAuthClient, error)
+	SaveOAuthCode(ctx context.Context, c OAuthCode) error
+	ListOAuthCodes(ctx context.Context) ([]OAuthCode, error)
+	DeleteOAuthCode(ctx context.Context, hash string) error
+	SaveOAuthGrant(ctx context.Context, g OAuthGrant) error
+	ListOAuthGrants(ctx context.Context) ([]OAuthGrant, error)
+	SaveOAuthSpent(ctx context.Context, grantID, hash string) error
+	ListOAuthSpent(ctx context.Context) ([]OAuthSpent, error)
+	SaveOAuthAgent(ctx context.Context, a OAuthAgent) error
+	ListOAuthAgents(ctx context.Context) ([]OAuthAgent, error)
+}
+
+type OAuthClient struct {
+	ID         string
+	Name       string
+	Redirects  []byte
+	AuthMethod string
+	SecretHash string
+	CreatedAt  string
+}
+
+type OAuthCode struct {
+	Hash      string
+	ClientID  string
+	AccountID string
+	UserID    string
+	Redirect  string
+	Challenge string
+	Scope     string
+	ExpiresAt string
+	UsedAt    string
+}
+
+type OAuthGrant struct {
+	ID                  string
+	AccountID           string
+	UserID              string
+	ClientID            string
+	ClientName          string
+	Scope               string
+	AccessHash          string
+	RefreshHash         string
+	PreviousRefreshHash string
+	AccessExpiresAt     string
+	RefreshExpiresAt    string
+	SessionID           string
+	RevokedAt           string
+	LastUsedAt          string
+}
+
+type OAuthSpent struct {
+	GrantID string
+	Hash    string
+}
+
+type OAuthAgent struct {
+	GrantID    string
+	Name       string
+	Track      string
+	Meta       []byte
+	LastSeen   string
+	LastWorkAt string
 }

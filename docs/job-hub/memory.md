@@ -132,6 +132,8 @@ Candidate onboarding still gates these routes (`409 candidate_required`) like th
 
 Memory is **not** exported in the ledger tarball. It is live Hub state, tenant-scoped.
 
+MCP `start_loop` / `next_loop` ranks memory each tick. `next_loop` is blocked until the agent writes a fact (or reports `nothing_new`). `end_loop` asks the human to skillify only a new portal or `new_apply_flow`.
+
 ## UI
 
-`/admin/memory` lists the pods the signed-in principal can see. Add, edit, delete, forget, or share/move a fact onto another writable pod. The board presence rail shows the compact heartbeat card.
+`/admin/memory` is the hunt graph: memory, job, and person nodes. Click a node to read it and add a linked fact. The board presence rail shows the compact heartbeat card.

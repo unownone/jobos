@@ -256,16 +256,21 @@ func TestPackMCPAndMemoryCaps(t *testing.T) {
 	res.Body.Close()
 
 	for i := 0; i < 6; i++ {
-		note := fmt.Sprintf(`{"pod":"worker","kind":"working_note","title":"Greenhouse timeout %d","body":"Greenhouse times out after the second page on attempt %d."}`, i, i)
+		note := fmt.Sprintf(`{"pod":"worker","kind":"working_note","title":"Greenhouse timeout %d","body":"Greenhouse times out after the second page on attempt %d.","importance":1}`, i, i)
 		res = postJSON(t, client, ts.URL+"/api/memory/items", note, csrf)
 		if res.StatusCode != 201 {
 			t.Fatalf("memory %d %s", res.StatusCode, readBody(res))
 		}
 		res.Body.Close()
 	}
-	res = postJSON(t, client, ts.URL+"/api/memory/items", `{"pod":"worker","kind":"working_note","title":"Greenhouse timeout extra","body":"Greenhouse times out after the second page on the extra attempt."}`, csrf)
+	res = postJSON(t, client, ts.URL+"/api/memory/items", `{"pod":"worker","kind":"working_note","title":"Greenhouse timeout extra","body":"Greenhouse times out after the second page on the extra attempt.","importance":1}`, csrf)
 	if res.StatusCode != 429 {
 		t.Fatalf("cap status %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
+	res = postJSON(t, client, ts.URL+"/api/memory/items", `{"pod":"worker","kind":"working_note","title":"Durable greenhouse note","body":"Greenhouse still times out after the second page on a later attempt.","importance":2}`, csrf)
+	if res.StatusCode != 201 {
+		t.Fatalf("importance 2 should skip cap %d %s", res.StatusCode, readBody(res))
 	}
 	res.Body.Close()
 }

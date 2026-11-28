@@ -33,7 +33,12 @@ type Memory struct {
 	burnSeq    int64
 	peers      map[string]Peer
 	tasks      []Task
-	kv         map[string]string
+	kv           map[string]string
+	oauthClients map[string]OAuthClient
+	oauthCodes   map[string]OAuthCode
+	oauthGrants  map[string]OAuthGrant
+	oauthSpent   []OAuthSpent
+	oauthAgents  map[string]OAuthAgent
 }
 
 func NewMemory() *Memory {
@@ -58,7 +63,11 @@ func NewMemory() *Memory {
 		records:    map[string]Recording{},
 		presence:   map[string]Presence{},
 		peers:      map[string]Peer{},
-		kv:         map[string]string{},
+		kv:           map[string]string{},
+		oauthClients: map[string]OAuthClient{},
+		oauthCodes:   map[string]OAuthCode{},
+		oauthGrants:  map[string]OAuthGrant{},
+		oauthAgents:  map[string]OAuthAgent{},
 	}
 }
 
@@ -207,6 +216,19 @@ func (m *Memory) SessionByHash(_ context.Context, hash string) (Session, error) 
 		return Session{}, ErrNotFound
 	}
 	return m.sessions[id], nil
+}
+
+func (m *Memory) SaveSession(_ context.Context, s Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.sessions[s.ID]
+	if !ok {
+		return ErrNotFound
+	}
+	cur.ExpiresAt = s.ExpiresAt
+	cur.LastSeen = s.LastSeen
+	m.sessions[s.ID] = cur
+	return nil
 }
 
 func (m *Memory) DeleteSession(_ context.Context, id string) error {

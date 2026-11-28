@@ -40,16 +40,7 @@ func TestAgentMCPConnect(t *testing.T) {
 	clientID := registered["client_id"].(string)
 	verifier := strings.Repeat("a", 64)
 	challenge := agentflow.PKCSES256(verifier)
-	approve := `{"client_id":"` + clientID + `","redirect_uri":"http://127.0.0.1:9/cb","code_challenge":"` + challenge + `","code_challenge_method":"S256","state":"st","decision":"approve"}`
-	res = postJSON(t, client, ts.URL+"/oauth/authorize", approve, csrf)
-	body = readBody(res)
-	if res.StatusCode != 200 || !strings.Contains(body, "jhmcp_cd_") {
-		t.Fatalf("authorize %d %s", res.StatusCode, body)
-	}
-	var approved map[string]string
-	_ = json.Unmarshal([]byte(body), &approved)
-	parsed, _ := url.Parse(approved["redirect"])
-	code := parsed.Query().Get("code")
+	code := oauthAuthorizeCode(t, client, ts.URL, clientID, challenge)
 
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code}, "redirect_uri": {"http://127.0.0.1:9/cb"}, "code_verifier": {verifier}}
 	res, err := client.PostForm(ts.URL+"/oauth/token", form)
@@ -59,6 +50,9 @@ func TestAgentMCPConnect(t *testing.T) {
 	body = readBody(res)
 	if res.StatusCode != 200 || !strings.Contains(body, "jhmcp_at_") {
 		t.Fatalf("token %d %s", res.StatusCode, body)
+	}
+	if !strings.Contains(body, `"expires_in":600`) && !strings.Contains(body, `"expires_in": 600`) {
+		t.Fatalf("access ttl %s", body)
 	}
 	var tok map[string]any
 	_ = json.Unmarshal([]byte(body), &tok)
@@ -107,9 +101,54 @@ func TestAgentMCPConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	statusBody := readBody(res)
-	if !strings.Contains(statusBody, "connected") {
+	if !strings.Contains(statusBody, `"connections"`) {
 		t.Fatal(statusBody)
 	}
+
+	identBody := mcpToolText(t, ts.URL, access, session, 6, "identify", `{"name":"finder-one","track":"discovery"}`)
+	if !strings.Contains(identBody, "finder-one") {
+		t.Fatalf("identify %s", identBody)
+	}
+	ident2Body := mcpToolText(t, ts.URL, access, session, 7, "identify", `{"name":"apply-two","track":"application"}`)
+	if !strings.Contains(ident2Body, `"shared": true`) && !strings.Contains(ident2Body, `"shared":true`) {
+		t.Fatalf("shared grant %s", ident2Body)
+	}
+
+	keyDenied := mcpCall(t, ts.URL, "jh_agt_notallowed", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"Nope"}}}`)
+	if keyDenied.StatusCode != 401 || !strings.Contains(keyDenied.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {
+		t.Fatalf("api key mcp %d %s %s", keyDenied.StatusCode, keyDenied.Header.Get("WWW-Authenticate"), readBody(keyDenied))
+	}
+
+	evalApplyBody := mcpToolText(t, ts.URL, access, session, 8, "evaluate_lane", `{"lane":"apply"}`)
+	if strings.Contains(evalApplyBody, "lane not in this session") || strings.Contains(evalApplyBody, "ask the human") {
+		t.Fatalf("lane switch blocked: %s", evalApplyBody)
+	}
+}
+
+func oauthAuthorizeCode(t *testing.T, client *http.Client, base, clientID, challenge string) string {
+	t.Helper()
+	hop := *client
+	hop.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	u := base + "/oauth/authorize?client_id=" + url.QueryEscape(clientID) +
+		"&redirect_uri=" + url.QueryEscape("http://127.0.0.1:9/cb") +
+		"&code_challenge=" + url.QueryEscape(challenge) + "&code_challenge_method=S256&state=st"
+	res, err := hop.Get(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusFound {
+		t.Fatalf("authorize %d %s", res.StatusCode, readBody(res))
+	}
+	parsed, err := url.Parse(res.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := parsed.Query().Get("code")
+	if code == "" {
+		t.Fatalf("missing code in %s", res.Header.Get("Location"))
+	}
+	return code
 }
 
 func mcpCall(t *testing.T, base, token, session, payload string) *http.Response {
