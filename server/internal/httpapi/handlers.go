@@ -153,7 +153,7 @@ func (s *Server) createJob(c *gin.Context) {
 }
 
 func jobFromMap(account, id string, body map[string]any) store.Job {
-	j := store.Job{AccountID: account, ID: id, Company: str(body, "company"), Title: str(body, "title"), Location: str(body, "location"), Remote: str(body, "remote"), URL: str(body, "url"), ApplyURL: str(body, "apply_url"), ApplyKind: str(body, "apply_kind"), ATS: str(body, "ats"), ReqID: str(body, "req_id"), Notes: str(body, "notes"), Description: str(body, "description"), Expectations: str(body, "expectations"), Pay: str(body, "pay"), PostedAt: str(body, "posted_at"), StopReason: str(body, "stop_reason")}
+	j := store.Job{AccountID: account, ID: id, Company: str(body, "company"), Title: str(body, "title"), Status: str(body, "status"), Location: str(body, "location"), Remote: str(body, "remote"), URL: str(body, "url"), ApplyURL: str(body, "apply_url"), ApplyKind: str(body, "apply_kind"), ATS: str(body, "ats"), ReqID: str(body, "req_id"), Notes: str(body, "notes"), Description: str(body, "description"), Expectations: str(body, "expectations"), Pay: str(body, "pay"), PostedAt: str(body, "posted_at"), StopReason: str(body, "stop_reason")}
 	j.Sources = jsonField(body, "sources", "[]")
 	j.Owners = jsonField(body, "owners", "{}")
 	j.ApplyPacket = jsonField(body, "apply_packet", "{}")
@@ -1210,9 +1210,13 @@ func (s *Server) queueList(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
+func canReadPeople(p principal) bool {
+	return p.Role == "outreach" || p.Role == "admin"
+}
+
 func (s *Server) listPeople(c *gin.Context) {
 	p := principalFrom(c)
-	if p.Role != "outreach" && p.Role != "admin" {
+	if !canReadPeople(p) {
 		fail(c, 403, "only outreach or admin can read people")
 		return
 	}

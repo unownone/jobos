@@ -139,7 +139,7 @@ function jobStatusKey(job: JobRow): string {
   return job.stopped ? "stopped" : (job.status || "discovered");
 }
 type MemoryItem = { id: string; pod: string; kind: string; title: string; body: string; company?: string; job_id?: string; person_id?: string };
-type GraphNode = { id: string; type: "memory" | "job" | "person"; label: string; company?: string; kind?: string; body?: string; status?: string; title?: string };
+type GraphNode = { id: string; type: "memory" | "job" | "person"; label: string; company?: string; kind?: string; body?: string; status?: string; title?: string; pod?: string };
 type GraphEdge = { from: string; to: string; kind: string };
 type InviteRow = {
   id: string;
@@ -1431,7 +1431,7 @@ export function Memory({ me }: { me: SessionMe }) {
   const [selected, setSelected] = useState<GraphNode | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [kind, setKind] = useState("company_note");
+  const [kind, setKind] = useState("process_note");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
@@ -1464,9 +1464,19 @@ export function Memory({ me }: { me: SessionMe }) {
     }).filter(Boolean) as GraphNode[]
     : [];
 
+  const writeTarget = (() => {
+    if (selected?.type === "person") return { pod: "track:outreach", kinds: KINDS.track };
+    if (selected?.type === "job") return { pod: "track:discovery", kinds: KINDS.track };
+    const pod = selected?.pod || "common";
+    if (pod === "common" || pod.startsWith("common")) return { pod: "common", kinds: KINDS.common };
+    if (pod.startsWith("track")) return { pod, kinds: KINDS.track };
+    return { pod, kinds: KINDS.worker };
+  })();
+  const writeKind = writeTarget.kinds.includes(kind) ? kind : writeTarget.kinds[0];
+
   async function addFact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const payload: Record<string, string> = { pod: "common", kind, title, body };
+    const payload: Record<string, string> = { pod: writeTarget.pod, kind: writeKind, title, body };
     if (selected?.type === "job") payload.job_id = selected.id.replace(/^job:/, "");
     if (selected?.type === "person") payload.person_id = selected.id.replace(/^person:/, "");
     if (selected?.company) payload.company = selected.company;
@@ -1525,8 +1535,8 @@ export function Memory({ me }: { me: SessionMe }) {
             ) : <p className="muted">No neighbors.</p>}
             <form className="stack" onSubmit={addFact}>
               <label>Kind
-                <select id="write-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-                  {KINDS.track.map((item) => <option key={item} value={item}>{item}</option>)}
+                <select id="write-kind" value={writeKind} onChange={(e) => setKind(e.target.value)}>
+                  {writeTarget.kinds.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
               <label>Title<input id="write-title" value={title} onChange={(e) => setTitle(e.target.value)} /></label>

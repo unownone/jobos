@@ -22,10 +22,13 @@ func (s *Server) memoryGraph(c *gin.Context) {
 		fail(c, 500, err.Error())
 		return
 	}
-	people, err := s.DB.ListPeople(c.Request.Context(), p.AccountID, "", "")
-	if err != nil {
-		fail(c, 500, err.Error())
-		return
+	var people []store.Person
+	if canReadPeople(p) {
+		people, err = s.DB.ListPeople(c.Request.Context(), p.AccountID, "", "")
+		if err != nil {
+			fail(c, 500, err.Error())
+			return
+		}
 	}
 	nodes := []gin.H{}
 	edges := []gin.H{}
@@ -71,7 +74,7 @@ func (s *Server) memoryGraph(c *gin.Context) {
 			addEdge(id, "job:"+item.JobID, "about")
 			memByJob[item.JobID] = append(memByJob[item.JobID], id)
 		}
-		if item.PersonID != "" {
+		if item.PersonID != "" && canReadPeople(p) {
 			addEdge(id, "person:"+item.PersonID, "about")
 		}
 		company := strings.ToLower(strings.TrimSpace(item.Company))

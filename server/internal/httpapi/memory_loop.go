@@ -38,6 +38,11 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 		return nil, err
 	}
 	loop.LastTickAt = now()
+	if cont, ok := step["continue"].(bool); ok && !cont {
+		if status := strAny(step["status"]); status != "" {
+			loop.Status = status
+		}
+	}
 	s.flow().SaveLoop(loop)
 	use := s.nudgeSkills(c, grant.AccountID, company, jobID)
 	instruction := "Read memory.ranked. Write the share_now fact or report nothing_new. Do the step. Call next_loop. After a break, call next_loop again. When the run is finished, call end_loop."

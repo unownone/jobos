@@ -70,3 +70,66 @@ func TestNextLoopMemoryGate(t *testing.T) {
 		t.Fatalf("end_loop %s", ended)
 	}
 }
+
+func TestMemoryGraphHidesPeopleFromDiscovery(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"graphada","password":"long-enough"}`, "")
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	res.Body.Close()
+	created := postJSON(t, client, ts.URL+"/api/people", `{"name":"Secret Contact Name","company":"Acme","title":"VP Eng"}`, csrf)
+	if created.StatusCode != 201 {
+		t.Fatalf("person %d %s", created.StatusCode, readBody(created))
+	}
+	created.Body.Close()
+	adminGraph, err := client.Get(ts.URL + "/api/memory/graph")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminBody := readBody(adminGraph)
+	if adminGraph.StatusCode != 200 || !strings.Contains(adminBody, "Secret Contact Name") {
+		t.Fatalf("admin graph %d %s", adminGraph.StatusCode, adminBody)
+	}
+	discovery := mintTrack(t, client, ts.URL, csrf, "discovery")
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/memory/graph", nil)
+	req.Header.Set("Authorization", "Bearer "+discovery)
+	hidden, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hiddenBody := readBody(hidden)
+	if hidden.StatusCode != 200 {
+		t.Fatalf("discovery graph %d %s", hidden.StatusCode, hiddenBody)
+	}
+	if strings.Contains(hiddenBody, "Secret Contact Name") {
+		t.Fatalf("discovery graph leaked people: %s", hiddenBody)
+	}
+}
+
+func TestFindLoopPersistsDoneAtCap(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"capada","password":"long-enough"}`, "")
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	res.Body.Close()
+	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
+	jobs := make([]string, 0, 12)
+	for i := 0; i < 12; i++ {
+		jobs = append(jobs, `{"id":"cap-job-`+itoa(i)+`","company":"Cap Co","title":"Eng `+itoa(i)+`","status":"apply_ready"}`)
+	}
+	_ = mcpToolText(t, ts.URL, access, session, 2, "import_jobs", `{"jobs":[`+strings.Join(jobs, ",")+`]}`)
+	_ = mcpToolText(t, ts.URL, access, session, 3, "set_session_lanes", `{"lanes":["find"]}`)
+	_ = mcpToolText(t, ts.URL, access, session, 4, "report_capabilities", `{"browser":true,"email":false}`)
+	started := mcpToolText(t, ts.URL, access, session, 5, "start_loop", `{"lane":"find"}`)
+	if !strings.Contains(started, `"status": "done"`) && !strings.Contains(started, `"status":"done"`) {
+		t.Fatalf("expected stored done loop %s", started)
+	}
+}
