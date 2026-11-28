@@ -225,7 +225,7 @@ describe("join pending", () => {
     const redeem = screen.getByRole("button", { name: "Redeem invite" });
     expect(redeem).toHaveAccessibleName("Redeem invite");
     expect(redeem).toBeDisabled();
-    expect(screen.getByText(/missing the secret/i)).toBeInTheDocument();
+    expect(screen.getByText(/Missing \?s= secret/)).toBeInTheDocument();
     expect(fetchApi).not.toHaveBeenCalled();
   });
 });

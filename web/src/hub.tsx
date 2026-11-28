@@ -2188,7 +2188,7 @@ export function Join() {
         {secret ? (
           <p className="banner info">Invite secret detected in the URL.</p>
         ) : (
-          <p className="banner warn">This URL is missing the secret (?s=…). Sharing apps often strip query params — open the original full link, or use MCP paste from Invites.</p>
+          <p className="banner warn">Missing ?s= secret in this URL. Sharing apps often strip query params — open the original full link, or use MCP paste from Invites.</p>
         )}
         <input id="name" placeholder="bot name" value={name} onChange={(e) => setName(e.target.value)} disabled={busy.pending("redeem")} />
         <input id="model" placeholder="model" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy.pending("redeem")} />
