@@ -881,7 +881,7 @@ Refresh:
 
 Initial load uses the same `"jobs"` key, so Refresh is disabled via `!booted` and does not say `Refreshing…` yet.
 
-When `!booted && !needsCandidate`, replace the metric strip, toolbar, and table/empty block with:
+When `!booted && !needsCandidate`, keep the toolbar so Refresh is visible and disabled, and replace the metric strip and the table/empty block with:
 
 ```tsx
 <div data-pending-region="jobs" aria-busy="true">
