@@ -1064,6 +1064,10 @@ export function Board({ me }: { me: SessionMe }) {
   const [live, setLive] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const dialogRef = useRef<HTMLFormElement>(null);
+  const selectedRef = useRef<string | null>(selected);
+  const sessionRef = useRef(0);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  selectedRef.current = selected;
 
   const statusCounts = useMemo(() => countByStatus(jobs), [jobs]);
   const stoppedCount = useMemo(() => jobs.filter((job) => job.stopped).length, [jobs]);
@@ -1173,7 +1177,15 @@ export function Board({ me }: { me: SessionMe }) {
     return () => source.close();
   }, []);
 
-  function open(job: JobRow) {
+  function open(job: JobRow, keepSession = false) {
+    if (!keepSession) {
+      sessionRef.current += 1;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && !dialogRef.current?.contains(active)) {
+        returnFocus.current = active;
+      }
+    }
+    selectedRef.current = job.id;
     setClosing(false);
     setSelected(job.id);
     setDraft(draftFromJob(job));
@@ -1183,7 +1195,16 @@ export function Board({ me }: { me: SessionMe }) {
     setSide("");
   }
 
+  function dialogStillShowing(jobId: string, session: number) {
+    return sessionRef.current === session && selectedRef.current === jobId;
+  }
+
   function finishClose() {
+    const wasOpen = selectedRef.current !== null;
+    selectedRef.current = null;
+    sessionRef.current += 1;
+    const target = returnFocus.current;
+    returnFocus.current = null;
     setSelected(null);
     setDraft(null);
     setEditing(false);
@@ -1191,6 +1212,15 @@ export function Board({ me }: { me: SessionMe }) {
     setPauseReason("");
     setSide("");
     setClosing(false);
+    if (!wasOpen) return;
+    window.requestAnimationFrame(() => {
+      if (target?.isConnected) {
+        target.focus();
+        return;
+      }
+      const fallback = document.getElementById("q");
+      if (fallback instanceof HTMLElement) fallback.focus();
+    });
   }
 
   function requestClose() {
@@ -1221,6 +1251,8 @@ export function Board({ me }: { me: SessionMe }) {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || !selected || !editing) return;
+    const jobId = selected;
+    const session = sessionRef.current;
     const body: Record<string, unknown> = {
       company: draft.company,
       title: draft.title,
@@ -1233,38 +1265,48 @@ export function Board({ me }: { me: SessionMe }) {
       body.rejection = { by: draft.rejection_by, company_remarks: draft.company_remarks, user_remarks: draft.user_remarks };
     }
     try {
-      const data = await api<{ job: JobRow }>(`/api/jobs/${selected}`, { method: "PATCH", body: JSON.stringify(body) });
+      const data = await api<{ job: JobRow }>(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify(body) });
       const rows = await load();
+      if (!dialogStillShowing(jobId, session)) return;
       const fresh = rows.find((job) => job.id === data.job.id) || data.job;
-      open(fresh);
+      open(fresh, true);
       setSide("Saved");
     } catch (err) {
+      if (!dialogStillShowing(jobId, session)) return;
       setSide(errMessage(err));
     }
   }
 
   async function confirmPause() {
-    if (!selected) return;
+    const jobId = selected;
+    if (!jobId) return;
+    const session = sessionRef.current;
     try {
-      await api(`/api/jobs/${selected}/pause`, { method: "POST", body: JSON.stringify({ reason: pauseReason }) });
+      await api(`/api/jobs/${jobId}/pause`, { method: "POST", body: JSON.stringify({ reason: pauseReason }) });
+      const rows = await load();
+      if (!dialogStillShowing(jobId, session)) return;
       setPauseReason("");
       setPausing(false);
-      const rows = await load();
-      const fresh = rows.find((job) => job.id === selected);
-      if (fresh) open(fresh);
+      const fresh = rows.find((job) => job.id === jobId);
+      if (fresh) open(fresh, true);
     } catch (err) {
+      if (!dialogStillShowing(jobId, session)) return;
       setSide(errMessage(err));
     }
   }
 
   async function resume() {
-    if (!selected) return;
+    const jobId = selected;
+    if (!jobId) return;
+    const session = sessionRef.current;
     try {
-      await api(`/api/jobs/${selected}/resume`, { method: "POST", body: "{}" });
+      await api(`/api/jobs/${jobId}/resume`, { method: "POST", body: "{}" });
       const rows = await load();
-      const fresh = rows.find((job) => job.id === selected);
-      if (fresh) open(fresh);
+      if (!dialogStillShowing(jobId, session)) return;
+      const fresh = rows.find((job) => job.id === jobId);
+      if (fresh) open(fresh, true);
     } catch (err) {
+      if (!dialogStillShowing(jobId, session)) return;
       setSide(errMessage(err));
     }
   }
@@ -1321,15 +1363,16 @@ export function Board({ me }: { me: SessionMe }) {
         requestClose();
         return;
       }
-      if (event.key !== "Tab" || !dialogRef.current) return;
-      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(
+      const dialog = dialogRef.current;
+      if (event.key !== "Tab" || !dialog) return;
+      const focusable = [...dialog.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled])',
       )].filter((el) => el.tabIndex !== -1);
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       const active = document.activeElement;
-      if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+      if (event.shiftKey && (active === first || active === dialog || !dialog.contains(active))) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && active === last) {
@@ -1498,7 +1541,15 @@ export function Board({ me }: { me: SessionMe }) {
                           const status = jobStatusKey(job);
                           const link = jobLink(job);
                           return (
-                            <tr key={job.id} className={selected === job.id ? "is-selected" : undefined} onClick={() => open(job)}>
+                            <tr
+                              key={job.id}
+                              tabIndex={-1}
+                              className={selected === job.id ? "is-selected" : undefined}
+                              onClick={(event) => {
+                                open(job);
+                                if (event.currentTarget instanceof HTMLElement) returnFocus.current = event.currentTarget;
+                              }}
+                            >
                               <td>{job.company || "—"}</td>
                               <td>{job.title || "—"}</td>
                               <td className="job-url-cell">
