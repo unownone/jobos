@@ -1797,7 +1797,18 @@ func (s *Server) catalog(c *gin.Context) {
 
 func (s *Server) listSkills(c *gin.Context) {
 	p := principalFrom(c)
-	skills, err := s.DB.ListSkills(c.Request.Context(), p.AccountID, c.Query("scope"), c.Query("status"), c.Query("tag"))
+	f := store.SkillFilter{
+		AccountID: p.AccountID,
+		Scope:     c.Query("scope"),
+		Status:    c.Query("status"),
+		Tag:       c.Query("tag"),
+		Query:     c.Query("q"),
+		Used:      c.Query("used"),
+		Sort:      c.Query("sort"),
+	}
+	// Pull a wide page then apply visibility so totals stay accurate for operators.
+	// Registry sizes are small (dozens), so this stays cheap.
+	skills, _, err := s.DB.ListSkillsFiltered(c.Request.Context(), f)
 	if err != nil {
 		fail(c, 500, err.Error())
 		return
@@ -1811,7 +1822,39 @@ func (s *Server) listSkills(c *gin.Context) {
 	if visible == nil {
 		visible = []store.Skill{}
 	}
-	c.JSON(http.StatusOK, gin.H{"skills": visible})
+	total := len(visible)
+	// Default stays unbounded so agents / AGENTS.md callers that hit
+	// GET /api/registry/skills without pagination still see every row.
+	// Pass limit (and optional offset) from the hub UI to page.
+	limit := 0
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+			if limit > 100 {
+				limit = 100
+			}
+		}
+	}
+	offset := 0
+	if v := c.Query("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			offset = n
+		}
+	}
+	page := visible
+	if limit > 0 {
+		if offset > total {
+			offset = total
+		}
+		end := offset + limit
+		if end > total {
+			end = total
+		}
+		page = visible[offset:end]
+	} else {
+		offset = 0
+	}
+	c.JSON(http.StatusOK, gin.H{"skills": page, "total": total, "limit": limit, "offset": offset})
 }
 
 func canSeeSkill(p principal, sk store.Skill) bool {
@@ -1831,7 +1874,12 @@ func (s *Server) getSkill(c *gin.Context) {
 		fail(c, 404, "skill not found")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"skill": sk})
+	uses, err := s.DB.ListSkillUses(c.Request.Context(), p.AccountID, sk.ID)
+	if err != nil {
+		fail(c, 500, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"skill": sk, "uses": uses})
 }
 
 func (s *Server) patchSkill(c *gin.Context) {
@@ -1944,9 +1992,10 @@ func (s *Server) listMCPs(c *gin.Context) {
 		fail(c, 500, err.Error())
 		return
 	}
+	q := strings.ToLower(strings.TrimSpace(c.Query("q")))
 	status := c.Query("status")
 	kind := c.Query("kind")
-	var out []store.MCP
+	var filtered []store.MCP
 	for _, item := range rows {
 		if status != "" && item.Status != status {
 			continue
@@ -1954,12 +2003,48 @@ func (s *Server) listMCPs(c *gin.Context) {
 		if kind != "" && item.Kind != kind {
 			continue
 		}
-		out = append(out, item)
+		if q != "" {
+			hay := strings.ToLower(item.Name + " " + item.Slug + " " + item.ID + " " + item.Source)
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		filtered = append(filtered, item)
 	}
-	if out == nil {
-		out = []store.MCP{}
+	if filtered == nil {
+		filtered = []store.MCP{}
 	}
-	c.JSON(http.StatusOK, gin.H{"mcps": out, "count": len(out)})
+	total := len(filtered)
+	// Default unbounded for agent/registry callers; hub UI passes limit.
+	limit := 0
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+			if limit > 100 {
+				limit = 100
+			}
+		}
+	}
+	offset := 0
+	if v := c.Query("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			offset = n
+		}
+	}
+	page := filtered
+	if limit > 0 {
+		if offset > total {
+			offset = total
+		}
+		end := offset + limit
+		if end > total {
+			end = total
+		}
+		page = filtered[offset:end]
+	} else {
+		offset = 0
+	}
+	c.JSON(http.StatusOK, gin.H{"mcps": page, "count": total, "total": total, "limit": limit, "offset": offset})
 }
 
 func (s *Server) getMCP(c *gin.Context) {

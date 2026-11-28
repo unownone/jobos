@@ -490,9 +490,81 @@ textarea.mcp-config {
 .registry-list li {
   border: 1px solid var(--line);
   background: var(--panel-2);
+  padding: 0;
+}
+.registry-list li.is-selected {
+  border-color: var(--accent);
+}
+.registry-row-btn {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: inherit;
   padding: 0.75rem 0.9rem;
+  cursor: pointer;
+  font: inherit;
+}
+.registry-row-title { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: baseline; }
+.registry-row-meta { font-size: 0.85rem; }
+.registry-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  margin-top: 0.75rem;
+}
+.registry-list-pane,
+.registry-detail-pane {
+  min-width: 0;
+}
+.registry-detail-pane {
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  padding: 0.9rem 1rem;
+  position: sticky;
+  top: 0.75rem;
+  max-height: calc(100vh - 6rem);
+  overflow: auto;
+}
+.registry-preview {
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  max-height: 28rem;
+  overflow: auto;
+}
+.registry-edit {
+  display: grid;
+  gap: 0.65rem;
+}
+.registry-edit label {
+  display: grid;
+  gap: 0.3rem;
+}
+.registry-edit textarea {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  min-height: 12rem;
+}
+.registry-use-list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
 }
 .tag-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.35rem; }
+@media (max-width: 900px) {
+  .registry-layout { grid-template-columns: 1fr; }
+  .registry-detail-pane { position: static; max-height: none; }
+}
 
 @media (max-width: 720px) {
   .shell { width: calc(100% - 1rem); padding-inline: 0.5rem; }

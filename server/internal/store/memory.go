@@ -25,6 +25,7 @@ type Memory struct {
 	memory     map[string]MemoryItem
 	messages   map[string]Message
 	skills     map[string]Skill
+	skillUses  map[string]SkillUse
 	mcps       map[string]MCP
 	records    map[string]Recording
 	presence   map[string]Presence
@@ -52,6 +53,7 @@ func NewMemory() *Memory {
 		memory:     map[string]MemoryItem{},
 		messages:   map[string]Message{},
 		skills:     map[string]Skill{},
+		skillUses:  map[string]SkillUse{},
 		mcps:       map[string]MCP{},
 		records:    map[string]Recording{},
 		presence:   map[string]Presence{},
@@ -667,28 +669,146 @@ func (m *Memory) Skill(_ context.Context, id string) (Skill, error) {
 	return s, nil
 }
 
-func (m *Memory) ListSkills(_ context.Context, accountID, scope, status, tag string) ([]Skill, error) {
+func (m *Memory) ListSkills(ctx context.Context, accountID, scope, status, tag string) ([]Skill, error) {
+	rows, _, err := m.ListSkillsFiltered(ctx, SkillFilter{AccountID: accountID, Scope: scope, Status: status, Tag: tag})
+	return rows, err
+}
+
+func skillUseKey(accountID, skillID, agentUserID, agentLabel string) string {
+	return accountID + "\x00" + skillID + "\x00" + agentUserID + "\x00" + agentLabel
+}
+
+func (m *Memory) ListSkillsFiltered(_ context.Context, f SkillFilter) ([]Skill, int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	q := strings.ToLower(strings.TrimSpace(f.Query))
 	var out []Skill
 	for _, s := range m.skills {
 		if s.Scope == "shared" {
-			if accountID != "" && s.AccountID != "" && s.AccountID != accountID && s.AccountID != "shared" {
+			if f.AccountID != "" && s.AccountID != "" && s.AccountID != f.AccountID && s.AccountID != "shared" {
 				continue
 			}
-		} else if s.AccountID != accountID {
+		} else if s.AccountID != f.AccountID {
 			continue
 		}
-		if scope != "" && s.Scope != scope {
+		if f.Scope != "" && s.Scope != f.Scope {
 			continue
 		}
-		if status != "" && s.Status != status {
+		if f.Status != "" && s.Status != f.Status {
 			continue
 		}
-		if tag != "" && !strings.Contains(string(s.Tags), `"`+tag+`"`) {
+		if f.Tag != "" && !strings.Contains(string(s.Tags), `"`+f.Tag+`"`) {
 			continue
+		}
+		if q != "" {
+			if !strings.Contains(strings.ToLower(s.Name), q) && !strings.Contains(strings.ToLower(s.Slug), q) {
+				continue
+			}
+		}
+		switch strings.ToLower(strings.TrimSpace(f.Used)) {
+		case "used":
+			if s.UseCount <= 0 {
+				continue
+			}
+		case "unused":
+			if s.UseCount > 0 {
+				continue
+			}
 		}
 		out = append(out, s)
+	}
+	switch f.Sort {
+	case "updated":
+		sortSkillsBy(out, func(a, b Skill) bool {
+			if a.UpdatedAt == b.UpdatedAt {
+				return a.Name < b.Name
+			}
+			return a.UpdatedAt > b.UpdatedAt
+		})
+	case "last_used":
+		sortSkillsBy(out, func(a, b Skill) bool {
+			if a.LastUsedAt == b.LastUsedAt {
+				return a.Name < b.Name
+			}
+			return a.LastUsedAt > b.LastUsedAt
+		})
+	case "use_count":
+		sortSkillsBy(out, func(a, b Skill) bool {
+			if a.UseCount == b.UseCount {
+				return a.Name < b.Name
+			}
+			return a.UseCount > b.UseCount
+		})
+	default:
+		sortSkillsBy(out, func(a, b Skill) bool { return a.Name < b.Name })
+	}
+	total := len(out)
+	if f.Offset > 0 {
+		if f.Offset >= len(out) {
+			out = nil
+		} else {
+			out = out[f.Offset:]
+		}
+	}
+	if f.Limit > 0 && len(out) > f.Limit {
+		out = out[:f.Limit]
+	}
+	if out == nil {
+		out = []Skill{}
+	}
+	return out, total, nil
+}
+
+func sortSkillsBy(rows []Skill, less func(a, b Skill) bool) {
+	for i := 0; i < len(rows); i++ {
+		for j := i + 1; j < len(rows); j++ {
+			if less(rows[j], rows[i]) {
+				rows[i], rows[j] = rows[j], rows[i]
+			}
+		}
+	}
+}
+
+func (m *Memory) RecordSkillUse(_ context.Context, accountID, skillID, agentUserID, agentLabel, at string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if skillID == "" {
+		return nil
+	}
+	sk, ok := m.skills[skillID]
+	if !ok {
+		return ErrNotFound
+	}
+	key := skillUseKey(accountID, skillID, agentUserID, agentLabel)
+	u := m.skillUses[key]
+	u.AccountID = accountID
+	u.SkillID = skillID
+	u.AgentUserID = agentUserID
+	u.AgentLabel = agentLabel
+	u.LoadCount++
+	u.LastUsedAt = at
+	m.skillUses[key] = u
+	sk.UseCount++
+	sk.LastUsedAt = at
+	m.skills[skillID] = sk
+	return nil
+}
+
+func (m *Memory) ListSkillUses(_ context.Context, accountID, skillID string) ([]SkillUse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []SkillUse
+	for _, u := range m.skillUses {
+		if u.SkillID != skillID {
+			continue
+		}
+		if accountID != "" && u.AccountID != accountID && u.AccountID != "shared" {
+			continue
+		}
+		out = append(out, u)
+	}
+	if out == nil {
+		out = []SkillUse{}
 	}
 	return out, nil
 }
