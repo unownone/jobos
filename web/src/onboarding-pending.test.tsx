@@ -1,0 +1,138 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./api";
+import { Onboarding } from "./hub";
+import { deferred } from "./test-deferred";
+
+vi.mock("./api", () => ({
+  api: vi.fn(),
+  ApiError: class ApiError extends Error {
+    status: number;
+    data: unknown;
+    constructor(message: string, status: number, data: unknown) {
+      super(message);
+      this.status = status;
+      this.data = data;
+    }
+  },
+}));
+
+const fetchApi = vi.mocked(api);
+
+const CANDIDATE_YAML = `name: Ada Lovelace
+email: ada@example.com
+titles: Engineer
+locations: Remote
+revision: 1`;
+
+if (!File.prototype.arrayBuffer) {
+  Object.defineProperty(File.prototype, "arrayBuffer", {
+    value() {
+      return Promise.resolve(new TextEncoder().encode("pdf-bytes").buffer);
+    },
+    configurable: true,
+  });
+}
+
+describe("onboarding pending", () => {
+  beforeEach(() => {
+    fetchApi.mockReset();
+  });
+
+  it("scaffolds the profile region while candidate yaml loads", () => {
+    const gate = deferred<{ yaml?: string }>();
+    fetchApi.mockReturnValue(gate.promise);
+    render(
+      <MemoryRouter>
+        <Onboarding me={{ actor: "ada", role: "admin" }} />
+      </MemoryRouter>,
+    );
+    const status = screen.getByRole("status");
+    expect(status.querySelector(".sr-only")).toHaveTextContent("Loading profile…");
+    expect(screen.queryByLabelText(/full name/i)).toBeNull();
+    const region = document.querySelector('[data-pending-region="profile"]');
+    expect(region).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("validates save before starting a pending task", async () => {
+    const user = userEvent.setup();
+    const gate = deferred<{ yaml?: string }>();
+    fetchApi.mockReturnValue(gate.promise);
+    render(
+      <MemoryRouter>
+        <Onboarding me={{ actor: "ada", role: "admin" }} />
+      </MemoryRouter>,
+    );
+    gate.resolve({ yaml: "" });
+    await screen.findByLabelText(/full name/i);
+    const save = screen.getByRole("button", { name: "Save profile" });
+    await user.click(save);
+    expect(save).toHaveAccessibleName("Save profile");
+    expect(save).toBeEnabled();
+    expect(screen.getByText("Name, email, a title, and a target location are required")).toBeInTheDocument();
+  });
+
+  it("labels save while PUT is in flight and recovers on failure", async () => {
+    const user = userEvent.setup();
+    const load = deferred<{ yaml?: string }>();
+    const put = deferred<unknown>();
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate" && !init?.method) return load.promise;
+      if (path === "/api/candidate" && init?.method === "PUT") return put.promise;
+      return Promise.resolve({});
+    });
+    render(
+      <MemoryRouter>
+        <Onboarding me={{ actor: "ada", role: "admin" }} />
+      </MemoryRouter>,
+    );
+    load.resolve({ yaml: CANDIDATE_YAML });
+    await screen.findByRole("button", { name: "Save profile" });
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Identity" })).toBeDisabled();
+    put.reject(new Error("save failed"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save profile" })).toBeEnabled());
+    expect(screen.getByText("save failed")).toBeInTheDocument();
+  });
+
+  it("validates upload, then uploads resume while pending", async () => {
+    const user = userEvent.setup();
+    const load = deferred<{ yaml?: string }>();
+    const resumePut = deferred<unknown>();
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate" && !init?.method) return load.promise;
+      if (path === "/api/candidate" && init?.method === "PUT") {
+        return Promise.resolve({});
+      }
+      if (path === "/api/candidate/resume" && init?.method === "PUT") return resumePut.promise;
+      return Promise.resolve({});
+    });
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<Onboarding me={{ actor: "ada", role: "admin" }} />} />
+          <Route path="/board" element={<p>board page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    load.resolve({ yaml: CANDIDATE_YAML });
+    await screen.findByRole("button", { name: "Save profile" });
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    await screen.findByRole("button", { name: "Upload resume" });
+    const upload = screen.getByRole("button", { name: "Upload resume" });
+    await user.click(upload);
+    expect(upload).toHaveAccessibleName("Upload resume");
+    expect(screen.getByText("Choose a resume PDF")).toBeInTheDocument();
+    const file = new File(["pdf-bytes"], "resume.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText(/resume pdf/i), file);
+    await user.click(upload);
+    expect(screen.getByRole("button", { name: "Uploading…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Skip for now" })).toBeDisabled();
+    resumePut.resolve({});
+    await screen.findByText("board page");
+    expect(fetchApi.mock.calls.some((call) => call[0] === "/api/candidate/resume")).toBe(true);
+  });
+});

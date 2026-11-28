@@ -463,6 +463,7 @@ function TimezoneField({ value, onChange }: { value: string; onChange: (value: s
 
 export function Onboarding({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
+  const busy = useKeyedPending();
   const [values, setValues] = useState<ProfileValues>(() => {
     const base = emptyProfile();
     base.timezone = systemTimezone();
@@ -533,22 +534,24 @@ export function Onboarding({ me }: { me: SessionMe }) {
       setError("Name, email, a title, and a target location are required");
       return;
     }
-    const nextValues = {
-      ...values,
-      timezone: values.timezone || systemTimezone(),
-      revision: String(Number(values.revision || "0") + 1),
-    };
-    try {
-      await api("/api/candidate", { method: "PUT", body: toYaml(nextValues), headers: { "Content-Type": "text/yaml" } });
-      setValues(nextValues);
-      setSavedSnapshot(JSON.stringify(nextValues));
-      setNote("Profile saved. Upload a resume PDF so outreach can attach it.");
-      setOfferResume(true);
-      setStep(4);
-      setEditAll(false);
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("save", async () => {
+      const nextValues = {
+        ...values,
+        timezone: values.timezone || systemTimezone(),
+        revision: String(Number(values.revision || "0") + 1),
+      };
+      try {
+        await api("/api/candidate", { method: "PUT", body: toYaml(nextValues), headers: { "Content-Type": "text/yaml" } });
+        setValues(nextValues);
+        setSavedSnapshot(JSON.stringify(nextValues));
+        setNote("Profile saved. Upload a resume PDF so outreach can attach it.");
+        setOfferResume(true);
+        setStep(4);
+        setEditAll(false);
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   async function upload() {
@@ -558,13 +561,15 @@ export function Onboarding({ me }: { me: SessionMe }) {
       setError("Choose a resume PDF");
       return;
     }
-    try {
-      const bytes = await file.arrayBuffer();
-      await api("/api/candidate/resume", { method: "PUT", body: bytes, headers: { "Content-Type": "application/pdf" } });
-      navigate("/board");
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("upload", async () => {
+      try {
+        const bytes = await file.arrayBuffer();
+        await api("/api/candidate/resume", { method: "PUT", body: bytes, headers: { "Content-Type": "application/pdf" } });
+        navigate("/board");
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   function renderStepFields(which: number, ids: readonly ProfileKey[]) {
@@ -610,64 +615,128 @@ export function Onboarding({ me }: { me: SessionMe }) {
         <ol className="stepper" aria-label="Onboarding steps">
           {STEP_META.map((item) => (
             <li key={item.n} className={step === item.n ? "active" : step > item.n ? "done" : ""}>
-              <button type="button" onClick={() => goStep(item.n)}>
+              <PendingButton type="button" disabled={busy.any} aria-label={item.title} onClick={() => goStep(item.n)}>
                 <span className="step-n">{item.n}</span>
                 <span>
                   <strong>{item.title}</strong>
                   <em>{item.blurb}</em>
                 </span>
-              </button>
+              </PendingButton>
             </li>
           ))}
         </ol>
 
-        {!loaded ? <p className="muted">Loading profile…</p> : null}
+        <div
+          data-pending-region="profile"
+          aria-busy={!loaded ? true : busy.any ? true : undefined}
+        >
+          {!loaded ? (
+            <Scaffold rows={5} label="Loading profile…" />
+          ) : (
+            <>
+              {editAll && !reviewing ? (
+                <p className="banner info">
+                  Existing profile loaded. Edit any step, then save on Proof.
+                  {" "}
+                  <PendingButton type="button" className="quiet" disabled={busy.any} onClick={() => { setEditAll(false); setStep(1); }}>
+                    Restart guided flow
+                  </PendingButton>
+                </p>
+              ) : null}
 
-        {editAll && !reviewing ? (
-          <p className="banner info">
-            Existing profile loaded. Edit any step, then save on Proof.
-            {" "}
-            <button type="button" className="quiet" onClick={() => { setEditAll(false); setStep(1); }}>
-              Restart guided flow
-            </button>
-          </p>
-        ) : null}
+              {(editAll || step === 1) && !reviewing ? renderStepFields(1, STEP1) : null}
+              {(editAll || step === 2) && !reviewing ? renderStepFields(2, STEP2) : null}
+              {(editAll || step === 3) && !reviewing ? renderStepFields(3, STEP3) : null}
 
-        {(editAll || step === 1) && !reviewing ? renderStepFields(1, STEP1) : null}
-        {(editAll || step === 2) && !reviewing ? renderStepFields(2, STEP2) : null}
-        {(editAll || step === 3) && !reviewing ? renderStepFields(3, STEP3) : null}
+              {(reviewing || offerResume) && !dirty ? (
+                <div id="step4" className="step-panel">
+                  <p>Profile is saved. Add a resume PDF (stored in Hub object storage / S3 when configured) or open the board.</p>
+                  <label className="field">
+                    <span className="field-label">Resume PDF</span>
+                    <input id="resume" type="file" accept="application/pdf" />
+                    <span className="field-hint">Outreach emails attach this file. LinkedIn DMs cannot.</span>
+                  </label>
+                  <div className="row">
+                    <PendingButton
+                      id="uploadResume"
+                      type="button"
+                      pending={busy.pending("upload")}
+                      disabled={busy.any}
+                      pendingLabel="Uploading…"
+                      onClick={upload}
+                    >
+                      Upload resume
+                    </PendingButton>
+                    <PendingButton id="skipResume" type="button" className="quiet" disabled={busy.any} onClick={() => navigate("/board")}>
+                      Skip for now
+                    </PendingButton>
+                  </div>
+                </div>
+              ) : null}
+              {reviewing && dirty ? (
+                <div className="banner warn">
+                  <p>You have unsaved edits. Save the profile before uploading a resume or opening the board.</p>
+                  <PendingButton
+                    id="save"
+                    type="submit"
+                    pending={busy.pending("save")}
+                    disabled={busy.any}
+                    pendingLabel="Saving…"
+                  >
+                    Save profile
+                  </PendingButton>
+                </div>
+              ) : null}
 
-        {(reviewing || offerResume) && !dirty ? (
-          <div id="step4" className="step-panel">
-            <p>Profile is saved. Add a resume PDF (stored in Hub object storage / S3 when configured) or open the board.</p>
-            <label className="field">
-              <span className="field-label">Resume PDF</span>
-              <input id="resume" type="file" accept="application/pdf" />
-              <span className="field-hint">Outreach emails attach this file. LinkedIn DMs cannot.</span>
-            </label>
-            <div className="row">
-              <button id="uploadResume" type="button" onClick={upload}>Upload resume</button>
-              <button id="skipResume" type="button" className="quiet" onClick={() => navigate("/board")}>Skip for now</button>
-            </div>
-          </div>
-        ) : null}
-        {reviewing && dirty ? (
-          <div className="banner warn">
-            <p>You have unsaved edits. Save the profile before uploading a resume or opening the board.</p>
-            <button id="save" type="submit">Save profile</button>
-          </div>
-        ) : null}
+              <p id="ok" className="live">{note}</p>
+              <p id="err" className="error">{error}</p>
 
-        <p id="ok" className="live">{note}</p>
-        <p id="err" className="error">{error}</p>
-
-        <div className="row actions">
-          {!reviewing && step > 1 && !editAll ? (
-            <button type="button" className="quiet" id={`back${step - 1}`} onClick={() => setStep(step - 1)}>Back</button>
-          ) : null}
-          {!reviewing && !editAll && step === 1 ? <button id="to2" type="button" onClick={() => advance(1)}>Continue</button> : null}
-          {!reviewing && !editAll && step === 2 ? <button id="to3" type="button" onClick={() => advance(2)}>Continue</button> : null}
-          {!reviewing && (editAll || step === 3) ? <button id="save" type="submit">Save profile</button> : null}
+              <div className="row actions">
+                {!reviewing && step > 1 && !editAll ? (
+                  <PendingButton type="button" className="quiet" disabled={busy.any} id={`back${step - 1}`} onClick={() => setStep(step - 1)}>Back</PendingButton>
+                ) : null}
+                {!reviewing && !editAll && step === 1 ? (
+                  <>
+                    <PendingButton id="to2" type="button" disabled={busy.any} onClick={() => advance(1)}>Continue</PendingButton>
+                    <PendingButton
+                      id="save"
+                      type="submit"
+                      pending={busy.pending("save")}
+                      disabled={busy.any}
+                      pendingLabel="Saving…"
+                    >
+                      Save profile
+                    </PendingButton>
+                  </>
+                ) : null}
+                {!reviewing && !editAll && step === 3 ? (
+                  <PendingButton
+                    id="save"
+                    type="submit"
+                    pending={busy.pending("save")}
+                    disabled={busy.any}
+                    pendingLabel="Saving…"
+                  >
+                    Save profile
+                  </PendingButton>
+                ) : null}
+                {!reviewing && !editAll && step === 2 ? (
+                  <PendingButton id="to3" type="button" disabled={busy.any} onClick={() => advance(2)}>Continue</PendingButton>
+                ) : null}
+                {!reviewing && editAll ? (
+                  <PendingButton
+                    id="save"
+                    type="submit"
+                    pending={busy.pending("save")}
+                    disabled={busy.any}
+                    pendingLabel="Saving…"
+                  >
+                    Save profile
+                  </PendingButton>
+                ) : null}
+              </div>
+            </>
+          )}
         </div>
       </form>
     </Shell>
