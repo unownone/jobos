@@ -1586,6 +1586,9 @@ export function Skills({ me }: { me: SessionMe }) {
   const [error, setError] = useState("");
   const [needsCandidate, setNeedsCandidate] = useState(false);
   const [cand, setCand] = useState<CandidateStatus | null>(null);
+  const [booted, setBooted] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  const busy = useKeyedPending();
 
   const skillPageCount = Math.max(1, Math.ceil(skillTotal / pageSize) || 1);
   const mcpPageCount = Math.max(1, Math.ceil(mcpTotal / pageSize) || 1);
@@ -1593,37 +1596,41 @@ export function Skills({ me }: { me: SessionMe }) {
   const currentMcpPage = Math.min(mcpPage, mcpPageCount - 1);
 
   async function loadSkills(opts?: { page?: number; size?: number }) {
-    const size = opts?.size ?? pageSize;
-    const page = opts?.page ?? currentSkillPage;
-    const params = new URLSearchParams();
-    params.set("limit", String(size));
-    params.set("offset", String(page * size));
-    if (tag) params.set("tag", tag);
-    if (status) params.set("status", status);
-    if (used) params.set("used", used);
-    if (sort) params.set("sort", sort);
-    if (q.trim()) params.set("q", q.trim());
-    const skillData = await api<{ skills?: SkillRow[]; total?: number }>(`/api/registry/skills?${params}`);
-    const rows = (skillData.skills || []).map((s) => ({ ...s, tags: parseSkillTags(s.tags) }));
-    setSkills(rows);
-    setSkillTotal(skillData.total ?? rows.length);
-    setSkillPage(page);
-    setNeedsCandidate(false);
-    setError("");
+    return busy.run("skills", async () => {
+      const size = opts?.size ?? pageSize;
+      const page = opts?.page ?? currentSkillPage;
+      const params = new URLSearchParams();
+      params.set("limit", String(size));
+      params.set("offset", String(page * size));
+      if (tag) params.set("tag", tag);
+      if (status) params.set("status", status);
+      if (used) params.set("used", used);
+      if (sort) params.set("sort", sort);
+      if (q.trim()) params.set("q", q.trim());
+      const skillData = await api<{ skills?: SkillRow[]; total?: number }>(`/api/registry/skills?${params}`);
+      const rows = (skillData.skills || []).map((s) => ({ ...s, tags: parseSkillTags(s.tags) }));
+      setSkills(rows);
+      setSkillTotal(skillData.total ?? rows.length);
+      setSkillPage(page);
+      setNeedsCandidate(false);
+      setError("");
+    });
   }
 
   async function loadMcps(opts?: { page?: number; size?: number }) {
-    const size = opts?.size ?? pageSize;
-    const page = opts?.page ?? currentMcpPage;
-    const params = new URLSearchParams();
-    params.set("limit", String(size));
-    params.set("offset", String(page * size));
-    if (mcpQ.trim()) params.set("q", mcpQ.trim());
-    const mcpData = await api<{ mcps?: McpRow[]; total?: number; count?: number }>(`/api/registry/mcps?${params}`);
-    const rows = mcpData.mcps || [];
-    setMcps(rows);
-    setMcpTotal(mcpData.total ?? mcpData.count ?? rows.length);
-    setMcpPage(page);
+    return busy.run("mcps", async () => {
+      const size = opts?.size ?? pageSize;
+      const page = opts?.page ?? currentMcpPage;
+      const params = new URLSearchParams();
+      params.set("limit", String(size));
+      params.set("offset", String(page * size));
+      if (mcpQ.trim()) params.set("q", mcpQ.trim());
+      const mcpData = await api<{ mcps?: McpRow[]; total?: number; count?: number }>(`/api/registry/mcps?${params}`);
+      const rows = mcpData.mcps || [];
+      setMcps(rows);
+      setMcpTotal(mcpData.total ?? mcpData.count ?? rows.length);
+      setMcpPage(page);
+    });
   }
 
   async function loadAll() {
@@ -1631,40 +1638,64 @@ export function Skills({ me }: { me: SessionMe }) {
   }
 
   async function openSkill(id: string) {
-    setSelectedId(id);
-    setMcpDetail(null);
-    setEditing(false);
-    const data = await api<{ skill?: SkillRow; uses?: SkillUseRow[] }>(`/api/registry/skills/${encodeURIComponent(id)}`);
-    const skill = data.skill ? { ...data.skill, tags: parseSkillTags(data.skill.tags) } : null;
-    setDetail(skill);
-    setUses(data.uses || []);
-    if (skill) {
-      setEditName(skill.name || skill.slug || "");
-      setEditBody(skill.body || "");
-      setEditStatus(skill.status || "draft");
-      setEditTags((skill.tags || []).join(", "));
+    setOpening(id);
+    try {
+      await busy.run("open-skill", async () => {
+        try {
+          setSelectedId(id);
+          setMcpDetail(null);
+          setEditing(false);
+          const data = await api<{ skill?: SkillRow; uses?: SkillUseRow[] }>(`/api/registry/skills/${encodeURIComponent(id)}`);
+          const skill = data.skill ? { ...data.skill, tags: parseSkillTags(data.skill.tags) } : null;
+          setDetail(skill);
+          setUses(data.uses || []);
+          if (skill) {
+            setEditName(skill.name || skill.slug || "");
+            setEditBody(skill.body || "");
+            setEditStatus(skill.status || "draft");
+            setEditTags((skill.tags || []).join(", "));
+          }
+        } catch (err) {
+          setError(errMessage(err));
+        }
+      });
+    } finally {
+      setOpening(null);
     }
   }
 
   async function openMcp(id: string) {
-    setSelectedId("");
-    setDetail(null);
-    setUses([]);
-    setEditing(false);
-    const data = await api<{ mcp?: McpRow }>(`/api/registry/mcps/${encodeURIComponent(id)}`);
-    setMcpDetail(data.mcp || null);
+    setOpening(id);
+    try {
+      await busy.run("open-mcp", async () => {
+        try {
+          setSelectedId("");
+          setDetail(null);
+          setUses([]);
+          setEditing(false);
+          const data = await api<{ mcp?: McpRow }>(`/api/registry/mcps/${encodeURIComponent(id)}`);
+          setMcpDetail(data.mcp || null);
+        } catch (err) {
+          setError(errMessage(err));
+        }
+      });
+    } finally {
+      setOpening(null);
+    }
   }
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
-    loadAll().catch((err) => {
-      if (isCandidateRequired(err)) {
-        setNeedsCandidate(true);
-        setError("Onboard the candidate before the skill registry opens.");
-        return;
-      }
-      setError(errMessage(err));
-    });
+    loadAll()
+      .catch((err) => {
+        if (isCandidateRequired(err)) {
+          setNeedsCandidate(true);
+          setError("Onboard the candidate before the skill registry opens.");
+          return;
+        }
+        setError(errMessage(err));
+      })
+      .finally(() => setBooted(true));
     // initial load only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1678,35 +1709,39 @@ export function Skills({ me }: { me: SessionMe }) {
   }, [mcpPageCount, currentMcpPage, mcpPage]);
 
   async function seed() {
-    try {
-      const data = await api<{ seeded?: number }>("/api/registry/seed", { method: "POST", body: "{}" });
-      setMsg(`Seeded ${data.seeded ?? 0} registry rows`);
-      await loadAll();
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("seed", async () => {
+      try {
+        const data = await api<{ seeded?: number }>("/api/registry/seed", { method: "POST", body: "{}" });
+        setMsg(`Seeded ${data.seeded ?? 0} registry rows`);
+        await loadAll();
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   async function saveSkill() {
     if (!detail) return;
-    try {
-      const tags = editTags.split(",").map((t) => t.trim()).filter(Boolean);
-      const data = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(detail.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: editName.trim(),
-          body: editBody,
-          status: editStatus,
-          tags,
-        }),
-      });
-      setMsg(`Saved ${data.skill?.slug || data.skill?.name || detail.id}`);
-      setEditing(false);
-      await loadSkills({ page: currentSkillPage });
-      await openSkill(detail.id);
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("save-skill", async () => {
+      try {
+        const tags = editTags.split(",").map((t) => t.trim()).filter(Boolean);
+        const data = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(detail.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: editName.trim(),
+            body: editBody,
+            status: editStatus,
+            tags,
+          }),
+        });
+        setMsg(`Saved ${data.skill?.slug || data.skill?.name || detail.id}`);
+        setEditing(false);
+        await loadSkills({ page: currentSkillPage });
+        await openSkill(detail.id);
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   function formatWhen(raw?: string) {
@@ -1793,11 +1828,27 @@ export function Skills({ me }: { me: SessionMe }) {
                   {REGISTRY_PAGE_SIZES.map((n) => <option key={n} value={n}>{n}/page</option>)}
                 </select>
               </label>
-              <button id="reload" type="button" onClick={() => {
-                loadSkills({ page: 0 }).catch((err) => setError(errMessage(err)));
-                loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)));
-              }}>Apply</button>
-              <button id="seed" type="button" onClick={seed}>Seed</button>
+              <PendingButton
+                id="reload"
+                pending={booted && (busy.pending("skills") || busy.pending("mcps")) && !busy.pending("seed")}
+                disabled={!booted || busy.pending("seed")}
+                pendingLabel="Applying…"
+                onClick={() => {
+                  void loadSkills({ page: 0 }).catch((err) => setError(errMessage(err)));
+                  void loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)));
+                }}
+              >
+                Apply
+              </PendingButton>
+              <PendingButton
+                id="seed"
+                pending={busy.pending("seed")}
+                disabled={busy.pending("skills") || busy.pending("mcps")}
+                pendingLabel="Seeding…"
+                onClick={() => { void seed(); }}
+              >
+                Seed
+              </PendingButton>
             </div>
             <p id="msg" className="live">{msg}</p>
             {error ? <p className="error">{error}</p> : null}
@@ -1805,27 +1856,46 @@ export function Skills({ me }: { me: SessionMe }) {
             <div className="registry-layout">
               <div className="registry-list-pane">
                 <h3>Skills <span className="muted mono small">{skillTotal}</span></h3>
-                <ul id="skills" className="registry-list">
-                  {skills.map((skill) => (
-                    <li key={skill.id} className={selectedId === skill.id ? "is-selected" : undefined}>
-                      <button type="button" className="registry-row-btn" onClick={() => openSkill(skill.id).catch((err) => setError(errMessage(err)))}>
-                        <span className="registry-row-title">
-                          <strong>{skill.slug || skill.name}</strong>
-                          <span className="muted"> {skill.scope || "shared"} · {skill.status || "approved"}</span>
-                        </span>
-                        <span className="registry-row-meta muted">
-                          {skill.use_count ?? 0} loads · last {formatWhen(skill.last_used_at)}
-                        </span>
-                        <div className="tag-row">{(skill.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {!skills.length ? <p className="muted">No skills match. Adjust filters or Seed.</p> : null}
+                {!booted ? (
+                  <div id="skills" data-pending-region="skills" aria-busy="true">
+                    <Scaffold rows={4} label="Loading skills…" />
+                  </div>
+                ) : (
+                  <>
+                    <ul
+                      id="skills"
+                      className="registry-list"
+                      data-pending-region="skills"
+                      aria-busy={busy.pending("skills") ? true : undefined}
+                    >
+                      {skills.map((skill) => (
+                        <li key={skill.id} className={selectedId === skill.id ? "is-selected" : undefined}>
+                          <PendingButton
+                            type="button"
+                            className="registry-row-btn"
+                            disabled={opening !== null}
+                            pending={opening === skill.id}
+                            onClick={() => { void openSkill(skill.id); }}
+                          >
+                            <span className="registry-row-title">
+                              <strong>{skill.slug || skill.name}</strong>
+                              <span className="muted"> {skill.scope || "shared"} · {skill.status || "approved"}</span>
+                            </span>
+                            <span className="registry-row-meta muted">
+                              {skill.use_count ?? 0} loads · last {formatWhen(skill.last_used_at)}
+                            </span>
+                            <div className="tag-row">{(skill.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
+                          </PendingButton>
+                        </li>
+                      ))}
+                    </ul>
+                    {!skills.length ? <p className="muted">No skills match. Adjust filters or Seed.</p> : null}
+                  </>
+                )}
                 <div className="row board-pager">
-                  <button type="button" disabled={currentSkillPage <= 0} onClick={() => loadSkills({ page: currentSkillPage - 1 }).catch((err) => setError(errMessage(err)))}>Prev</button>
+                  <button type="button" disabled={currentSkillPage <= 0 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage - 1 }).catch((err) => setError(errMessage(err))); }}>Prev</button>
                   <span className="muted">Page {currentSkillPage + 1} / {skillPageCount}</span>
-                  <button type="button" disabled={currentSkillPage >= skillPageCount - 1} onClick={() => loadSkills({ page: currentSkillPage + 1 }).catch((err) => setError(errMessage(err)))}>Next</button>
+                  <button type="button" disabled={currentSkillPage >= skillPageCount - 1 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</button>
                 </div>
 
                 <h3>MCPs <span className="muted mono small">{mcpTotal}</span></h3>
@@ -1842,35 +1912,64 @@ export function Skills({ me }: { me: SessionMe }) {
                       }}
                     />
                   </label>
-                  <button type="button" onClick={() => loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)))}>Search</button>
+                  <PendingButton
+                    pending={booted && busy.pending("mcps")}
+                    pendingLabel="Searching…"
+                    onClick={() => { void loadMcps({ page: 0 }).catch((err) => setError(errMessage(err))); }}
+                  >
+                    Search
+                  </PendingButton>
                 </div>
-                <ul id="mcps" className="registry-list">
-                  {mcps.map((mcp) => (
-                    <li key={mcp.id} className={mcpDetail?.id === mcp.id ? "is-selected" : undefined}>
-                      <button type="button" className="registry-row-btn" onClick={() => openMcp(mcp.id).catch((err) => setError(errMessage(err)))}>
-                        <strong>{mcp.slug || mcp.name || mcp.id}</strong>
-                        <span className="muted"> {mcp.kind || "mcp"} · {mcp.status || "adopted"}</span>
-                        {mcp.source ? <div className="mono small">{mcp.source}</div> : null}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {!mcps.length ? <p className="muted">No MCPs match. Seed loads mcp.example.json when the Hub repo root is set.</p> : null}
+                {!booted ? (
+                  <div id="mcps" data-pending-region="mcps" aria-busy="true">
+                    <Scaffold rows={4} label="Loading MCPs…" />
+                  </div>
+                ) : (
+                  <>
+                    <ul
+                      id="mcps"
+                      className="registry-list"
+                      data-pending-region="mcps"
+                      aria-busy={busy.pending("mcps") ? true : undefined}
+                    >
+                      {mcps.map((mcp) => (
+                        <li key={mcp.id} className={mcpDetail?.id === mcp.id ? "is-selected" : undefined}>
+                          <PendingButton
+                            type="button"
+                            className="registry-row-btn"
+                            disabled={opening !== null}
+                            pending={opening === mcp.id}
+                            onClick={() => { void openMcp(mcp.id); }}
+                          >
+                            <strong>{mcp.slug || mcp.name || mcp.id}</strong>
+                            <span className="muted"> {mcp.kind || "mcp"} · {mcp.status || "adopted"}</span>
+                            {mcp.source ? <div className="mono small">{mcp.source}</div> : null}
+                          </PendingButton>
+                        </li>
+                      ))}
+                    </ul>
+                    {!mcps.length ? <p className="muted">No MCPs match. Seed loads mcp.example.json when the Hub repo root is set.</p> : null}
+                  </>
+                )}
                 <div className="row board-pager">
-                  <button type="button" disabled={currentMcpPage <= 0} onClick={() => loadMcps({ page: currentMcpPage - 1 }).catch((err) => setError(errMessage(err)))}>Prev</button>
+                  <button type="button" disabled={currentMcpPage <= 0 || busy.pending("mcps")} onClick={() => { void loadMcps({ page: currentMcpPage - 1 }).catch((err) => setError(errMessage(err))); }}>Prev</button>
                   <span className="muted">Page {currentMcpPage + 1} / {mcpPageCount}</span>
-                  <button type="button" disabled={currentMcpPage >= mcpPageCount - 1} onClick={() => loadMcps({ page: currentMcpPage + 1 }).catch((err) => setError(errMessage(err)))}>Next</button>
+                  <button type="button" disabled={currentMcpPage >= mcpPageCount - 1 || busy.pending("mcps")} onClick={() => { void loadMcps({ page: currentMcpPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</button>
                 </div>
               </div>
 
               <div className="registry-detail-pane">
-                {detail ? (
+                {busy.pending("open-skill") || busy.pending("open-mcp") ? (
+                  <div data-pending-region="skill-detail" aria-busy="true">
+                    <Scaffold rows={5} label="Loading skill…" />
+                  </div>
+                ) : detail ? (
                   <>
                     <div className="row" style={{ justifyContent: "space-between", gap: "0.5rem" }}>
                       <h3>{detail.slug || detail.name}</h3>
-                      <button type="button" className="button quiet" onClick={() => setEditing((v) => !v)}>
+                      <PendingButton type="button" className="button quiet" disabled={busy.pending("save-skill")} onClick={() => setEditing((v) => !v)}>
                         {editing ? "Cancel edit" : "Edit"}
-                      </button>
+                      </PendingButton>
                     </div>
                     <p className="muted">
                       {detail.scope || "shared"} · {detail.status || "approved"} · v{detail.version ?? 1}
@@ -1880,7 +1979,7 @@ export function Skills({ me }: { me: SessionMe }) {
                     <div className="tag-row">{(detail.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
 
                     {editing ? (
-                      <form className="registry-edit" onSubmit={(e) => { e.preventDefault(); saveSkill().catch((err) => setError(errMessage(err))); }}>
+                      <form className="registry-edit" onSubmit={(e) => { e.preventDefault(); void saveSkill(); }}>
                         <label>
                           Name
                           <input value={editName} onChange={(e) => setEditName(e.target.value)} required />
@@ -1899,7 +1998,9 @@ export function Skills({ me }: { me: SessionMe }) {
                           Body
                           <textarea rows={16} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
                         </label>
-                        <button type="submit">Save skill</button>
+                        <PendingButton type="submit" pending={busy.pending("save-skill")} pendingLabel="Saving…">
+                          Save skill
+                        </PendingButton>
                       </form>
                     ) : (
                       <pre className="registry-preview">{detail.body || "(empty body)"}</pre>
