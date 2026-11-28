@@ -70,6 +70,47 @@ function jobLink(job: Pick<JobRow, "url" | "apply_url">): string {
   return (job.apply_url || job.url || "").trim();
 }
 
+/** Short board label for a posting URL — origin name, not the full path. */
+function jobOriginLabel(raw: string): string {
+  const href = raw.trim();
+  if (!href) return "";
+  let host = "";
+  try {
+    host = new URL(href.includes("://") ? href : `https://${href}`).hostname.toLowerCase();
+  } catch {
+    return "Link";
+  }
+  host = host.replace(/^www\./, "");
+  const known: [RegExp, string][] = [
+    [/(^|\.)linkedin\.com$/, "LinkedIn"],
+    [/(^|\.)wellfound\.com$/, "Wellfound"],
+    [/(^|\.)angel\.co$/, "Wellfound"],
+    [/(^|\.)greenhouse\.io$/, "Greenhouse"],
+    [/(^|\.)lever\.co$/, "Lever"],
+    [/(^|\.)ashbyhq\.com$/, "Ashby"],
+    [/(^|\.)workday\.com$/, "Workday"],
+    [/(^|\.)myworkdayjobs\.com$/, "Workday"],
+    [/(^|\.)indeed\.com$/, "Indeed"],
+    [/(^|\.)glassdoor\.com$/, "Glassdoor"],
+    [/(^|\.)boards\.greenhouse\.io$/, "Greenhouse"],
+    [/(^|\.)jobs\.lever\.co$/, "Lever"],
+    [/(^|\.)remoteok\.com$/, "RemoteOK"],
+    [/(^|\.)ycombinator\.com$/, "YC"],
+    [/(^|\.)workatastartup\.com$/, "Work at a Startup"],
+    [/(^|\.)hiring\.cafe$/, "Hiring.cafe"],
+    [/(^|\.)hiringcafe\.com$/, "Hiring.cafe"],
+  ];
+  for (const [pattern, label] of known) {
+    if (pattern.test(host)) return label;
+  }
+  const parts = host.split(".").filter(Boolean);
+  if (parts.length >= 2) {
+    const base = parts[parts.length - 2];
+    return base.charAt(0).toUpperCase() + base.slice(1);
+  }
+  return host || "Link";
+}
+
 function jobStatusKey(job: JobRow): string {
   return job.stopped ? "stopped" : (job.status || "discovered");
 }
@@ -938,7 +979,7 @@ export function Board({ me }: { me: SessionMe }) {
                         <tr>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("company")}>Company{sortKey === "company" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("title")}>Title{sortKey === "title" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
-                          <th>URL</th>
+                          <th>Source</th>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("status")}>Status{sortKey === "status" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                         </tr>
                       </thead>
@@ -960,7 +1001,7 @@ export function Board({ me }: { me: SessionMe }) {
                                     title={link}
                                     onClick={(e) => e.stopPropagation()}
                                   >
-                                    {link.replace(/^https?:\/\//, "").slice(0, 42)}{link.replace(/^https?:\/\//, "").length > 42 ? "…" : ""}
+                                    {jobOriginLabel(link)}
                                   </a>
                                 ) : (
                                   <span className="muted">—</span>

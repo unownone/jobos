@@ -342,12 +342,15 @@ textarea.mcp-config {
   cursor: pointer;
 }
 .th-sort:hover { color: var(--fg); }
-.job-url-cell { max-width: 14rem; }
+.job-url-cell {
+  max-width: 8.5rem;
+  white-space: nowrap;
+}
 .job-url-link {
   color: var(--accent-hot);
   text-decoration: none;
-  word-break: break-all;
   font-size: 0.82rem;
+  white-space: nowrap;
 }
 .job-url-link:hover { text-decoration: underline; }
 .job-url-preview {
