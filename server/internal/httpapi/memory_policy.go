@@ -135,7 +135,10 @@ func looksSecret(text string) bool {
 	return secretWord.MatchString(text)
 }
 
-func memoryOverCap(items []store.MemoryItem, pod string) bool {
+func memoryOverCap(items []store.MemoryItem, pod string, importance int) bool {
+	if importance >= 2 {
+		return false
+	}
 	capN := 6
 	switch podScope(pod) {
 	case "track":

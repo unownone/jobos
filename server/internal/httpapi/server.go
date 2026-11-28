@@ -34,6 +34,7 @@ const (
 	cookieCSRF    = "hub_csrf"
 	candidateKey  = "candidate.yaml"
 	resumeKey     = "candidate-resume.pdf"
+	sessionTTL    = 30 * 24 * time.Hour
 )
 
 type Server struct {
@@ -46,7 +47,10 @@ type Server struct {
 }
 
 func New(cfg config.Config, db store.Store, blobs blob.Store, c cache.Cache, rt *realtime.Hub) *Server {
-	return &Server{Cfg: cfg, DB: db, Blobs: blobs, Cache: c, RT: rt, Flow: agentflow.New()}
+	flow := agentflow.New()
+	flow.SetBackend(flowBackend{db: db, ctx: context.Background()})
+	_ = flow.Load(context.Background())
+	return &Server{Cfg: cfg, DB: db, Blobs: blobs, Cache: c, RT: rt, Flow: flow}
 }
 
 type principal struct {
@@ -144,6 +148,7 @@ func (s *Server) Router() *gin.Engine {
 	authed.POST("/api/people", s.createPerson)
 	authed.GET("/api/people/:id", s.getPerson)
 	authed.PATCH("/api/people/:id", s.patchPerson)
+	authed.GET("/api/memory/graph", s.memoryGraph)
 	authed.GET("/api/memory/pods", s.memoryPods)
 	authed.GET("/api/memory/recall", s.memoryRecall)
 	authed.GET("/api/memory/items", s.listMemory)
@@ -336,7 +341,12 @@ func (s *Server) authenticate(c *gin.Context) (principal, error) {
 	if err != nil || user.DisabledAt != "" {
 		return principal{}, &httpError{http.StatusUnauthorized, "invalid session"}
 	}
+	sess.ExpiresAt = time.Now().UTC().Add(sessionTTL).Format(time.RFC3339)
+	sess.LastSeen = now()
+	_ = s.DB.SaveSession(c.Request.Context(), sess)
 	s.storeSession(c, raw, sess, user)
+	secure := cookieSecure(c, s.Cfg.PublicURL)
+	c.SetCookie(cookieSession, raw, int(sessionTTL.Seconds()), "/", "", secure, true)
 	p := principalFromUser(user, "session", "")
 	p.SessionID = sess.ID
 	return p, nil
@@ -444,12 +454,12 @@ func (s *Server) setSession(c *gin.Context, user store.User) {
 	_ = s.DB.CreateSession(c.Request.Context(), store.Session{
 		ID: newID("ses_"), AccountID: user.AccountID, UserID: user.ID,
 		TokenHash: hash(token), CSRFHash: hash(csrf),
-		ExpiresAt: time.Now().UTC().Add(14 * 24 * time.Hour).Format(time.RFC3339),
+		ExpiresAt: time.Now().UTC().Add(sessionTTL).Format(time.RFC3339),
 		LastSeen:  now(),
 	})
 	secure := cookieSecure(c, s.Cfg.PublicURL)
-	c.SetCookie(cookieSession, token, 14*24*3600, "/", "", secure, true)
-	c.SetCookie(cookieCSRF, csrf, 14*24*3600, "/", "", secure, false)
+	c.SetCookie(cookieSession, token, int(sessionTTL.Seconds()), "/", "", secure, true)
+	c.SetCookie(cookieCSRF, csrf, int(sessionTTL.Seconds()), "/", "", secure, false)
 	c.Header("X-CSRF", csrf)
 }
 

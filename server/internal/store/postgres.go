@@ -89,6 +89,7 @@ func (p *Postgres) migrate(ctx context.Context) error {
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS company TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE`,
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS tags_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS person_id TEXT NOT NULL DEFAULT ''`,
 		`CREATE INDEX IF NOT EXISTS memory_items_fts ON memory_items USING GIN (to_tsvector('simple', coalesce(title,'') || ' ' || coalesce(body,'') || ' ' || coalesce(company,'')))`,
 		// Python Hub used body_md; Go selects body. CREATE TABLE IF NOT EXISTS
 		// does not rename columns on an existing production database.
@@ -548,6 +549,11 @@ func (p *Postgres) SessionByHash(ctx context.Context, hash string) (Session, err
 		return Session{}, ErrNotFound
 	}
 	return s, err
+}
+
+func (p *Postgres) SaveSession(ctx context.Context, s Session) error {
+	_, err := p.pool.Exec(ctx, `UPDATE sessions SET expires_at=$2, last_seen=$3 WHERE id=$1`, s.ID, s.ExpiresAt, s.LastSeen)
+	return err
 }
 
 func (p *Postgres) DeleteSession(ctx context.Context, id string) error {
@@ -1042,21 +1048,21 @@ func (p *Postgres) SaveMemory(ctx context.Context, item MemoryItem) error {
 		tags = []byte("[]")
 	}
 	_, err := p.pool.Exec(ctx, `
-		INSERT INTO memory_items (id, account_id, pod, kind, title, body, job_id, company, content_hash, importance, expires_at, pinned, tags_json, solidify_status, created_by, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+		INSERT INTO memory_items (id, account_id, pod, kind, title, body, job_id, company, person_id, content_hash, importance, expires_at, pinned, tags_json, solidify_status, created_by, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		ON CONFLICT (id) DO UPDATE SET
 			pod=EXCLUDED.pod, kind=EXCLUDED.kind, title=EXCLUDED.title, body=EXCLUDED.body, job_id=EXCLUDED.job_id,
-			company=EXCLUDED.company, content_hash=EXCLUDED.content_hash, importance=EXCLUDED.importance,
+			company=EXCLUDED.company, person_id=EXCLUDED.person_id, content_hash=EXCLUDED.content_hash, importance=EXCLUDED.importance,
 			expires_at=EXCLUDED.expires_at, pinned=EXCLUDED.pinned, tags_json=EXCLUDED.tags_json,
 			solidify_status=EXCLUDED.solidify_status, updated_at=EXCLUDED.updated_at`,
-		item.ID, item.AccountID, item.Pod, item.Kind, item.Title, item.Body, item.JobID, item.Company, item.ContentHash, item.Importance, item.ExpiresAt, item.Pinned, string(tags), item.SolidifyStatus, item.CreatedBy, item.CreatedAt, item.UpdatedAt)
+		item.ID, item.AccountID, item.Pod, item.Kind, item.Title, item.Body, item.JobID, item.Company, item.PersonID, item.ContentHash, item.Importance, item.ExpiresAt, item.Pinned, string(tags), item.SolidifyStatus, item.CreatedBy, item.CreatedAt, item.UpdatedAt)
 	return err
 }
 
 func scanMemory(row pgx.Row) (MemoryItem, error) {
 	var item MemoryItem
 	var tags string
-	err := row.Scan(&item.ID, &item.AccountID, &item.Pod, &item.Kind, &item.Title, &item.Body, &item.JobID, &item.Company, &item.ContentHash, &item.Importance, &item.ExpiresAt, &item.Pinned, &tags, &item.SolidifyStatus, &item.CreatedBy, &item.CreatedAt, &item.UpdatedAt)
+	err := row.Scan(&item.ID, &item.AccountID, &item.Pod, &item.Kind, &item.Title, &item.Body, &item.JobID, &item.Company, &item.PersonID, &item.ContentHash, &item.Importance, &item.ExpiresAt, &item.Pinned, &tags, &item.SolidifyStatus, &item.CreatedBy, &item.CreatedAt, &item.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MemoryItem{}, ErrNotFound
 	}
@@ -1066,7 +1072,7 @@ func scanMemory(row pgx.Row) (MemoryItem, error) {
 	return item, err
 }
 
-const memorySelect = `SELECT id, account_id, pod, kind, title, body, job_id, company, content_hash, importance, expires_at, pinned, tags_json, solidify_status, created_by, created_at, updated_at FROM memory_items`
+const memorySelect = `SELECT id, account_id, pod, kind, title, body, job_id, company, person_id, content_hash, importance, expires_at, pinned, tags_json, solidify_status, created_by, created_at, updated_at FROM memory_items`
 
 func (p *Postgres) Memory(ctx context.Context, accountID, id string) (MemoryItem, error) {
 	return scanMemory(p.pool.QueryRow(ctx, memorySelect+` WHERE account_id=$1 AND id=$2`, accountID, id))
@@ -1481,4 +1487,142 @@ func (p *Postgres) GetKV(ctx context.Context, key string) (string, error) {
 		return "", ErrNotFound
 	}
 	return value, err
+}
+
+func (p *Postgres) SaveOAuthClient(ctx context.Context, c OAuthClient) error {
+	_, err := p.pool.Exec(ctx, `
+		INSERT INTO oauth_clients (id, name, redirects_json, auth_method, secret_hash, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, redirects_json=EXCLUDED.redirects_json, auth_method=EXCLUDED.auth_method, secret_hash=EXCLUDED.secret_hash`,
+		c.ID, c.Name, rawOr(c.Redirects, "[]"), c.AuthMethod, c.SecretHash, c.CreatedAt)
+	return err
+}
+
+func (p *Postgres) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
+	rows, err := p.pool.Query(ctx, `SELECT id, name, redirects_json, auth_method, secret_hash, created_at FROM oauth_clients`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OAuthClient
+	for rows.Next() {
+		var c OAuthClient
+		var redirects string
+		if err := rows.Scan(&c.ID, &c.Name, &redirects, &c.AuthMethod, &c.SecretHash, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		c.Redirects = []byte(redirects)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) SaveOAuthCode(ctx context.Context, c OAuthCode) error {
+	_, err := p.pool.Exec(ctx, `
+		INSERT INTO oauth_codes (hash, client_id, account_id, user_id, redirect, challenge, scope, expires_at, used_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		ON CONFLICT (hash) DO UPDATE SET used_at=EXCLUDED.used_at`,
+		c.Hash, c.ClientID, c.AccountID, c.UserID, c.Redirect, c.Challenge, c.Scope, c.ExpiresAt, c.UsedAt)
+	return err
+}
+
+func (p *Postgres) ListOAuthCodes(ctx context.Context) ([]OAuthCode, error) {
+	rows, err := p.pool.Query(ctx, `SELECT hash, client_id, account_id, user_id, redirect, challenge, scope, expires_at, used_at FROM oauth_codes`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OAuthCode
+	for rows.Next() {
+		var c OAuthCode
+		if err := rows.Scan(&c.Hash, &c.ClientID, &c.AccountID, &c.UserID, &c.Redirect, &c.Challenge, &c.Scope, &c.ExpiresAt, &c.UsedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) DeleteOAuthCode(ctx context.Context, hash string) error {
+	_, err := p.pool.Exec(ctx, `DELETE FROM oauth_codes WHERE hash=$1`, hash)
+	return err
+}
+
+func (p *Postgres) SaveOAuthGrant(ctx context.Context, g OAuthGrant) error {
+	_, err := p.pool.Exec(ctx, `
+		INSERT INTO oauth_grants (id, account_id, user_id, client_id, client_name, scope, access_hash, refresh_hash, previous_refresh_hash, access_expires_at, refresh_expires_at, session_id, revoked_at, last_used_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		ON CONFLICT (id) DO UPDATE SET
+			client_name=EXCLUDED.client_name, access_hash=EXCLUDED.access_hash, refresh_hash=EXCLUDED.refresh_hash,
+			previous_refresh_hash=EXCLUDED.previous_refresh_hash, access_expires_at=EXCLUDED.access_expires_at,
+			refresh_expires_at=EXCLUDED.refresh_expires_at, session_id=EXCLUDED.session_id, revoked_at=EXCLUDED.revoked_at, last_used_at=EXCLUDED.last_used_at`,
+		g.ID, g.AccountID, g.UserID, g.ClientID, g.ClientName, g.Scope, g.AccessHash, g.RefreshHash, g.PreviousRefreshHash, g.AccessExpiresAt, g.RefreshExpiresAt, g.SessionID, g.RevokedAt, g.LastUsedAt)
+	return err
+}
+
+func (p *Postgres) ListOAuthGrants(ctx context.Context) ([]OAuthGrant, error) {
+	rows, err := p.pool.Query(ctx, `SELECT id, account_id, user_id, client_id, client_name, scope, access_hash, refresh_hash, previous_refresh_hash, access_expires_at, refresh_expires_at, session_id, revoked_at, last_used_at FROM oauth_grants`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OAuthGrant
+	for rows.Next() {
+		var g OAuthGrant
+		if err := rows.Scan(&g.ID, &g.AccountID, &g.UserID, &g.ClientID, &g.ClientName, &g.Scope, &g.AccessHash, &g.RefreshHash, &g.PreviousRefreshHash, &g.AccessExpiresAt, &g.RefreshExpiresAt, &g.SessionID, &g.RevokedAt, &g.LastUsedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) SaveOAuthSpent(ctx context.Context, grantID, hash string) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO oauth_spent (grant_id, token_hash) VALUES ($1,$2) ON CONFLICT DO NOTHING`, grantID, hash)
+	return err
+}
+
+func (p *Postgres) ListOAuthSpent(ctx context.Context) ([]OAuthSpent, error) {
+	rows, err := p.pool.Query(ctx, `SELECT grant_id, token_hash FROM oauth_spent`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OAuthSpent
+	for rows.Next() {
+		var s OAuthSpent
+		if err := rows.Scan(&s.GrantID, &s.Hash); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) SaveOAuthAgent(ctx context.Context, a OAuthAgent) error {
+	_, err := p.pool.Exec(ctx, `
+		INSERT INTO oauth_agents (grant_id, name, track, meta_json, last_seen, last_work_at)
+		VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (grant_id, name) DO UPDATE SET track=EXCLUDED.track, meta_json=EXCLUDED.meta_json, last_seen=EXCLUDED.last_seen, last_work_at=EXCLUDED.last_work_at`,
+		a.GrantID, a.Name, a.Track, rawOr(a.Meta, "{}"), a.LastSeen, a.LastWorkAt)
+	return err
+}
+
+func (p *Postgres) ListOAuthAgents(ctx context.Context) ([]OAuthAgent, error) {
+	rows, err := p.pool.Query(ctx, `SELECT grant_id, name, track, meta_json, last_seen, last_work_at FROM oauth_agents`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OAuthAgent
+	for rows.Next() {
+		var a OAuthAgent
+		var meta string
+		if err := rows.Scan(&a.GrantID, &a.Name, &a.Track, &meta, &a.LastSeen, &a.LastWorkAt); err != nil {
+			return nil, err
+		}
+		a.Meta = []byte(meta)
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }

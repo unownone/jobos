@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS memory_items (
     importance TEXT NOT NULL DEFAULT '',
     expires_at TEXT NOT NULL DEFAULT '',
     pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    person_id TEXT NOT NULL DEFAULT '',
     tags_json TEXT NOT NULL DEFAULT '[]',
     solidify_status TEXT NOT NULL DEFAULT 'none',
     created_by TEXT NOT NULL DEFAULT '',
@@ -253,5 +254,54 @@ CREATE TABLE IF NOT EXISTS hub_kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    redirects_json TEXT NOT NULL DEFAULT '[]',
+    auth_method TEXT NOT NULL DEFAULT 'none',
+    secret_hash TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    redirect TEXT NOT NULL,
+    challenge TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT '',
+    expires_at TEXT NOT NULL,
+    used_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS oauth_grants (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    client_name TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT '',
+    access_hash TEXT NOT NULL,
+    refresh_hash TEXT NOT NULL DEFAULT '',
+    previous_refresh_hash TEXT NOT NULL DEFAULT '',
+    access_expires_at TEXT NOT NULL,
+    refresh_expires_at TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    revoked_at TEXT NOT NULL DEFAULT '',
+    last_used_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS oauth_spent (
+    grant_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    PRIMARY KEY (grant_id, token_hash)
+);
+CREATE TABLE IF NOT EXISTS oauth_agents (
+    grant_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    track TEXT NOT NULL DEFAULT '',
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    last_seen TEXT NOT NULL DEFAULT '',
+    last_work_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (grant_id, name)
 );
 `

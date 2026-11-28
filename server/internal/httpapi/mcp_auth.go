@@ -9,31 +9,15 @@ import (
 	"github.com/unownone/jobos/server/internal/agentflow"
 )
 
-// resolveMCPGrant accepts OAuth access tokens (jhmcp_at_…) or Hub API keys (jh_agt_… / jh_own_…).
-// API keys are preferred for invite paste configs — they map to a 90-day MCP grant.
-// Hub keys are always re-checked against the DB so revocation sticks even if an in-memory grant exists.
+// resolveMCPGrant accepts OAuth access tokens (jhmcp_at_…). Hub API keys are
+// for REST only; MCP answers 401 so the client starts the OAuth flow.
 func (s *Server) resolveMCPGrant(c *gin.Context, token string) (agentflow.Grant, string) {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return agentflow.Grant{}, "invalid_token"
 	}
-	if strings.HasPrefix(token, "jh_boot_") || strings.HasPrefix(token, "jh_inv_") {
+	if strings.HasPrefix(token, "jh_") {
 		return agentflow.Grant{}, "invalid_token"
-	}
-	if strings.HasPrefix(token, "jh_agt_") || strings.HasPrefix(token, "jh_own_") {
-		key, err := s.DB.APIKeyByHash(c.Request.Context(), hash(token))
-		if err != nil || key.RevokedAt != "" {
-			return agentflow.Grant{}, "invalid_token"
-		}
-		user, err := s.DB.User(c.Request.Context(), key.UserID)
-		if err != nil || user.DisabledAt != "" {
-			return agentflow.Grant{}, "invalid_token"
-		}
-		label := user.DisplayName
-		if label == "" {
-			label = key.Prefix
-		}
-		return s.flow().EnsureHubKeyGrant(user.AccountID, user.ID, label, token), ""
 	}
 	if grant, reason := s.flow().GrantForAccess(token); reason == "" {
 		return grant, ""

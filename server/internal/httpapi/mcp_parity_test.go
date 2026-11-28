@@ -72,21 +72,9 @@ func TestMCPParitySurfacesViaTools(t *testing.T) {
 		t.Fatalf("seed_registry %s", seed)
 	}
 
-	inviteText := mcpToolText(t, ts.URL, access, session, 12, "create_invite", `{"track":"discovery","mcp_bootstrap":true}`)
-	if !strings.Contains(inviteText, "jh_own_") && !strings.Contains(inviteText, "jh_agt_") {
-		t.Fatalf("create_invite missing api key: %s", inviteText)
-	}
-	var invitePayload struct {
-		APIKey string `json:"api_key"`
-		Invite struct {
-			ID string `json:"id"`
-		} `json:"invite"`
-		User struct {
-			ID string `json:"id"`
-		} `json:"user"`
-	}
-	if err := json.Unmarshal([]byte(inviteText), &invitePayload); err != nil {
-		t.Fatalf("invite decode %v %s", err, inviteText)
+	inviteText := mcpToolText(t, ts.URL, access, session, 12, "create_invite", `{}`)
+	if !strings.Contains(inviteText, "/mcp") || !strings.Contains(inviteText, "Name yourself") {
+		t.Fatalf("create_invite missing prompt: %s", inviteText)
 	}
 
 	agentText := mcpToolText(t, ts.URL, access, session, 13, "create_agent", `{"display_name":"parity-bot","track":"discovery"}`)
@@ -230,18 +218,9 @@ func TestMCPParitySurfacesViaTools(t *testing.T) {
 		t.Fatalf("get_resume %s", resume)
 	}
 
-	// Bootstrapped invite key can also call MCP tools
-	if invitePayload.APIKey != "" {
-		init := mcpCall(t, ts.URL, invitePayload.APIKey, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"ParityInvite"}}}`)
-		invSession := init.Header.Get("Mcp-Session-Id")
-		initBody := readBody(init)
-		if init.StatusCode != 200 || invSession == "" {
-			t.Fatalf("invite key init %d %s", init.StatusCode, initBody)
-		}
-		who := mcpToolText(t, ts.URL, invitePayload.APIKey, invSession, 2, "whoami", `{}`)
-		if !strings.Contains(who, "discovery") {
-			t.Fatalf("invite whoami %s", who)
-		}
+	denied := mcpCall(t, ts.URL, "jh_own_discovery_x", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"ParityInvite"}}}`)
+	if denied.StatusCode != 401 {
+		t.Fatalf("hub keys must not initialize MCP: %d %s", denied.StatusCode, readBody(denied))
 	}
 }
 
@@ -280,20 +259,12 @@ func TestMCPCreateInviteRejectsInvalidMode(t *testing.T) {
 
 	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
 
-	errText, isErr := mcpToolResult(t, ts.URL, access, session, 1, "create_invite", `{"track":"discovery","mode":"not_a_real_mode","mcp_bootstrap":true}`)
-	if !isErr {
-		t.Fatalf("expected invalid mode rejection, got %s", errText)
-	}
-	if !strings.Contains(errText, "mode must be") {
-		t.Fatalf("unexpected error text: %s", errText)
-	}
-
-	okText, isErr := mcpToolResult(t, ts.URL, access, session, 2, "create_invite", `{"track":"discovery","mcp_bootstrap":false}`)
+	okText, isErr := mcpToolResult(t, ts.URL, access, session, 2, "create_invite", `{}`)
 	if isErr {
-		t.Fatalf("omitted mode should default: %s", okText)
+		t.Fatalf("create_invite %s", okText)
 	}
-	if !strings.Contains(okText, `"mode": "owner_then_agents"`) && !strings.Contains(okText, `"mode":"owner_then_agents"`) {
-		t.Fatalf("default mode missing: %s", okText)
+	if !strings.Contains(okText, `"mode": "agent"`) && !strings.Contains(okText, `"mode":"agent"`) {
+		t.Fatalf("agent mode missing: %s", okText)
 	}
 }
 
@@ -388,10 +359,11 @@ func TestMCPSkillVisibilityStopEventsAndMemoryPods(t *testing.T) {
 		t.Fatalf("create_agent B %s", agentBText)
 	}
 
-	aSession := mcpAPIKeySession(t, ts.URL, agentA.APIKey)
-	bSession := mcpAPIKeySession(t, ts.URL, agentB.APIKey)
-
-	skillText := mcpToolText(t, ts.URL, agentA.APIKey, aSession, 10, "create_skill", `{"name":"bot-a-private","body":"# private local skill for bot A"}`)
+	skillRes := restBearer(t, ts.URL+"/api/registry/skills", agentA.APIKey, `{"name":"bot-a-private","body":"# private local skill for bot A","scope":"local"}`)
+	skillText := readBody(skillRes)
+	if skillRes.StatusCode != 201 {
+		t.Fatalf("create_skill %d %s", skillRes.StatusCode, skillText)
+	}
 	var skillPayload struct {
 		Skill struct {
 			ID string `json:"id"`
@@ -401,15 +373,34 @@ func TestMCPSkillVisibilityStopEventsAndMemoryPods(t *testing.T) {
 		t.Fatalf("create_skill %s", skillText)
 	}
 
-	listedB := mcpToolText(t, ts.URL, agentB.APIKey, bSession, 11, "list_skills", `{}`)
+	listedBRes, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/registry/skills", nil)
+	listedBRes.Header.Set("Authorization", "Bearer "+agentB.APIKey)
+	listedBHTTP, err := http.DefaultClient.Do(listedBRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listedB := readBody(listedBHTTP)
 	if strings.Contains(listedB, skillPayload.Skill.ID) || strings.Contains(listedB, "bot-a-private") {
 		t.Fatalf("list_skills leaked another bot local skill: %s", listedB)
 	}
-	_, getErr := mcpToolResult(t, ts.URL, agentB.APIKey, bSession, 12, "get_skill", `{"id":"`+skillPayload.Skill.ID+`"}`)
-	if !getErr {
-		t.Fatalf("get_skill should hide another bot local skill")
+	getB, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/registry/skills/"+skillPayload.Skill.ID, nil)
+	getB.Header.Set("Authorization", "Bearer "+agentB.APIKey)
+	getBHTTP, err := http.DefaultClient.Do(getB)
+	if err != nil {
+		t.Fatal(err)
 	}
-	listedA := mcpToolText(t, ts.URL, agentA.APIKey, aSession, 13, "list_skills", `{}`)
+	if getBHTTP.StatusCode == 200 && strings.Contains(readBody(getBHTTP), "bot-a-private") {
+		t.Fatalf("get_skill should hide another bot local skill")
+	} else {
+		getBHTTP.Body.Close()
+	}
+	listedAReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/registry/skills", nil)
+	listedAReq.Header.Set("Authorization", "Bearer "+agentA.APIKey)
+	listedAHTTP, err := http.DefaultClient.Do(listedAReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listedA := readBody(listedAHTTP)
 	if !strings.Contains(listedA, skillPayload.Skill.ID) {
 		t.Fatalf("owner should see own local skill: %s", listedA)
 	}
@@ -447,14 +438,27 @@ func TestMCPSkillVisibilityStopEventsAndMemoryPods(t *testing.T) {
 	if err := json.Unmarshal([]byte(memText), &memPayload); err != nil || memPayload.Item.ID == "" {
 		t.Fatalf("write_memory %s", memText)
 	}
-	_, delErr := mcpToolResult(t, ts.URL, agentB.APIKey, bSession, 31, "delete_memory", `{"id":"`+memPayload.Item.ID+`"}`)
-	if !delErr {
-		t.Fatalf("delete_memory should reject unread pod")
+	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/memory/items/"+memPayload.Item.ID, nil)
+	delReq.Header.Set("Authorization", "Bearer "+agentB.APIKey)
+	delRes, err := http.DefaultClient.Do(delReq)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, solErr := mcpToolResult(t, ts.URL, agentB.APIKey, bSession, 32, "solidify_memory", `{"id":"`+memPayload.Item.ID+`"}`)
-	if !solErr {
-		t.Fatalf("solidify_memory should reject unread pod")
+	if delRes.StatusCode == 200 {
+		t.Fatalf("delete_memory should reject unread pod: %s", readBody(delRes))
 	}
+	delRes.Body.Close()
+	solReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/memory/items/"+memPayload.Item.ID+"/solidify", strings.NewReader("{}"))
+	solReq.Header.Set("Authorization", "Bearer "+agentB.APIKey)
+	solReq.Header.Set("Content-Type", "application/json")
+	solRes, err := http.DefaultClient.Do(solReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if solRes.StatusCode == 200 {
+		t.Fatalf("solidify_memory should reject unread pod: %s", readBody(solRes))
+	}
+	solRes.Body.Close()
 	deleted := mcpToolText(t, ts.URL, access, session, 33, "delete_memory", `{"id":"`+memPayload.Item.ID+`"}`)
 	if !strings.Contains(deleted, `"ok": true`) && !strings.Contains(deleted, `"ok":true`) {
 		t.Fatalf("admin delete_memory %s", deleted)
@@ -502,12 +506,7 @@ func mcpOAuthSession(t *testing.T, client *http.Client, base, csrf string) (acce
 	clientID := registered["client_id"].(string)
 	verifier := strings.Repeat("b", 64)
 	challenge := agentflow.PKCSES256(verifier)
-	approve := `{"client_id":"` + clientID + `","redirect_uri":"http://127.0.0.1:9/cb","code_challenge":"` + challenge + `","code_challenge_method":"S256","state":"st","decision":"approve"}`
-	res = postJSON(t, client, base+"/oauth/authorize", approve, csrf)
-	body = readBody(res)
-	var approved map[string]string
-	_ = json.Unmarshal([]byte(body), &approved)
-	code := strings.Split(strings.Split(approved["redirect"], "code=")[1], "&")[0]
+	code := oauthAuthorizeCode(t, client, base, clientID, challenge)
 
 	formBody := "grant_type=authorization_code&client_id=" + clientID + "&code=" + code + "&redirect_uri=http://127.0.0.1:9/cb&code_verifier=" + verifier
 	req, _ := http.NewRequest(http.MethodPost, base+"/oauth/token", strings.NewReader(formBody))
@@ -530,15 +529,19 @@ func mcpOAuthSession(t *testing.T, client *http.Client, base, csrf string) (acce
 	return access, session
 }
 
-func mcpAPIKeySession(t *testing.T, base, apiKey string) string {
+func restBearer(t *testing.T, url, apiKey, body string) *http.Response {
 	t.Helper()
-	init := mcpCall(t, base, apiKey, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"ParityAgent"}}}`)
-	session := init.Header.Get("Mcp-Session-Id")
-	initBody := readBody(init)
-	if init.StatusCode != 200 || session == "" {
-		t.Fatalf("api key init %d %s", init.StatusCode, initBody)
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return session
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
 }
 
 func mcpToolText(t *testing.T, base, token, session string, id int, name, argsJSON string) string {

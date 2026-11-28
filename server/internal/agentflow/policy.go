@@ -76,18 +76,6 @@ func EvaluateLane(session SessionView, lane string) map[string]any {
 			"instruction": "Lanes are find, apply, and outreach. Ask the human which of those this session should run.",
 		}
 	}
-	if len(lanes) == 0 {
-		return map[string]any{
-			"can": false, "lane": canonical, "reason": "lanes_unset", "missing": []string{"session_lanes"}, "lanes": []string{},
-			"instruction": "Ask the human which lanes this session should run: find, apply, outreach. They may pick more than one. Then call set_session_lanes. Do not pick for them.",
-		}
-	}
-	if !contains(lanes, canonical) {
-		return map[string]any{
-			"can": false, "lane": canonical, "reason": "lane_not_in_session", "missing": []string{"session_lanes"}, "lanes": lanes,
-			"instruction": "This session is running " + strings.Join(lanes, ", ") + ". Ask the human before adding " + canonical + ", then call set_session_lanes with the full set.",
-		}
-	}
 	needs := laneNeeds[canonical]
 	if !caps.Reported {
 		return map[string]any{
