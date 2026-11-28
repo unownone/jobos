@@ -75,8 +75,8 @@ describe("skills pending", () => {
     expect(within(mcpsRegion as HTMLElement).getByText("Loading MCPs…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Seed" })).toBeDisabled();
-    expect(screen.queryByText("No skills match")).toBeNull();
-    expect(screen.queryByText("No MCPs match")).toBeNull();
+    expect(screen.queryByText(/No skills match/)).toBeNull();
+    expect(screen.queryByText(/No MCPs match/)).toBeNull();
   });
 
   it("labels Apply while reload is in flight and disables skills Next", async () => {
@@ -134,6 +134,7 @@ describe("skills pending", () => {
     mcpsLoads[mcpsLoads.length - 1].resolve(MCP_LIST);
     await screen.findByText("find");
     await user.click(screen.getByRole("button", { name: /find/ }));
+    expect(screen.getByRole("button", { name: /find/ })).toBeDisabled();
     const detailRegion = document.querySelector('[data-pending-region="skill-detail"]');
     expect(detailRegion).toHaveAttribute("aria-busy", "true");
     expect(within(detailRegion as HTMLElement).getByText("Loading skill…")).toBeInTheDocument();

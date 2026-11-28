@@ -96,7 +96,7 @@ email: ada@example.com`,
     await screen.findByRole("button", { name: "Save profile" });
     await user.click(screen.getByRole("button", { name: "Save profile" }));
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Identity" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Identity/ })).toBeDisabled();
     put.reject(new Error("save failed"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save profile" })).toBeEnabled());
     expect(screen.getByText("save failed")).toBeInTheDocument();

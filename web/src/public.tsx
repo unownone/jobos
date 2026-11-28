@@ -24,9 +24,8 @@ function Tag({ children }: { children: ReactNode }) {
   return <span className="tag">{children}</span>;
 }
 
-function AccountLink({ href, children }: { href: string; children: ReactNode }) {
-  const session = useSession();
-  if (session.status === "loading") {
+function AccountLink({ href, children, loading }: { href: string; children: ReactNode; loading: boolean }) {
+  if (loading) {
     return (
       <span className="button is-pending" aria-busy="true" aria-disabled="true">
         Checking session…
@@ -68,7 +67,9 @@ function PublicChrome({ page, children }: { page: "landing" | "start"; children:
             Get started
           </Link>
           <a href={GITHUB}>GitHub</a>
-          <AccountLink href={accountHref}>{accountLabel}</AccountLink>
+          <AccountLink href={accountHref} loading={session.status === "loading"}>
+            {accountLabel}
+          </AccountLink>
         </nav>
       </header>
       <main id="main" className="public-main">
@@ -132,7 +133,7 @@ export function Landing() {
             is export and airgap — not a second board.
           </p>
           <p className="row">
-            <AccountLink href={signedIn ? "/board" : "/login"}>
+            <AccountLink href={signedIn ? "/board" : "/login"} loading={session.status === "loading"}>
               {signedIn ? "Open board" : "Log in or create an account"}
             </AccountLink>
             <Link className="button quiet" to="/start">

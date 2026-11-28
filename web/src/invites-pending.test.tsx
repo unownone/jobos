@@ -57,7 +57,7 @@ describe("invites pending", () => {
     expect(region).toHaveAttribute("aria-busy", "true");
     expect(within(region as HTMLElement).getByText("Loading invites…")).toBeInTheDocument();
     expect(screen.queryByText("No invites yet.")).toBeNull();
-    expect(screen.queryByText("No MCP connections yet")).toBeNull();
+    expect(screen.queryByText(/No MCP connections yet/)).toBeNull();
     expect(screen.getByRole("button", { name: "Create MCP invite" })).toBeDisabled();
   });
 

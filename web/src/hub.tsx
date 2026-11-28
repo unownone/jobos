@@ -236,7 +236,13 @@ function isCandidateRequired(err: unknown): boolean {
 export function Gate({ children }: { children: (me: SessionMe) => ReactNode }) {
   const session = useSession();
   const location = useLocation();
-  if (session.status === "loading") return <Scaffold rows={4} label="Checking session…" />;
+  if (session.status === "loading") {
+    return (
+      <div className="page-loading">
+        <Scaffold rows={4} label="Checking session…" />
+      </div>
+    );
+  }
   if (session.status === "out") {
     const next = `${location.pathname}${location.search || ""}`;
     return <Navigate to={loginPath(next)} replace />;
@@ -383,7 +389,13 @@ export function AdminSignup() {
   useEffect(() => {
     api<{ admin_bootstrapped?: boolean }>("/health").then((health) => setBoot(Boolean(health.admin_bootstrapped))).catch(() => setBoot(true));
   }, []);
-  if (session.status === "loading" || boot === null) return <Scaffold rows={4} label="Checking session…" />;
+  if (session.status === "loading" || boot === null) {
+    return (
+      <div className="page-loading">
+        <Scaffold rows={4} label="Checking session…" />
+      </div>
+    );
+  }
   if (session.status === "in") return <Navigate to="/onboarding" replace />;
   if (boot) return <Navigate to="/login" replace />;
   return <Login />;
@@ -615,7 +627,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
         <ol className="stepper" aria-label="Onboarding steps">
           {STEP_META.map((item) => (
             <li key={item.n} className={step === item.n ? "active" : step > item.n ? "done" : ""}>
-              <PendingButton type="button" disabled={busy.any} aria-label={item.title} onClick={() => goStep(item.n)}>
+              <PendingButton type="button" disabled={busy.any} onClick={() => goStep(item.n)}>
                 <span className="step-n">{item.n}</span>
                 <span>
                   <strong>{item.title}</strong>
@@ -2176,7 +2188,7 @@ export function Memory({ me }: { me: SessionMe }) {
             ) : <p className="muted">No neighbors.</p>}
             <form className="stack" onSubmit={addFact}>
               <label>Kind
-                <select id="write-kind" value={writeKind} onChange={(e) => setKind(e.target.value)}>
+                <select id="write-kind" value={writeKind} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setKind(e.target.value)}>
                   {writeTarget.kinds.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
