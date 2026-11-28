@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "./api";
 import {
@@ -49,6 +50,8 @@ type JobRow = {
   url?: string;
   apply_url?: string;
   location?: string;
+  remote?: string;
+  stop_reason?: string;
   updated_at?: string;
   rejection?: JobRejection | null;
 };
@@ -143,6 +146,128 @@ function jobOriginLabel(raw: string): string {
 
 function jobStatusKey(job: JobRow): string {
   return job.stopped ? "stopped" : (job.status || "discovered");
+}
+
+function draftFromJob(job: JobRow): JobDraft {
+  const rejection = job.rejection && typeof job.rejection === "object" ? job.rejection : {};
+  return {
+    company: job.company || "",
+    title: job.title || "",
+    notes: job.notes || "",
+    status: job.status || "discovered",
+    url: job.url || "",
+    apply_url: job.apply_url || "",
+    rejection_by: rejection.by || "",
+    company_remarks: rejection.company_remarks || "",
+    user_remarks: rejection.user_remarks || "",
+  };
+}
+
+function statusChoices(current: string): string[] {
+  if (STATUSES.includes(current)) return [...STATUSES];
+  return [current, ...STATUSES];
+}
+
+/** Absolute http(s) URL, or null when the value should not be opened. */
+function safeHttpUrl(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(value.includes("://") ? value : `https://${value}`);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function ExternalIcon() {
+  return (
+    <svg className="ext-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+      <path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" d="M6.2 3.6H3.6v8.8h8.8V9.8" />
+      <path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" d="M8.4 3.6h4v4" />
+      <path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" d="M12.1 3.9 7.2 8.8" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+      <path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" d="M9.1 3.1 12.9 6.9 5.6 14.2 2 15l.8-3.6L9.1 3.1z" />
+      <path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" d="m8.1 4.1 3.8 3.8" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
+      <path fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" d="M4 4l8 8M12 4 4 12" />
+    </svg>
+  );
+}
+
+function JobExternalLink({
+  href,
+  compact,
+  onClick,
+}: {
+  href: string;
+  compact?: boolean;
+  onClick?: (event: ReactMouseEvent<HTMLAnchorElement>) => void;
+}) {
+  const safe = safeHttpUrl(href);
+  const label = jobOriginLabel(href);
+  if (!safe) return <span className="muted">{href.trim() || "—"}</span>;
+  if (compact) {
+    return (
+      <a
+        className="job-url-link ext-link"
+        href={safe}
+        target="_blank"
+        rel="noreferrer noopener"
+        title={`${href.trim()} — opens in a new tab`}
+        onClick={onClick}
+      >
+        <span className="ext-link-label">{label}</span>
+        <ExternalIcon />
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    );
+  }
+  return (
+    <a className="ext-link job-link-card" href={safe} target="_blank" rel="noreferrer noopener" title="Opens in a new tab" onClick={onClick}>
+      <span className="job-link-copy">
+        <span className="ext-link-label">{label}</span>
+        <span className="job-link-url">{href.trim()}</span>
+      </span>
+      <ExternalIcon />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
+function OpenUrlButton({ href, label }: { href: string; label: string }) {
+  const safe = safeHttpUrl(href);
+  if (!safe) {
+    return (
+      <span className="icon-btn is-disabled" title="Enter an http(s) URL to open it">
+        <ExternalIcon />
+      </span>
+    );
+  }
+  return (
+    <a className="icon-btn" href={safe} target="_blank" rel="noreferrer noopener" aria-label={`Open ${label} in a new tab`} title="Opens in a new tab">
+      <ExternalIcon />
+    </a>
+  );
+}
+
+function ReadText({ value }: { value: string }) {
+  const text = value.trim();
+  if (!text) return <span className="muted">—</span>;
+  return <span className="job-read-text">{text}</span>;
 }
 type MemoryScope = keyof typeof KINDS;
 type MemoryItem = { id: string; pod: string; kind: string; title: string; body: string };
@@ -703,6 +828,219 @@ function statusTone(status: string): string {
   }
 }
 
+function JobDetailDialog({
+  job,
+  draft,
+  editing,
+  closing,
+  side,
+  pausing,
+  pauseReason,
+  dialogRef,
+  onChange,
+  onEdit,
+  onCancelEdit,
+  onClose,
+  onSave,
+  onPause,
+  onPauseReason,
+  onConfirmPause,
+  onCancelPause,
+  onResume,
+  onAnimationEnd,
+}: {
+  job: JobRow | null;
+  draft: JobDraft;
+  editing: boolean;
+  closing: boolean;
+  side: string;
+  pausing: boolean;
+  pauseReason: string;
+  dialogRef: RefObject<HTMLFormElement>;
+  onChange: (next: JobDraft) => void;
+  onEdit: () => void;
+  onCancelEdit: () => void;
+  onClose: () => void;
+  onSave: (event: FormEvent<HTMLFormElement>) => void;
+  onPause: () => void;
+  onPauseReason: (value: string) => void;
+  onConfirmPause: () => void;
+  onCancelPause: () => void;
+  onResume: () => void;
+  onAnimationEnd: (event: AnimationEvent<HTMLFormElement>) => void;
+}) {
+  const displayStatus = job?.stopped ? "stopped" : (draft.status || "discovered");
+  const place = [job?.location, job?.remote].filter(Boolean).join(" · ");
+  const subtitle = editing
+    ? [draft.company, draft.title].filter(Boolean).join(" · ")
+    : [draft.title || "Untitled role", place].filter(Boolean).join(" · ");
+  const showRejection = draft.status === "rejected" || Boolean(draft.rejection_by || draft.company_remarks || draft.user_remarks);
+  const patch = (partial: Partial<JobDraft>) => onChange({ ...draft, ...partial });
+
+  return createPortal(
+    <div className={`job-modal-root${closing ? " is-closing" : ""}`}>
+      <div className="job-modal-backdrop" onClick={onClose} />
+      <form
+        ref={dialogRef}
+        className="job-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="jobDetailTitle"
+        tabIndex={-1}
+        autoComplete="off"
+        onSubmit={onSave}
+        onAnimationEnd={onAnimationEnd}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="job-modal-head">
+          <div className="job-modal-heading">
+            <div className="job-modal-pills">
+              <span className={`status-pill ${statusTone(displayStatus)}`}>{displayStatus.replaceAll("_", " ")}</span>
+            </div>
+            <h3 id="jobDetailTitle">{editing ? "Edit job" : (draft.company || "Job details")}</h3>
+            {subtitle ? <p className="job-modal-subtitle">{subtitle}</p> : null}
+          </div>
+          <div className="job-modal-tools">
+            {editing ? null : (
+              <button type="button" className="icon-btn" aria-label="Edit job" onClick={onEdit}>
+                <PencilIcon />
+              </button>
+            )}
+            <button type="button" className="icon-btn" aria-label="Close job details" onClick={onClose}>
+              <CloseIcon />
+            </button>
+          </div>
+        </header>
+        <div className="job-modal-body">
+          {editing ? (
+            <div className="job-fields">
+              <label htmlFor="f_company">
+                <span className="field-name">Company</span>
+                <input id="f_company" value={draft.company} onChange={(e) => patch({ company: e.target.value })} />
+              </label>
+              <label htmlFor="f_title">
+                <span className="field-name">Title</span>
+                <input id="f_title" value={draft.title} onChange={(e) => patch({ title: e.target.value })} />
+              </label>
+              <label htmlFor="f_url">
+                <span className="field-name">Posting URL</span>
+                <span className="url-edit">
+                  <textarea id="f_url" className="url-input" rows={2} spellCheck={false} value={draft.url} placeholder="https://" onChange={(e) => patch({ url: e.target.value })} />
+                  <OpenUrlButton href={draft.url} label="posting URL" />
+                </span>
+              </label>
+              <label htmlFor="f_apply_url">
+                <span className="field-name">Apply URL</span>
+                <span className="url-edit">
+                  <textarea id="f_apply_url" className="url-input" rows={2} spellCheck={false} value={draft.apply_url} placeholder="https://" onChange={(e) => patch({ apply_url: e.target.value })} />
+                  <OpenUrlButton href={draft.apply_url} label="apply URL" />
+                </span>
+              </label>
+              <label htmlFor="f_notes">
+                <span className="field-name">Notes</span>
+                <textarea id="f_notes" value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} />
+              </label>
+              <div className="job-field-pair">
+                <label htmlFor="f_status">
+                  <span className="field-name">Status</span>
+                  <select id="f_status" value={draft.status} onChange={(e) => patch({ status: e.target.value })}>
+                    {statusChoices(draft.status).map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
+                  </select>
+                </label>
+                <label htmlFor="f_rejection_by">
+                  <span className="field-name">Rejection by</span>
+                  <select id="f_rejection_by" value={draft.rejection_by} onChange={(e) => patch({ rejection_by: e.target.value })}>
+                    <option value="">—</option>
+                    <option value="company">company</option>
+                    <option value="user">user</option>
+                  </select>
+                </label>
+              </div>
+              <label htmlFor="f_company_remarks">
+                <span className="field-name">Company remarks</span>
+                <textarea id="f_company_remarks" value={draft.company_remarks} onChange={(e) => patch({ company_remarks: e.target.value })} />
+              </label>
+              <label htmlFor="f_user_remarks">
+                <span className="field-name">Your remarks</span>
+                <textarea id="f_user_remarks" value={draft.user_remarks} onChange={(e) => patch({ user_remarks: e.target.value })} />
+              </label>
+            </div>
+          ) : (
+            <dl className="job-fields job-read">
+              <div className="job-read-row">
+                <dt>Posting URL</dt>
+                <dd>{draft.url.trim() ? <JobExternalLink href={draft.url} /> : <span className="muted">—</span>}</dd>
+              </div>
+              <div className="job-read-row">
+                <dt>Apply URL</dt>
+                <dd>{draft.apply_url.trim() ? <JobExternalLink href={draft.apply_url} /> : <span className="muted">—</span>}</dd>
+              </div>
+              {job?.stop_reason ? (
+                <div className="job-read-row">
+                  <dt>Pause reason</dt>
+                  <dd><ReadText value={job.stop_reason} /></dd>
+                </div>
+              ) : null}
+              <div className="job-read-row">
+                <dt>Notes</dt>
+                <dd><ReadText value={draft.notes} /></dd>
+              </div>
+              {showRejection ? (
+                <>
+                  <div className="job-read-row">
+                    <dt>Rejection by</dt>
+                    <dd><ReadText value={draft.rejection_by} /></dd>
+                  </div>
+                  <div className="job-read-row">
+                    <dt>Company remarks</dt>
+                    <dd><ReadText value={draft.company_remarks} /></dd>
+                  </div>
+                  <div className="job-read-row">
+                    <dt>Your remarks</dt>
+                    <dd><ReadText value={draft.user_remarks} /></dd>
+                  </div>
+                </>
+              ) : null}
+            </dl>
+          )}
+        </div>
+        <footer className="job-modal-foot">
+          {side ? <p id="sideErr" className={side === "Saved" ? "job-modal-note ok" : "job-modal-note error"}>{side}</p> : <p id="sideErr" className="job-modal-note sr-only" />}
+          {pausing ? (
+            <div className="job-pause-row">
+              <input
+                id="laneReason"
+                value={pauseReason}
+                placeholder="Why pause"
+                onChange={(e) => onPauseReason(e.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    onConfirmPause();
+                  }
+                }}
+              />
+              <button id="laneConfirm" type="button" onClick={onConfirmPause}>Confirm pause</button>
+              <button type="button" className="quiet" onClick={onCancelPause}>Cancel</button>
+            </div>
+          ) : null}
+          <div className="row">
+            {editing ? (
+              <>
+                <button id="saveBtn" type="submit">Save</button>
+                <button type="button" className="quiet" onClick={onCancelEdit}>Cancel</button>
+              </>
+            ) : null}
+            <button id="pauseBtn" type="button" className="quiet" onClick={onPause}>Pause</button>
+            <button id="resumeBtn" type="button" className="quiet" onClick={onResume}>Resume</button>
+          </div>
+        </footer>
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
 export function Board({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState<JobRow[]>([]);
@@ -721,8 +1059,11 @@ export function Board({ me }: { me: SessionMe }) {
   const [cand, setCand] = useState<CandidateStatus | null>(null);
   const [pausing, setPausing] = useState(false);
   const [pauseReason, setPauseReason] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [live, setLive] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const dialogRef = useRef<HTMLFormElement>(null);
 
   const statusCounts = useMemo(() => countByStatus(jobs), [jobs]);
   const stoppedCount = useMemo(() => jobs.filter((job) => job.stopped).length, [jobs]);
@@ -788,6 +1129,10 @@ export function Board({ me }: { me: SessionMe }) {
     const start = (currentPage - 1) * pageSize;
     return filteredJobs.slice(start, start + pageSize);
   }, [filteredJobs, currentPage, pageSize]);
+  const selectedJob = useMemo(
+    () => (selected ? jobs.find((job) => job.id === selected) ?? null : null),
+    [jobs, selected],
+  );
   const filterStatusOptions = useMemo(() => {
     const extras = jobs
       .map((job) => jobStatusKey(job))
@@ -829,19 +1174,38 @@ export function Board({ me }: { me: SessionMe }) {
   }, []);
 
   function open(job: JobRow) {
-    const rejection = job.rejection && typeof job.rejection === "object" ? job.rejection : {};
+    setClosing(false);
     setSelected(job.id);
-    setDraft({
-      company: job.company || "",
-      title: job.title || "",
-      notes: job.notes || "",
-      status: job.status || "discovered",
-      url: job.url || "",
-      apply_url: job.apply_url || "",
-      rejection_by: rejection.by || "",
-      company_remarks: rejection.company_remarks || "",
-      user_remarks: rejection.user_remarks || "",
-    });
+    setDraft(draftFromJob(job));
+    setEditing(false);
+    setPausing(false);
+    setPauseReason("");
+    setSide("");
+  }
+
+  function finishClose() {
+    setSelected(null);
+    setDraft(null);
+    setEditing(false);
+    setPausing(false);
+    setPauseReason("");
+    setSide("");
+    setClosing(false);
+  }
+
+  function requestClose() {
+    if (closing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      finishClose();
+      return;
+    }
+    setClosing(true);
+  }
+
+  function cancelEdit() {
+    const job = jobs.find((item) => item.id === selected);
+    if (job) setDraft(draftFromJob(job));
+    setEditing(false);
     setSide("");
   }
 
@@ -856,7 +1220,7 @@ export function Board({ me }: { me: SessionMe }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !selected) return;
+    if (!draft || !selected || !editing) return;
     const body: Record<string, unknown> = {
       company: draft.company,
       title: draft.title,
@@ -868,28 +1232,112 @@ export function Board({ me }: { me: SessionMe }) {
     if (draft.status === "rejected") {
       body.rejection = { by: draft.rejection_by, company_remarks: draft.company_remarks, user_remarks: draft.user_remarks };
     }
-    const data = await api<{ job: JobRow }>(`/api/jobs/${selected}`, { method: "PATCH", body: JSON.stringify(body) });
-    const rows = await load();
-    const fresh = rows.find((job) => job.id === data.job.id) || data.job;
-    open(fresh);
-    setSide("Saved");
+    try {
+      const data = await api<{ job: JobRow }>(`/api/jobs/${selected}`, { method: "PATCH", body: JSON.stringify(body) });
+      const rows = await load();
+      const fresh = rows.find((job) => job.id === data.job.id) || data.job;
+      open(fresh);
+      setSide("Saved");
+    } catch (err) {
+      setSide(errMessage(err));
+    }
   }
 
   async function confirmPause() {
-    await api(`/api/jobs/${selected}/pause`, { method: "POST", body: JSON.stringify({ reason: pauseReason }) });
-    setPauseReason("");
-    setPausing(false);
-    const rows = await load();
-    const fresh = rows.find((job) => job.id === selected);
-    if (fresh) open(fresh);
+    if (!selected) return;
+    try {
+      await api(`/api/jobs/${selected}/pause`, { method: "POST", body: JSON.stringify({ reason: pauseReason }) });
+      setPauseReason("");
+      setPausing(false);
+      const rows = await load();
+      const fresh = rows.find((job) => job.id === selected);
+      if (fresh) open(fresh);
+    } catch (err) {
+      setSide(errMessage(err));
+    }
   }
 
   async function resume() {
-    await api(`/api/jobs/${selected}/resume`, { method: "POST", body: "{}" });
-    const rows = await load();
-    const fresh = rows.find((job) => job.id === selected);
-    if (fresh) open(fresh);
+    if (!selected) return;
+    try {
+      await api(`/api/jobs/${selected}/resume`, { method: "POST", body: "{}" });
+      const rows = await load();
+      const fresh = rows.find((job) => job.id === selected);
+      if (fresh) open(fresh);
+    } catch (err) {
+      setSide(errMessage(err));
+    }
   }
+
+  useEffect(() => {
+    if (!selected || editing || closing) return;
+    const job = jobs.find((item) => item.id === selected);
+    if (!job) return;
+    setDraft(draftFromJob(job));
+  }, [jobs, selected, editing, closing]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [selected]);
+
+  useEffect(() => {
+    if (!draft || closing) return;
+    dialogRef.current?.focus();
+  }, [draft, selected, closing]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const field = document.getElementById("f_company");
+    if (field instanceof HTMLInputElement) field.focus();
+  }, [editing]);
+
+  useEffect(() => {
+    if (!closing) return;
+    const timer = window.setTimeout(() => finishClose(), 420);
+    return () => window.clearTimeout(timer);
+  }, [closing]);
+
+  useEffect(() => {
+    if (!draft) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (pausing) {
+          setPausing(false);
+          setPauseReason("");
+          return;
+        }
+        if (editing) {
+          cancelEdit();
+          return;
+        }
+        requestClose();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled])',
+      )].filter((el) => el.tabIndex !== -1);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draft, pausing, editing, closing, selected, jobs]);
 
   return (
     <Shell me={me} who="whoLabel">
@@ -1028,8 +1476,8 @@ export function Board({ me }: { me: SessionMe }) {
               </div>
             </section>
           ) : (
-            <div className="split board-split">
-              <div className="job-table-wrap card-panel">
+            <>
+            <div className="job-table-wrap card-panel">
                 {!filteredJobs.length ? (
                   <p className="muted board-filter-empty">No jobs match these filters.</p>
                 ) : (
@@ -1053,16 +1501,7 @@ export function Board({ me }: { me: SessionMe }) {
                               <td>{job.title || "—"}</td>
                               <td className="job-url-cell">
                                 {link ? (
-                                  <a
-                                    className="job-url-link"
-                                    href={link}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    title={link}
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    {jobOriginLabel(link)}
-                                  </a>
+                                  <JobExternalLink compact href={link} onClick={(event) => event.stopPropagation()} />
                                 ) : (
                                   <span className="muted">—</span>
                                 )}
@@ -1086,52 +1525,34 @@ export function Board({ me }: { me: SessionMe }) {
                 )}
               </div>
               {draft ? (
-                <form className="stack card-panel job-editor" onSubmit={save}>
-                  <h3 className="editor-title">Edit job</h3>
-                  <label>Company<input id="f_company" value={draft.company} onChange={(e) => setDraft({ ...draft, company: e.target.value })} /></label>
-                  <label>Title<input id="f_title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
-                  <label>Posting URL<input id="f_url" value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} placeholder="https://…" /></label>
-                  <label>Apply URL<input id="f_apply_url" value={draft.apply_url} onChange={(e) => setDraft({ ...draft, apply_url: e.target.value })} placeholder="https://…" /></label>
-                  {(draft.apply_url || draft.url) ? (
-                    <p className="job-url-preview">
-                      <a href={draft.apply_url || draft.url} target="_blank" rel="noreferrer">{draft.apply_url || draft.url}</a>
-                    </p>
-                  ) : null}
-                  <label>Notes<textarea id="f_notes" value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} /></label>
-                  <label>Status
-                    <select id="f_status" value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
-                      {STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
-                    </select>
-                  </label>
-                  <label>Rejection by
-                    <select id="f_rejection_by" value={draft.rejection_by} onChange={(e) => setDraft({ ...draft, rejection_by: e.target.value })}>
-                      <option value="">—</option>
-                      <option value="company">company</option>
-                      <option value="user">user</option>
-                    </select>
-                  </label>
-                  <label>Company remarks<textarea id="f_company_remarks" value={draft.company_remarks} onChange={(e) => setDraft({ ...draft, company_remarks: e.target.value })} /></label>
-                  <label>Your remarks<textarea id="f_user_remarks" value={draft.user_remarks} onChange={(e) => setDraft({ ...draft, user_remarks: e.target.value })} /></label>
-                  <p id="sideErr">{side}</p>
-                  <div className="row">
-                    <button id="saveBtn" type="submit">Save</button>
-                    <button id="pauseBtn" type="button" className="quiet" onClick={() => setPausing(true)}>Pause</button>
-                    <button id="resumeBtn" type="button" className="quiet" onClick={resume}>Resume</button>
-                  </div>
-                  {pausing ? (
-                    <div className="row">
-                      <input id="laneReason" value={pauseReason} placeholder="Why pause" onChange={(e) => setPauseReason(e.target.value)} />
-                      <button id="laneConfirm" type="button" onClick={confirmPause}>Confirm pause</button>
-                    </div>
-                  ) : null}
-                </form>
-              ) : (
-                <aside className="card-panel job-editor-placeholder">
-                  <h3>Select a job</h3>
-                  <p className="muted">Click a row to edit status, notes, pause a lane, or record a rejection.</p>
-                </aside>
-              )}
-            </div>
+                <JobDetailDialog
+                  key={selected}
+                  job={selectedJob}
+                  draft={draft}
+                  editing={editing}
+                  closing={closing}
+                  side={side}
+                  pausing={pausing}
+                  pauseReason={pauseReason}
+                  dialogRef={dialogRef}
+                  onChange={setDraft}
+                  onEdit={() => { setEditing(true); setSide(""); }}
+                  onCancelEdit={cancelEdit}
+                  onClose={requestClose}
+                  onSave={save}
+                  onPause={() => setPausing(true)}
+                  onPauseReason={setPauseReason}
+                  onConfirmPause={confirmPause}
+                  onCancelPause={() => { setPausing(false); setPauseReason(""); }}
+                  onResume={resume}
+                  onAnimationEnd={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (!closing || event.animationName !== "job-modal-out") return;
+                    finishClose();
+                  }}
+                />
+              ) : null}
+            </>
           )}
         </>
       )}
