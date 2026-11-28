@@ -193,7 +193,9 @@ CREATE TABLE IF NOT EXISTS skill_uses (
     PRIMARY KEY (account_id, skill_id, agent_user_id, agent_label)
 );
 CREATE INDEX IF NOT EXISTS skill_uses_skill_idx ON skill_uses (skill_id);
-CREATE INDEX IF NOT EXISTS skills_last_used_idx ON skills (last_used_at);
+-- skills_last_used_idx is created in migrate() AFTER ADD COLUMN last_used_at.
+-- Putting it here fails on existing DBs: CREATE TABLE IF NOT EXISTS is a no-op
+-- for the old skills table that lacks last_used_at (SQLSTATE 42703).
 CREATE TABLE IF NOT EXISTS mcps (
     account_id TEXT NOT NULL,
     id TEXT NOT NULL,

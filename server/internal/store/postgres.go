@@ -164,6 +164,17 @@ func (p *Postgres) migrate(ctx context.Context) error {
 		remapDuplicateIDSQL("skill_recordings"),
 		`CREATE UNIQUE INDEX IF NOT EXISTS skills_id_uidx ON skills (id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS skill_recordings_id_uidx ON skill_recordings (id)`,
+	} {
+		if _, err := p.pool.Exec(ctx, stmt); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
+	return p.migrateSkillUsageUp(ctx)
+}
+
+// skillUsageUpSQL is the reversible "up" for skill load tracking (#63).
+func skillUsageUpSQL() []string {
+	return []string{
 		`ALTER TABLE skills ADD COLUMN IF NOT EXISTS use_count INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE skills ADD COLUMN IF NOT EXISTS last_used_at TEXT NOT NULL DEFAULT ''`,
 		`UPDATE skills SET use_count = 0 WHERE use_count IS NULL`,
@@ -179,9 +190,34 @@ func (p *Postgres) migrate(ctx context.Context) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS skill_uses_skill_idx ON skill_uses (skill_id)`,
 		`CREATE INDEX IF NOT EXISTS skills_last_used_idx ON skills (last_used_at)`,
-	} {
+	}
+}
+
+// skillUsageDownSQL reverses skillUsageUpSQL (test / manual rollback only).
+func skillUsageDownSQL() []string {
+	return []string{
+		`DROP INDEX IF EXISTS skills_last_used_idx`,
+		`DROP TABLE IF EXISTS skill_uses`,
+		`ALTER TABLE skills DROP COLUMN IF EXISTS last_used_at`,
+		`ALTER TABLE skills DROP COLUMN IF EXISTS use_count`,
+	}
+}
+
+func (p *Postgres) migrateSkillUsageUp(ctx context.Context) error {
+	for _, stmt := range skillUsageUpSQL() {
 		if _, err := p.pool.Exec(ctx, stmt); err != nil {
-			return fmt.Errorf("migrate: %w", err)
+			return fmt.Errorf("migrate skill usage up: %w", err)
+		}
+	}
+	return nil
+}
+
+// MigrateSkillUsageDown drops skill usage columns/table/index.
+// Used by tests to prove down then up; not run on hub boot.
+func (p *Postgres) MigrateSkillUsageDown(ctx context.Context) error {
+	for _, stmt := range skillUsageDownSQL() {
+		if _, err := p.pool.Exec(ctx, stmt); err != nil {
+			return fmt.Errorf("migrate skill usage down: %w", err)
 		}
 	}
 	return nil

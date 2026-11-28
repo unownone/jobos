@@ -42,6 +42,22 @@ func TestMigrateOrdersBoolCoerceBeforeSkillsUniqueIndex(t *testing.T) {
 	}
 }
 
+func TestMigrateOrdersLastUsedColumnBeforeIndex(t *testing.T) {
+	data, err := os.ReadFile("postgres.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	addAt := strings.Index(src, `ALTER TABLE skills ADD COLUMN IF NOT EXISTS last_used_at`)
+	indexAt := strings.Index(src, `skills_last_used_idx`)
+	if addAt < 0 || indexAt < 0 {
+		t.Fatal("missing last_used_at ADD or skills_last_used_idx marker")
+	}
+	if addAt > indexAt {
+		t.Fatalf("ADD last_used_at must appear before skills_last_used_idx (add=%d index=%d)", addAt, indexAt)
+	}
+}
+
 func TestCopyColumnIfPresentSQLRenamesPythonBody(t *testing.T) {
 	sql := copyColumnIfPresentSQL("skills", "body_md", "body")
 	for _, needle := range []string{
