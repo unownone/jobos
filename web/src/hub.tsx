@@ -16,6 +16,7 @@ import {
   type ProfileKey,
   type ProfileValues,
 } from "./profile";
+import { PendingButton, Scaffold, useKeyedPending } from "./pending";
 import { useSession, type SessionMe } from "./session";
 
 /** Writable statuses offered in the job editor (common lane transitions). */
@@ -235,7 +236,7 @@ function isCandidateRequired(err: unknown): boolean {
 export function Gate({ children }: { children: (me: SessionMe) => ReactNode }) {
   const session = useSession();
   const location = useLocation();
-  if (session.status === "loading") return <p className="page-loading">Checking session…</p>;
+  if (session.status === "loading") return <Scaffold rows={4} label="Checking session…" />;
   if (session.status === "out") {
     const next = `${location.pathname}${location.search || ""}`;
     return <Navigate to={loginPath(next)} replace />;
@@ -245,15 +246,22 @@ export function Gate({ children }: { children: (me: SessionMe) => ReactNode }) {
 
 function Logout() {
   const navigate = useNavigate();
+  const busy = useKeyedPending();
   async function out() {
-    try {
-      await api("/api/auth/logout", { method: "POST" });
-    } catch {
-      // A missing session still leaves the login page.
-    }
-    navigate("/login");
+    await busy.run("logout", async () => {
+      try {
+        await api("/api/auth/logout", { method: "POST" });
+      } catch {
+        // A missing session still leaves the login page.
+      }
+      navigate("/login");
+    });
   }
-  return <button id="logoutBtn" type="button" data-hub-logout onClick={out}>Log out</button>;
+  return (
+    <PendingButton id="logoutBtn" data-hub-logout pending={busy.pending("logout")} pendingLabel="Signing out…" onClick={out}>
+      Log out
+    </PendingButton>
+  );
 }
 
 function Who({ me, id }: { me: SessionMe; id: string }) {
@@ -318,25 +326,28 @@ export function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const busy = useKeyedPending();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     const signup = (event.nativeEvent as SubmitEvent).submitter instanceof HTMLElement
       && (event.nativeEvent as SubmitEvent).submitter?.id === "signupBtn";
-    try {
-      const path = signup ? "/api/auth/signup" : "/api/auth/login";
-      await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
-      const next = params.get("next") || "/board";
-      const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/board";
-      if (!signup && safe.startsWith("/oauth/")) {
-        window.location.assign(safe);
-        return;
+    await busy.run(signup ? "signup" : "login", async () => {
+      try {
+        const path = signup ? "/api/auth/signup" : "/api/auth/login";
+        await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
+        const next = params.get("next") || "/board";
+        const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/board";
+        if (!signup && safe.startsWith("/oauth/")) {
+          window.location.assign(safe);
+          return;
+        }
+        navigate(signup ? "/onboarding" : safe);
+      } catch (err) {
+        setError(errMessage(err));
       }
-      navigate(signup ? "/onboarding" : safe);
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    });
   }
 
   return (
@@ -346,16 +357,20 @@ export function Login() {
         <p className="muted">Same account for the board, invites, and agent keys.</p>
         <label>
           Username or email
-          <input id="username" placeholder="you@company.com" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+          <input id="username" placeholder="you@company.com" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" disabled={busy.any} />
         </label>
         <label>
           Password
-          <input id="password" placeholder="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <input id="password" placeholder="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={busy.any} />
         </label>
         <p id="err" className="error">{error}</p>
         <div className="row">
-          <button id="loginBtn" type="submit">Log in</button>
-          <button id="signupBtn" type="submit">Create account</button>
+          <PendingButton id="loginBtn" type="submit" pending={busy.pending("login")} disabled={busy.any} pendingLabel="Logging in…">
+            Log in
+          </PendingButton>
+          <PendingButton id="signupBtn" type="submit" pending={busy.pending("signup")} disabled={busy.any} pendingLabel="Creating account…">
+            Create account
+          </PendingButton>
         </div>
       </form>
     </Shell>
@@ -368,7 +383,7 @@ export function AdminSignup() {
   useEffect(() => {
     api<{ admin_bootstrapped?: boolean }>("/health").then((health) => setBoot(Boolean(health.admin_bootstrapped))).catch(() => setBoot(true));
   }, []);
-  if (session.status === "loading" || boot === null) return <p className="page-loading">Checking session…</p>;
+  if (session.status === "loading" || boot === null) return <Scaffold rows={4} label="Checking session…" />;
   if (session.status === "in") return <Navigate to="/onboarding" replace />;
   if (boot) return <Navigate to="/login" replace />;
   return <Login />;
