@@ -1286,9 +1286,11 @@ export function Board({ me }: { me: SessionMe }) {
   }, [selected]);
 
   useEffect(() => {
-    if (!draft || closing) return;
-    dialogRef.current?.focus();
-  }, [draft, selected, closing]);
+    if (!selected || closing) return;
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    dialog.focus();
+  }, [selected, closing]);
 
   useEffect(() => {
     if (!editing) return;
