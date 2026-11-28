@@ -2051,13 +2051,19 @@ export function Memory({ me }: { me: SessionMe }) {
   const [kind, setKind] = useState("process_note");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [booted, setBooted] = useState(false);
+  const busy = useKeyedPending();
 
   async function load() {
     const data = await api<{ nodes?: GraphNode[]; edges?: GraphEdge[] }>("/api/memory/graph");
     setNodes(data.nodes || []);
     setEdges(data.edges || []);
   }
-  useEffect(() => { load().catch((err) => setError(errMessage(err))); }, []);
+  useEffect(() => {
+    load()
+      .catch((err) => setError(errMessage(err)))
+      .finally(() => setBooted(true));
+  }, []);
 
   const query = q.trim().toLowerCase();
   const visible = nodes.filter((node) => !query || `${node.label} ${node.company || ""} ${node.body || ""}`.toLowerCase().includes(query));
@@ -2093,22 +2099,34 @@ export function Memory({ me }: { me: SessionMe }) {
 
   async function addFact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const payload: Record<string, string> = { pod: writeTarget.pod, kind: writeKind, title, body };
-    if (selected?.type === "job") payload.job_id = selected.id.replace(/^job:/, "");
-    if (selected?.type === "person") payload.person_id = selected.id.replace(/^person:/, "");
-    if (selected?.company) payload.company = selected.company;
-    await api("/api/memory/items", { method: "POST", body: JSON.stringify(payload) });
-    setStatus("Stored");
-    setTitle("");
-    setBody("");
-    await load();
+    await busy.run("add", async () => {
+      try {
+        const payload: Record<string, string> = { pod: writeTarget.pod, kind: writeKind, title, body };
+        if (selected?.type === "job") payload.job_id = selected.id.replace(/^job:/, "");
+        if (selected?.type === "person") payload.person_id = selected.id.replace(/^person:/, "");
+        if (selected?.company) payload.company = selected.company;
+        await api("/api/memory/items", { method: "POST", body: JSON.stringify(payload) });
+        setStatus("Stored");
+        setTitle("");
+        setBody("");
+        await load();
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   async function remove() {
     if (!selected || selected.type !== "memory") return;
-    await api(`/api/memory/items/${selected.id.replace(/^memory:/, "")}`, { method: "DELETE" });
-    setSelected(null);
-    await load();
+    await busy.run("delete", async () => {
+      try {
+        await api(`/api/memory/items/${selected.id.replace(/^memory:/, "")}`, { method: "DELETE" });
+        setSelected(null);
+        await load();
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   return (
@@ -2117,27 +2135,33 @@ export function Memory({ me }: { me: SessionMe }) {
         <h2>Memory</h2>
         <p className="muted">Facts, jobs, and people. Click a node to read or add a linked fact.</p>
         {error ? <p className="error">{error}</p> : null}
-        <input id="graph-search" value={q} placeholder="Search" onChange={(e) => setQ(e.target.value)} />
-        <svg className="hunt-svg" viewBox={`0 0 820 ${layout.height}`} role="img" aria-label="Hunt memory graph">
-          {edges.map((edge, i) => {
-            const a = layout.pos[edge.from];
-            const b = layout.pos[edge.to];
-            if (!a || !b) return null;
-            const dim = query && (!visibleIds.has(edge.from) || !visibleIds.has(edge.to));
-            return <line key={`${edge.from}-${edge.to}-${i}`} x1={a.x + 90} y1={a.y + 16} x2={b.x + 10} y2={b.y + 16} className={dim ? "graph-edge dim" : "graph-edge"} />;
-          })}
-          {nodes.map((node) => {
-            const p = layout.pos[node.id];
-            if (!p) return null;
-            const dim = query && !visibleIds.has(node.id);
-            return (
-              <g key={node.id} className={dim ? "graph-node dim" : "graph-node"} onClick={() => setSelected(node)}>
-                <rect x={p.x} y={p.y} width={180} height={40} rx={6} className={`graph-${node.type}`} />
-                <text x={p.x + 10} y={p.y + 24}>{node.label.slice(0, 28)}</text>
-              </g>
-            );
-          })}
-        </svg>
+        <input id="graph-search" value={q} placeholder="Search" disabled={!booted} onChange={(e) => setQ(e.target.value)} />
+        <div data-pending-region="memory" aria-busy={!booted ? true : undefined}>
+          {!booted ? (
+            <Scaffold rows={4} label="Loading memory…" />
+          ) : (
+            <svg className="hunt-svg" viewBox={`0 0 820 ${layout.height}`} role="img" aria-label="Hunt memory graph">
+              {edges.map((edge, i) => {
+                const a = layout.pos[edge.from];
+                const b = layout.pos[edge.to];
+                if (!a || !b) return null;
+                const dim = query && (!visibleIds.has(edge.from) || !visibleIds.has(edge.to));
+                return <line key={`${edge.from}-${edge.to}-${i}`} x1={a.x + 90} y1={a.y + 16} x2={b.x + 10} y2={b.y + 16} className={dim ? "graph-edge dim" : "graph-edge"} />;
+              })}
+              {nodes.map((node) => {
+                const p = layout.pos[node.id];
+                if (!p) return null;
+                const dim = query && !visibleIds.has(node.id);
+                return (
+                  <g key={node.id} className={dim ? "graph-node dim" : "graph-node"} onClick={() => setSelected(node)}>
+                    <rect x={p.x} y={p.y} width={180} height={40} rx={6} className={`graph-${node.type}`} />
+                    <text x={p.x + 10} y={p.y + 24}>{node.label.slice(0, 28)}</text>
+                  </g>
+                );
+              })}
+            </svg>
+          )}
+        </div>
         {selected ? (
           <aside className="graph-drawer" id="rows">
             <p className="eyebrow">{selected.type}</p>
@@ -2156,11 +2180,17 @@ export function Memory({ me }: { me: SessionMe }) {
                   {writeTarget.kinds.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
-              <label>Title<input id="write-title" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-              <label>Body<textarea id="write-body" value={body} onChange={(e) => setBody(e.target.value)} /></label>
+              <label>Title<input id="write-title" value={title} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setTitle(e.target.value)} /></label>
+              <label>Body<textarea id="write-body" value={body} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setBody(e.target.value)} /></label>
               <div className="row">
-                <button id="add-item" type="submit">Add fact</button>
-                {selected.type === "memory" ? <button id="save-item" type="button" className="quiet" onClick={remove}>Delete</button> : null}
+                <PendingButton id="add-item" type="submit" pending={busy.pending("add")} disabled={busy.pending("delete")} pendingLabel="Adding…">
+                  Add fact
+                </PendingButton>
+                {selected.type === "memory" ? (
+                  <PendingButton id="save-item" className="quiet" pending={busy.pending("delete")} disabled={busy.pending("add")} pendingLabel="Deleting…" onClick={() => { void remove(); }}>
+                    Delete
+                  </PendingButton>
+                ) : null}
               </div>
               <p id="compose-status">{status}</p>
             </form>
@@ -2177,10 +2207,15 @@ export function Data({ me }: { me: SessionMe }) {
   const [rows, setRows] = useState<string[]>([]);
   const [stats, setStats] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let gone = false;
     async function run() {
+      if (!gone) {
+        setLoading(true);
+        setRows([]);
+      }
       setError("");
       if (tab === "jobs") {
         const data = await api<{ jobs?: JobRow[] }>("/api/jobs");
@@ -2208,7 +2243,9 @@ export function Data({ me }: { me: SessionMe }) {
         }
       }
     }
-    run().catch((err) => { if (!gone) setError(errMessage(err)); });
+    run()
+      .catch((err) => { if (!gone) setError(errMessage(err)); })
+      .finally(() => { if (!gone) setLoading(false); });
     return () => { gone = true; };
   }, [tab]);
 
@@ -2221,12 +2258,18 @@ export function Data({ me }: { me: SessionMe }) {
       <div className="card-panel">
         <div className="row">
           {["jobs", "people", "candidate", "skills", "mcps", "memory"].map((name) => (
-            <button key={name} type="button" data-tab={name} className={tab === name ? undefined : "quiet"} onClick={() => pick(name)}>{name}</button>
+            <PendingButton key={name} data-tab={name} className={tab === name ? undefined : "quiet"} disabled={loading} onClick={() => pick(name)}>
+              {name}
+            </PendingButton>
           ))}
         </div>
         <p id="stats">{stats}</p>
         {error ? <p className="error">{error}</p> : null}
-        <table id="table"><tbody>{rows.map((row, index) => <tr key={index}><td>{row}</td></tr>)}</tbody></table>
+        <div data-pending-region="data" aria-busy={loading ? true : undefined}>
+          {loading ? <Scaffold rows={4} label={`Loading ${tab}…`} /> : (
+            <table id="table"><tbody>{rows.map((row, index) => <tr key={index}><td>{row}</td></tr>)}</tbody></table>
+          )}
+        </div>
       </div>
     </Shell>
   );
