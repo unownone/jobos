@@ -199,22 +199,47 @@ type Message struct {
 }
 
 type Skill struct {
-	ID        string          `json:"id"`
-	AccountID string          `json:"account_id"`
-	Slug      string          `json:"slug"`
-	Name      string          `json:"name"`
-	Kind      string          `json:"kind"`
-	Role      string          `json:"role"`
-	Tags      json.RawMessage `json:"tags"`
-	Scope     string          `json:"scope"`
-	OwnerID   string          `json:"owner_user_id,omitempty"`
-	Status    string          `json:"status"`
-	Platform  string          `json:"platform,omitempty"`
-	Body      string          `json:"body"`
-	Origin    string          `json:"origin"`
-	Version   int             `json:"version"`
-	CreatedAt string          `json:"created_at"`
-	UpdatedAt string          `json:"updated_at"`
+	ID         string          `json:"id"`
+	AccountID  string          `json:"account_id"`
+	Slug       string          `json:"slug"`
+	Name       string          `json:"name"`
+	Kind       string          `json:"kind"`
+	Role       string          `json:"role"`
+	Tags       json.RawMessage `json:"tags"`
+	Scope      string          `json:"scope"`
+	OwnerID    string          `json:"owner_user_id,omitempty"`
+	Status     string          `json:"status"`
+	Platform   string          `json:"platform,omitempty"`
+	Body       string          `json:"body"`
+	Origin     string          `json:"origin"`
+	Version    int             `json:"version"`
+	UseCount   int             `json:"use_count"`
+	LastUsedAt string          `json:"last_used_at,omitempty"`
+	CreatedAt  string          `json:"created_at"`
+	UpdatedAt  string          `json:"updated_at"`
+}
+
+// SkillUse is one agent's load counter for a skill.
+type SkillUse struct {
+	AccountID   string `json:"account_id"`
+	SkillID     string `json:"skill_id"`
+	AgentUserID string `json:"agent_user_id"`
+	AgentLabel  string `json:"agent_label,omitempty"`
+	LoadCount   int    `json:"load_count"`
+	LastUsedAt  string `json:"last_used_at"`
+}
+
+// SkillFilter selects and pages registry skills for the hub UI / APIs.
+type SkillFilter struct {
+	AccountID string
+	Scope     string
+	Status    string
+	Tag       string
+	Query     string // matches name or slug (case-insensitive)
+	Used      string // "", "used", or "unused"
+	Sort      string // name | updated | last_used | use_count
+	Limit     int
+	Offset    int
 }
 
 type MCP struct {
@@ -351,6 +376,9 @@ type Store interface {
 	SaveSkill(ctx context.Context, s Skill) error
 	Skill(ctx context.Context, id string) (Skill, error)
 	ListSkills(ctx context.Context, accountID, scope, status, tag string) ([]Skill, error)
+	ListSkillsFiltered(ctx context.Context, f SkillFilter) ([]Skill, int, error)
+	RecordSkillUse(ctx context.Context, accountID, skillID, agentUserID, agentLabel, at string) error
+	ListSkillUses(ctx context.Context, accountID, skillID string) ([]SkillUse, error)
 
 	SaveMCP(ctx context.Context, item MCP) error
 	MCP(ctx context.Context, accountID, idOrSlug string) (MCP, error)

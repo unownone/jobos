@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -162,6 +163,21 @@ func (p *Postgres) migrate(ctx context.Context) error {
 		remapDuplicateIDSQL("skill_recordings"),
 		`CREATE UNIQUE INDEX IF NOT EXISTS skills_id_uidx ON skills (id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS skill_recordings_id_uidx ON skill_recordings (id)`,
+		`ALTER TABLE skills ADD COLUMN IF NOT EXISTS use_count INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE skills ADD COLUMN IF NOT EXISTS last_used_at TEXT NOT NULL DEFAULT ''`,
+		`UPDATE skills SET use_count = 0 WHERE use_count IS NULL`,
+		`UPDATE skills SET last_used_at = '' WHERE last_used_at IS NULL`,
+		`CREATE TABLE IF NOT EXISTS skill_uses (
+			account_id TEXT NOT NULL,
+			skill_id TEXT NOT NULL,
+			agent_user_id TEXT NOT NULL DEFAULT '',
+			agent_label TEXT NOT NULL DEFAULT '',
+			load_count INTEGER NOT NULL DEFAULT 0,
+			last_used_at TEXT NOT NULL,
+			PRIMARY KEY (account_id, skill_id, agent_user_id, agent_label)
+		)`,
+		`CREATE INDEX IF NOT EXISTS skill_uses_skill_idx ON skill_uses (skill_id)`,
+		`CREATE INDEX IF NOT EXISTS skills_last_used_idx ON skills (last_used_at)`,
 	} {
 		if _, err := p.pool.Exec(ctx, stmt); err != nil {
 			return fmt.Errorf("migrate: %w", err)
@@ -1170,9 +1186,9 @@ func nullText(p *string, fallback string) string {
 
 func scanSkill(row pgx.Row) (Skill, error) {
 	var s Skill
-	var accountID, slug, name, kind, role, tags, scope, owner, status, platform, body, origin, createdAt, updatedAt *string
-	var version *int
-	err := row.Scan(&s.ID, &accountID, &slug, &name, &kind, &role, &tags, &scope, &owner, &status, &platform, &body, &origin, &version, &createdAt, &updatedAt)
+	var accountID, slug, name, kind, role, tags, scope, owner, status, platform, body, origin, lastUsed, createdAt, updatedAt *string
+	var version, useCount *int
+	err := row.Scan(&s.ID, &accountID, &slug, &name, &kind, &role, &tags, &scope, &owner, &status, &platform, &body, &origin, &version, &useCount, &lastUsed, &createdAt, &updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Skill{}, ErrNotFound
 	}
@@ -1196,45 +1212,143 @@ func scanSkill(row pgx.Row) (Skill, error) {
 	} else {
 		s.Version = 1
 	}
+	if useCount != nil {
+		s.UseCount = *useCount
+	}
+	s.LastUsedAt = nullText(lastUsed, "")
 	s.CreatedAt = nullText(createdAt, "")
 	s.UpdatedAt = nullText(updatedAt, "")
 	return s, nil
 }
 
 // COALESCE keeps NULLs from older Python / schema-drift rows scannable.
-const skillSelect = `SELECT id, coalesce(account_id,''), coalesce(slug,''), coalesce(name,''), coalesce(kind,'skill'), coalesce(role,''), coalesce(tags_json,'[]'), coalesce(scope,'shared'), coalesce(owner_user_id,''), coalesce(status,'approved'), coalesce(platform,''), coalesce(body,''), coalesce(origin,''), coalesce(version,1), coalesce(created_at,''), coalesce(updated_at,'') FROM skills`
+const skillSelect = `SELECT id, coalesce(account_id,''), coalesce(slug,''), coalesce(name,''), coalesce(kind,'skill'), coalesce(role,''), coalesce(tags_json,'[]'), coalesce(scope,'shared'), coalesce(owner_user_id,''), coalesce(status,'approved'), coalesce(platform,''), coalesce(body,''), coalesce(origin,''), coalesce(version,1), coalesce(use_count,0), coalesce(last_used_at,''), coalesce(created_at,''), coalesce(updated_at,'') FROM skills`
 
 func (p *Postgres) Skill(ctx context.Context, id string) (Skill, error) {
 	return scanSkill(p.pool.QueryRow(ctx, skillSelect+` WHERE id=$1`, id))
 }
 
 func (p *Postgres) ListSkills(ctx context.Context, accountID, scope, status, tag string) ([]Skill, error) {
+	rows, _, err := p.ListSkillsFiltered(ctx, SkillFilter{AccountID: accountID, Scope: scope, Status: status, Tag: tag})
+	return rows, err
+}
+
+func (p *Postgres) ListSkillsFiltered(ctx context.Context, f SkillFilter) ([]Skill, int, error) {
 	q := skillSelect + ` WHERE (scope='shared' OR account_id=$1)`
-	args := []any{accountID}
-	if scope != "" {
-		args = append(args, scope)
+	args := []any{f.AccountID}
+	if f.Scope != "" {
+		args = append(args, f.Scope)
 		q += fmt.Sprintf(" AND scope=$%d", len(args))
 	}
-	if status != "" {
-		args = append(args, status)
+	if f.Status != "" {
+		args = append(args, f.Status)
 		q += fmt.Sprintf(" AND status=$%d", len(args))
 	}
-	if tag != "" {
-		args = append(args, "%\""+tag+"\"%")
+	if f.Tag != "" {
+		args = append(args, "%\""+f.Tag+"\"%")
 		q += fmt.Sprintf(" AND tags_json LIKE $%d", len(args))
+	}
+	if f.Query != "" {
+		args = append(args, "%"+strings.ToLower(f.Query)+"%")
+		q += fmt.Sprintf(" AND (lower(name) LIKE $%d OR lower(slug) LIKE $%d)", len(args), len(args))
+	}
+	switch strings.ToLower(strings.TrimSpace(f.Used)) {
+	case "used":
+		q += ` AND coalesce(use_count,0) > 0`
+	case "unused":
+		q += ` AND coalesce(use_count,0) = 0`
+	}
+	countQ := "SELECT count(*) FROM (" + q + ") AS filtered"
+	var total int
+	if err := p.pool.QueryRow(ctx, countQ, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	switch f.Sort {
+	case "updated":
+		q += ` ORDER BY updated_at DESC, name ASC`
+	case "last_used":
+		q += ` ORDER BY last_used_at DESC NULLS LAST, name ASC`
+	case "use_count":
+		q += ` ORDER BY use_count DESC, name ASC`
+	default:
+		q += ` ORDER BY name ASC`
+	}
+	if f.Limit > 0 {
+		args = append(args, f.Limit)
+		q += fmt.Sprintf(" LIMIT $%d", len(args))
+		if f.Offset > 0 {
+			args = append(args, f.Offset)
+			q += fmt.Sprintf(" OFFSET $%d", len(args))
+		}
 	}
 	rows, err := p.pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []Skill
 	for rows.Next() {
 		s, err := scanSkill(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, s)
+	}
+	return out, total, rows.Err()
+}
+
+func (p *Postgres) RecordSkillUse(ctx context.Context, accountID, skillID, agentUserID, agentLabel, at string) error {
+	if skillID == "" {
+		return nil
+	}
+	if at == "" {
+		at = time.Now().UTC().Format(time.RFC3339)
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `
+		INSERT INTO skill_uses (account_id, skill_id, agent_user_id, agent_label, load_count, last_used_at)
+		VALUES ($1,$2,$3,$4,1,$5)
+		ON CONFLICT (account_id, skill_id, agent_user_id, agent_label) DO UPDATE SET
+			load_count = skill_uses.load_count + 1,
+			last_used_at = EXCLUDED.last_used_at`,
+		accountID, skillID, agentUserID, agentLabel, at)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE skills SET use_count = coalesce(use_count,0) + 1, last_used_at = $2
+		WHERE id = $1`, skillID, at)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (p *Postgres) ListSkillUses(ctx context.Context, accountID, skillID string) ([]SkillUse, error) {
+	rows, err := p.pool.Query(ctx, `
+		SELECT coalesce(account_id,''), coalesce(skill_id,''), coalesce(agent_user_id,''), coalesce(agent_label,''),
+		       coalesce(load_count,0), coalesce(last_used_at,'')
+		FROM skill_uses
+		WHERE skill_id=$1 AND (account_id=$2 OR account_id='shared' OR $2='')
+		ORDER BY load_count DESC, last_used_at DESC`, skillID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SkillUse
+	for rows.Next() {
+		var u SkillUse
+		if err := rows.Scan(&u.AccountID, &u.SkillID, &u.AgentUserID, &u.AgentLabel, &u.LoadCount, &u.LastUsedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	if out == nil {
+		out = []SkillUse{}
 	}
 	return out, rows.Err()
 }

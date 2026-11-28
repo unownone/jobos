@@ -359,6 +359,7 @@ func (s *Server) toolGetSkill(c *gin.Context, grant agentflow.Grant, id string) 
 		}
 		for _, row := range skills {
 			if (row.ID == id || row.Slug == id || row.Name == id) && canSeeSkill(p, row) {
+				s.noteSkillLoad(c, grant, row, "")
 				return gin.H{"skill": row}, nil
 			}
 		}
@@ -370,7 +371,19 @@ func (s *Server) toolGetSkill(c *gin.Context, grant agentflow.Grant, id string) 
 	if !canSeeSkill(p, skill) {
 		return nil, errString("skill not found")
 	}
+	s.noteSkillLoad(c, grant, skill, "")
 	return gin.H{"skill": skill}, nil
+}
+
+func (s *Server) noteSkillLoad(c *gin.Context, grant agentflow.Grant, skill store.Skill, agentLabel string) {
+	label := strings.TrimSpace(agentLabel)
+	if label == "" {
+		label = strings.TrimSpace(grant.ClientName)
+	}
+	if label == "" {
+		label = "agent"
+	}
+	_ = s.DB.RecordSkillUse(c.Request.Context(), grant.AccountID, skill.ID, grant.UserID, label, time.Now().UTC().Format(time.RFC3339))
 }
 
 func (s *Server) toolListMCPs(c *gin.Context, grant agentflow.Grant) (gin.H, error) {

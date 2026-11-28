@@ -425,9 +425,9 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	case "next_loop":
 		payload, err = s.toolNextLoop(c, grant, *session, strAny(args["loop_id"]))
 	case "read_skill":
-		payload, err = s.toolReadSkill(c, grant, strAny(args["skill"]))
+		payload, err = s.toolReadSkill(c, grant, *session, strAny(args["skill"]))
 	case "record_use":
-		payload = s.flow().RecordUse(session.ID, strAny(args["kind"]), strAny(args["name"]))
+		payload, err = s.toolRecordUse(c, grant, *session, strAny(args["kind"]), strAny(args["name"]))
 	case "read_steers":
 		payload = gin.H{"steers": s.flow().Steers(grant.AccountID)}
 	case "recall_memory":
@@ -685,17 +685,34 @@ func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session age
 	return gin.H{"loop_id": loop.ID, "step": step}, nil
 }
 
-func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, name string) (gin.H, error) {
+func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, name string) (gin.H, error) {
 	skills, err := s.DB.ListSkills(c.Request.Context(), grant.AccountID, "", "", "")
 	if err != nil {
 		return nil, err
 	}
 	for _, skill := range skills {
 		if skill.Slug == name || skill.Name == name || skill.ID == name {
+			s.noteSkillLoad(c, grant, skill, session.Label)
 			return gin.H{"id": skill.ID, "slug": skill.Slug, "name": skill.Name, "body": skill.Body, "role": skill.Role}, nil
 		}
 	}
 	return nil, errString("skill not found")
+}
+
+func (s *Server) toolRecordUse(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, kind, name string) (gin.H, error) {
+	use := s.flow().RecordUse(session.ID, kind, name)
+	if strings.EqualFold(kind, "skill") && strings.TrimSpace(name) != "" {
+		skills, err := s.DB.ListSkills(c.Request.Context(), grant.AccountID, "", "", "")
+		if err == nil {
+			for _, skill := range skills {
+				if skill.Slug == name || skill.Name == name || skill.ID == name {
+					s.noteSkillLoad(c, grant, skill, session.Label)
+					break
+				}
+			}
+		}
+	}
+	return gin.H{"id": use.ID, "kind": use.Kind, "name": use.Name, "session_id": use.SessionID, "created_at": use.CreatedAt}, nil
 }
 
 func (s *Server) toolRecall(c *gin.Context, grant agentflow.Grant, args map[string]any) (gin.H, error) {
