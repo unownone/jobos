@@ -1323,6 +1323,9 @@ async function copyText(value: string): Promise<boolean> {
 
 export function Invites({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
+  const busy = useKeyedPending();
+  const [booted, setBooted] = useState(false);
+  const [revoking, setRevoking] = useState<string | null>(null);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [fresh, setFresh] = useState<FreshInvite | null>(null);
   const [grants, setGrants] = useState<AgentGrant[]>([]);
@@ -1347,45 +1350,63 @@ export function Invites({ me }: { me: SessionMe }) {
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
-    load().catch((err) => {
-      if (isCandidateRequired(err)) {
-        setNeedsCandidate(true);
-        setError("Onboard the candidate before minting invites.");
-        return;
-      }
-      setError(errMessage(err));
-    });
+    busy
+      .run("load", () => load())
+      .catch((err) => {
+        if (isCandidateRequired(err)) {
+          setNeedsCandidate(true);
+          setError("Onboard the candidate before minting invites.");
+          return;
+        }
+        setError(errMessage(err));
+      })
+      .finally(() => setBooted(true));
   }, []);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    try {
-      const data = await api<FreshInvite>("/api/invites", { method: "POST", body: "{}" });
-      setFresh(data);
-      setCopyNote("");
-      await load();
-    } catch (err) {
-      if (isCandidateRequired(err)) {
-        setNeedsCandidate(true);
-        setError("Onboard the candidate before minting invites.");
-        return;
+    await busy.run("create", async () => {
+      try {
+        const data = await api<FreshInvite>("/api/invites", { method: "POST", body: "{}" });
+        setFresh(data);
+        setCopyNote("");
+        await load();
+      } catch (err) {
+        if (isCandidateRequired(err)) {
+          setNeedsCandidate(true);
+          setError("Onboard the candidate before minting invites.");
+          return;
+        }
+        setError(errMessage(err));
       }
-      setError(errMessage(err));
-    }
+    });
   }
 
   async function revoke(id: string) {
-    await api(`/api/invites/${id}/revoke`, { method: "POST", body: "{}" });
-    await load();
+    setRevoking(id);
+    try {
+      await busy.run(`revoke:${id}`, async () => {
+        try {
+          await api(`/api/invites/${id}/revoke`, { method: "POST", body: "{}" });
+          await load();
+        } catch (err) {
+          setError(errMessage(err));
+        }
+      });
+    } finally {
+      setRevoking(null);
+    }
   }
 
   const prompt = fresh?.prompt || "Create an invite, then paste the prompt into your AI.";
   const hostWarn = fresh ? inviteHostMismatch(fresh.join_url) : "";
 
   async function copyPrompt() {
-    const ok = await copyText(prompt);
-    setCopyNote(ok ? "Prompt copied." : "Copy failed — select the prompt manually.");
+    await busy.run("copy", async () => {
+      const ok = await copyText(prompt);
+      setCopyNote(ok ? "Prompt copied." : "Copy failed — select the prompt manually.");
+    });
   }
 
   return (
@@ -1403,20 +1424,40 @@ export function Invites({ me }: { me: SessionMe }) {
         ) : (
           <>
             <form id="form" className="stack" onSubmit={create}>
-              <button type="submit">Create MCP invite</button>
+              <PendingButton
+                type="submit"
+                pending={busy.pending("create")}
+                disabled={!booted || revoking !== null || busy.pending("copy")}
+                pendingLabel="Creating…"
+              >
+                Create MCP invite
+              </PendingButton>
             </form>
-            {fresh ? (
+            {!booted ? (
+              <div data-pending-region="invites" aria-busy="true">
+                <Scaffold rows={6} label="Loading invites…" />
+              </div>
+            ) : null}
+            {booted && fresh ? (
               <div id="created" className="banner info invite-share">
                 <p className="eyebrow">Paste this</p>
                 {hostWarn ? <p className="error">{hostWarn}</p> : null}
                 <textarea id="prompt" className="mono mcp-config" readOnly value={prompt} rows={4} />
                 <div className="row actions">
-                  <button type="button" onClick={copyPrompt}>Copy prompt</button>
+                  <PendingButton
+                    pending={busy.pending("copy")}
+                    disabled={busy.pending("create")}
+                    pendingLabel="Copying…"
+                    onClick={() => { void copyPrompt(); }}
+                  >
+                    Copy prompt
+                  </PendingButton>
                 </div>
                 {copyNote ? <p className="muted small">{copyNote}</p> : null}
               </div>
-            ) : <textarea id="prompt" readOnly value={prompt} />}
+            ) : booted ? <textarea id="prompt" readOnly value={prompt} /> : null}
             {error ? <p className="error">{error}</p> : null}
+            {booted ? <>
             <h3>Live connections</h3>
             <table id="agents">
               <thead>
@@ -1442,12 +1483,25 @@ export function Invites({ me }: { me: SessionMe }) {
                   <tr key={inv.id}>
                     <td>{inv.id}</td>
                     <td>{inv.revoked_at ? "revoked" : `${inv.redemptions ?? 0}/${inv.max_redemptions ?? 0}`}</td>
-                    <td>{inv.revoked_at ? null : <button type="button" className="quiet" onClick={() => revoke(inv.id)}>Revoke</button>}</td>
+                    <td>
+                      {inv.revoked_at ? null : (
+                        <PendingButton
+                          className="quiet"
+                          pending={revoking === inv.id}
+                          disabled={busy.pending("create") || (revoking !== null && revoking !== inv.id)}
+                          pendingLabel="Revoking…"
+                          onClick={() => { void revoke(inv.id); }}
+                        >
+                          Revoke
+                        </PendingButton>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {!invites.length ? <p className="muted">No invites yet.</p> : null}
+            </> : null}
           </>
         )}
       </div>
@@ -1456,23 +1510,33 @@ export function Invites({ me }: { me: SessionMe }) {
 }
 
 export function Users({ me }: { me: SessionMe }) {
+  const [loaded, setLoaded] = useState(false);
   const [users, setUsers] = useState<AgentRow[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<{ users?: AgentRow[] }>("/api/agents").then((data) => setUsers(data.users || [])).catch((err) => setError(errMessage(err)));
+    api<{ users?: AgentRow[] }>("/api/agents")
+      .then((data) => setUsers(data.users || []))
+      .catch((err) => setError(errMessage(err)))
+      .finally(() => setLoaded(true));
   }, []);
   return (
     <Shell me={me} narrow>
       <div className="card-panel">
         <h2>Agents</h2>
         {error ? <p className="error">{error}</p> : null}
-        <table id="rows">
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.id}><td>{user.display_name}</td><td>{user.track}</td><td>{user.kind}</td></tr>
-            ))}
-          </tbody>
-        </table>
+        <div data-pending-region="agents" aria-busy={!loaded ? true : undefined}>
+          {!loaded ? (
+            <Scaffold rows={4} label="Loading agents…" />
+          ) : (
+            <table id="rows">
+              <tbody>
+                {users.map((user) => (
+                  <tr key={user.id}><td>{user.display_name}</td><td>{user.track}</td><td>{user.kind}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
     </Shell>
   );
@@ -2069,6 +2133,7 @@ export function Data({ me }: { me: SessionMe }) {
 
 export function Join() {
   const { id } = useParams();
+  const busy = useKeyedPending();
   const [name, setName] = useState("");
   const [model, setModel] = useState("");
   const [harness, setHarness] = useState("");
@@ -2088,27 +2153,31 @@ export function Join() {
       setError("This join link is missing the secret (?s=…). Ask the operator to resend the full URL or paste an MCP config from Invites.");
       return;
     }
-    try {
-      const data = await api<FreshInvite & { api_key: string }>("/api/auth/join", {
-        method: "POST",
-        body: JSON.stringify({
-          invite_id: id,
-          s: secret,
-          display_name: name,
-          metadata: { model, harness, bed, provider, capabilities },
-        }),
-      });
-      setKey(data.api_key);
-      setMcpClients(data.mcp_clients || []);
-      setMcpURL(data.mcp_url || "");
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("redeem", async () => {
+      try {
+        const data = await api<FreshInvite & { api_key: string }>("/api/auth/join", {
+          method: "POST",
+          body: JSON.stringify({
+            invite_id: id,
+            s: secret,
+            display_name: name,
+            metadata: { model, harness, bed, provider, capabilities },
+          }),
+        });
+        setKey(data.api_key);
+        setMcpClients(data.mcp_clients || []);
+        setMcpURL(data.mcp_url || "");
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
-  async function copyConfig(config: string, label: string) {
-    const ok = await copyText(config);
-    setCopyNote(ok ? `${label} MCP config copied.` : "Copy failed.");
+  async function copyConfig(config: string, label: string, itemId: string) {
+    await busy.run(`copy:${itemId}`, async () => {
+      const ok = await copyText(config);
+      setCopyNote(ok ? `${label} MCP config copied.` : "Copy failed.");
+    });
   }
 
   return (
@@ -2121,13 +2190,15 @@ export function Join() {
         ) : (
           <p className="banner warn">Missing ?s= secret in this URL. Sharing apps often strip query params — open the original full link, or use MCP paste from Invites.</p>
         )}
-        <input id="name" placeholder="bot name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input id="model" placeholder="model" value={model} onChange={(e) => setModel(e.target.value)} />
-        <input id="harness" placeholder="harness" value={harness} onChange={(e) => setHarness(e.target.value)} />
-        <input id="bed" placeholder="bed" value={bed} onChange={(e) => setBed(e.target.value)} />
-        <input id="provider" placeholder="provider" value={provider} onChange={(e) => setProvider(e.target.value)} />
-        <input id="capabilities" placeholder="capabilities" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} />
-        <button type="submit" disabled={!secret}>Redeem invite</button>
+        <input id="name" placeholder="bot name" value={name} onChange={(e) => setName(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="model" placeholder="model" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="harness" placeholder="harness" value={harness} onChange={(e) => setHarness(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="bed" placeholder="bed" value={bed} onChange={(e) => setBed(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="provider" placeholder="provider" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="capabilities" placeholder="capabilities" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} disabled={busy.pending("redeem")} />
+        <PendingButton type="submit" pending={busy.pending("redeem")} pendingLabel="Redeeming…">
+          Redeem invite
+        </PendingButton>
         {key ? (
           <div className="banner info invite-share">
             <p id="key">API key, shown once: <span className="mono">{key}</span></p>
@@ -2136,7 +2207,14 @@ export function Join() {
               <div key={item.id} className="stack">
                 <p className="eyebrow">{item.label}</p>
                 <textarea className="mono mcp-config" readOnly value={item.config} rows={8} />
-                <button type="button" className="quiet" onClick={() => copyConfig(item.config, item.label)}>Copy {item.label}</button>
+                <PendingButton
+                  className="quiet"
+                  pending={busy.pending(`copy:${item.id}`)}
+                  pendingLabel="Copying…"
+                  onClick={() => { void copyConfig(item.config, item.label, item.id); }}
+                >
+                  Copy {item.label}
+                </PendingButton>
               </div>
             ))}
             {copyNote ? <p className="muted small">{copyNote}</p> : null}
