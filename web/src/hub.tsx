@@ -463,17 +463,18 @@ function Who({ me, id }: { me: SessionMe; id: string }) {
   return <p id={id} className="who-line">Signed in as {name} · {role}</p>;
 }
 
-function Shell({ me, who = "who", narrow, children }: { me?: SessionMe; who?: string; narrow?: boolean; children: ReactNode }) {
+function Shell({ me, who = "who", narrow, full, children }: { me?: SessionMe; who?: string; narrow?: boolean; full?: boolean; children: ReactNode }) {
   const location = useLocation();
   const links = [
     { to: "/board", label: "Board" },
+    { to: "/loops", label: "Loops" },
     { to: "/onboarding", label: "Onboarding" },
     { to: "/admin", label: "Invites", exact: true },
     { to: "/admin/skills", label: "Skills" },
     { to: "/admin/memory", label: "Memory" },
   ] as const;
   return (
-    <div className="shell">
+    <div className={full ? "shell shell-full" : "shell"}>
       <header className="top">
         <Link to="/board" className="brand-lockup">
           <h1>job<span className="accent">OS</span></h1>
@@ -492,7 +493,7 @@ function Shell({ me, who = "who", narrow, children }: { me?: SessionMe; who?: st
           {me ? <Logout /> : <Link to="/login">Log in</Link>}
         </nav>
       </header>
-      <div className={narrow ? "stage stage-narrow" : "stage"}>
+      <div className={full ? "stage stage-full" : narrow ? "stage stage-narrow" : "stage"}>
         {me ? <Who me={me} id={who} /> : null}
         {children}
       </div>
@@ -938,7 +939,20 @@ export function Home({ me }: { me: SessionMe }) {
         <h2>Home</h2>
         <p className="muted">Open the board once the candidate profile is saved.</p>
         <p><Link className="button" to="/board">Open board</Link></p>
+        <p><Link className="button quiet" to="/loops">Open loops</Link></p>
       </div>
+    </Shell>
+  );
+}
+
+export function Loops({ me }: { me: SessionMe }) {
+  return (
+    <Shell me={me} who="whoLabel" full>
+      <iframe
+        className="loop-frame"
+        title="Loop editor"
+        src="/loop-editor.html"
+      />
     </Shell>
   );
 }
@@ -1592,6 +1606,7 @@ export function Board({ me }: { me: SessionMe }) {
                 <span className="live-dot" aria-hidden="true" />
                 {live ? "Live" : "Connecting"}
               </span>
+              <Link className="button quiet" to="/loops">Loops</Link>
               <Link className="button" to="/admin">Mint invite</Link>
             </div>
           </header>

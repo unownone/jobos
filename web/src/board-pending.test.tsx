@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { Board } from "./hub";
+import { Board, Loops } from "./hub";
 import { deferred } from "./test-deferred";
 
 vi.mock("./api", () => ({
@@ -209,5 +209,17 @@ describe("board pending", () => {
     expect(screen.getByText("Working now")).toBeInTheDocument();
     expect(screen.getByText("find · running")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Acme · Engineer" })).toBeInTheDocument();
+  });
+});
+
+describe("loops page", () => {
+  it("embeds the loop editor", () => {
+    render(
+      <MemoryRouter>
+        <Loops me={{ actor: "ada", role: "admin" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTitle("Loop editor")).toHaveAttribute("src", "/loop-editor.html");
+    expect(screen.getByRole("link", { name: "Loops" })).toHaveAttribute("href", "/loops");
   });
 });

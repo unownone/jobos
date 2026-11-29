@@ -26,6 +26,9 @@ func TestSPAServesIndexAndLeavesAPI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "assets", "app.js"), []byte("spa-js"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "loop-editor.html"), []byte("<title>jobOS loop editor</title>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	srv := New(config.Config{WebRoot: dir}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
 	ts := httptest.NewServer(srv.Router())
 	defer ts.Close()
@@ -37,6 +40,10 @@ func TestSPAServesIndexAndLeavesAPI(t *testing.T) {
 	asset := getBody(t, ts.URL+"/assets/app.js")
 	if asset != "spa-js" {
 		t.Fatalf("asset %s", asset)
+	}
+	loops := getBody(t, ts.URL+"/loop-editor.html")
+	if !strings.Contains(loops, "loop editor") {
+		t.Fatalf("loop editor %s", loops)
 	}
 	health := getBody(t, ts.URL+"/health")
 	if !strings.Contains(health, `"ok":true`) {
