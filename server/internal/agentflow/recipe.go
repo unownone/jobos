@@ -172,6 +172,15 @@ func CompileRecipe(loop Recipe) CompiledRecipe {
 		}
 		return nil
 	}
+	for _, n := range loop.Nodes {
+		if n.Kind == "start" {
+			startOut := findEdge(n.ID, "out")
+			if startOut != nil {
+				intro = append(intro, "", "Begin at "+dest(startOut, 0)+".")
+			}
+			break
+		}
+	}
 	steps := make([]CompiledStep, 0, len(nodes))
 	for _, step := range nodes {
 		n := number[step.ID]
@@ -374,15 +383,13 @@ func LoopContext(lane string, jobs []JobView) map[string]any {
 	default:
 		var pending []JobView
 		for _, job := range open {
-			if job.Status == "outreach_ready" {
+			kind := strings.ToLower(job.ApplyKind)
+			if job.Status == "outreach_ready" || job.Status == "applied" {
 				pending = append(pending, job)
+				continue
 			}
-		}
-		if len(pending) == 0 {
-			for _, job := range open {
-				if job.Status == "applied" {
-					pending = append(pending, job)
-				}
+			if (kind == "network" || kind == "outreach_only") && (job.Status == "apply_ready" || job.Status == "shortlisted") {
+				pending = append(pending, job)
 			}
 		}
 		ctx["pending_count"] = len(pending)

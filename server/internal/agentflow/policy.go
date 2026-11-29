@@ -41,12 +41,13 @@ type SessionView struct {
 }
 
 type JobView struct {
-	ID      string
-	Status  string
-	Stopped bool
-	Sources []string
-	Company string
-	Title   string
+	ID        string
+	Status    string
+	Stopped   bool
+	Sources   []string
+	Company   string
+	Title     string
+	ApplyKind string
 }
 
 func NormalizeLane(raw string) string {

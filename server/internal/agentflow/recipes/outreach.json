@@ -325,11 +325,28 @@
       "disabled": false
     },
     {
+      "id": "o-send",
+      "kind": "if",
+      "title": "Steer says send?",
+      "x": 3368,
+      "y": 36,
+      "instruction": "Leave the draft if nobody asked to send. Do not send on your own.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "steerSend",
+      "condition": "A steer says to send this draft",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
       "id": "o-log",
       "kind": "ui",
       "title": "Log the touch",
       "x": 3368,
-      "y": 36,
+      "y": 186,
       "instruction": "Write the people row and the touch. Status waiting until a reply. Every send counts toward the cap.",
       "override": "",
       "must": [],
@@ -435,10 +452,22 @@
       "port": "out"
     },
     {
-      "id": "o-who:out:o-channel",
+      "id": "o-who:out:o-more",
       "from": "o-who",
-      "to": "o-channel",
+      "to": "o-more",
       "port": "out"
+    },
+    {
+      "id": "o-more:yes:o-channel",
+      "from": "o-more",
+      "to": "o-channel",
+      "port": "yes"
+    },
+    {
+      "id": "o-more:no:o-done",
+      "from": "o-more",
+      "to": "o-done",
+      "port": "no"
     },
     {
       "id": "o-channel:yes:o-draft",
@@ -477,10 +506,22 @@
       "port": "no"
     },
     {
-      "id": "o-gmail:out:o-log",
+      "id": "o-gmail:out:o-send",
       "from": "o-gmail",
-      "to": "o-log",
+      "to": "o-send",
       "port": "out"
+    },
+    {
+      "id": "o-send:yes:o-log",
+      "from": "o-send",
+      "to": "o-log",
+      "port": "yes"
+    },
+    {
+      "id": "o-send:no:o-done",
+      "from": "o-send",
+      "to": "o-done",
+      "port": "no"
     },
     {
       "id": "o-li:out:o-log",
@@ -489,22 +530,10 @@
       "port": "out"
     },
     {
-      "id": "o-log:out:o-more",
+      "id": "o-log:out:o-done",
       "from": "o-log",
-      "to": "o-more",
-      "port": "out"
-    },
-    {
-      "id": "o-more:yes:o-who",
-      "from": "o-more",
-      "to": "o-who",
-      "port": "yes"
-    },
-    {
-      "id": "o-more:no:o-done",
-      "from": "o-more",
       "to": "o-done",
-      "port": "no"
+      "port": "out"
     }
   ]
 }

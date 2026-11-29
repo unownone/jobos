@@ -714,9 +714,8 @@ func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session age
 	if loop.Status == "ended" {
 		return nil, errString("loop already ended; call start_loop")
 	}
-	check := agentflow.EvaluateLane(viewOf(session), loop.Lane)
-	if check["can"] != true {
-		return nil, errString(strAny(check["instruction"]))
+	if loop.Status == "awaiting_skillify" {
+		return nil, errString("this loop is awaiting skillify answers. Call end_loop with answers first.")
 	}
 	reported := strings.ToLower(strAny(args["status"]))
 	note := strAny(args["note"])
@@ -725,6 +724,12 @@ func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session age
 	}
 	if reported == "blocked" && strings.TrimSpace(note) == "" {
 		return nil, errString("blocked needs a note naming the missing thing")
+	}
+	if reported != "blocked" {
+		check := agentflow.EvaluateLane(viewOf(session), loop.Lane)
+		if check["can"] != true {
+			return nil, errString(strAny(check["instruction"]))
+		}
 	}
 	loop.Status = reported
 	loop.Note = note
@@ -926,7 +931,7 @@ func (s *Server) openJobs(c *gin.Context, accountID string) ([]agentflow.JobView
 	for _, job := range jobs {
 		var sources []string
 		_ = json.Unmarshal(job.Sources, &sources)
-		out = append(out, agentflow.JobView{ID: job.ID, Status: job.Status, Stopped: job.Stopped, Sources: sources, Company: job.Company, Title: job.Title})
+		out = append(out, agentflow.JobView{ID: job.ID, Status: job.Status, Stopped: job.Stopped, Sources: sources, Company: job.Company, Title: job.Title, ApplyKind: job.ApplyKind})
 	}
 	return out, nil
 }
@@ -990,7 +995,7 @@ func toolCatalog() []gin.H {
 		{"name": "list_jobs", "description": "List jobs.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "create_job", "description": "Create a discovered job. Find lane only.", "inputSchema": obj(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}, "company", "title")},
-		{"name": "update_job", "description": "Patch a job (status/notes/packets) from the owning lane.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string"}, "notes": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "description": gin.H{"type": "string"}}, "id")},
+		{"name": "update_job", "description": "Patch a job (status/notes/packets) from the owning lane.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string"}, "notes": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "apply_kind": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "description": gin.H{"type": "string"}, "proof": gin.H{"type": "object"}, "apply_packet": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}, "id")},
 		{"name": "delete_job", "description": "Delete a job (admin).", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "stop_job", "description": "Stop a job with a reason.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "reason": gin.H{"type": "string"}}, "id")},
 		{"name": "pause_job", "description": "Pause (stop) a job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},

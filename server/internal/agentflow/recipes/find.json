@@ -200,6 +200,23 @@
       "disabled": false
     },
     {
+      "id": "f-atcap",
+      "kind": "if",
+      "title": "Shortlist already full?",
+      "x": 1832,
+      "y": 186,
+      "instruction": "Check the cap before you search. Do not write another packet if the cap is already hit.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "atCap",
+      "condition": "context.shortlist_count is already at max_shortlist_per_cycle",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
       "id": "f-source",
       "kind": "task",
       "title": "Next source",
@@ -249,6 +266,23 @@
       },
       "conditionKey": "",
       "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-new",
+      "kind": "if",
+      "title": "New listing?",
+      "x": 2600,
+      "y": 186,
+      "instruction": "If this listing was already on the board, do not research or rewrite it. Go to the cycle check.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "newListing",
+      "condition": "create_job made a new row",
       "outcome": "",
       "optional": false,
       "disabled": false
@@ -491,10 +525,22 @@
       "port": "out"
     },
     {
-      "id": "f-freeze:out:f-source",
+      "id": "f-freeze:out:f-atcap",
       "from": "f-freeze",
-      "to": "f-source",
+      "to": "f-atcap",
       "port": "out"
+    },
+    {
+      "id": "f-atcap:yes:f-done",
+      "from": "f-atcap",
+      "to": "f-done",
+      "port": "yes"
+    },
+    {
+      "id": "f-atcap:no:f-source",
+      "from": "f-atcap",
+      "to": "f-source",
+      "port": "no"
     },
     {
       "id": "f-source:out:f-search",
@@ -509,10 +555,22 @@
       "port": "out"
     },
     {
-      "id": "f-dedup:out:f-research",
+      "id": "f-dedup:out:f-new",
       "from": "f-dedup",
-      "to": "f-research",
+      "to": "f-new",
       "port": "out"
+    },
+    {
+      "id": "f-new:yes:f-research",
+      "from": "f-new",
+      "to": "f-research",
+      "port": "yes"
+    },
+    {
+      "id": "f-new:no:f-stop",
+      "from": "f-new",
+      "to": "f-stop",
+      "port": "no"
     },
     {
       "id": "f-research:out:f-veto",

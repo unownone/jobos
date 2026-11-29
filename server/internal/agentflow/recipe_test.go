@@ -31,6 +31,9 @@ func TestShippedRecipesCompile(t *testing.T) {
 		if !strings.Contains(got, "You execute it") || !strings.Contains(got, "You decide") {
 			t.Fatalf("%s is not an agent recipe", lane)
 		}
+		if !strings.Contains(got, "Begin at") {
+			t.Fatalf("%s missing Begin at Start", lane)
+		}
 	}
 }
 
@@ -44,6 +47,15 @@ func TestPlanLoopHandsRecipeNotABranch(t *testing.T) {
 	}
 	if strings.Contains(step["instruction"].(string), "Take YES") {
 		t.Fatal(step["instruction"])
+	}
+}
+
+func TestLoopContextCountsNetworkTargets(t *testing.T) {
+	ctx := LoopContext(LaneOutreach, []JobView{
+		{ID: "n1", Status: "apply_ready", ApplyKind: "network"},
+	})
+	if ctx["pending_count"] != 1 || ctx["job_id"] != "n1" {
+		t.Fatalf("%#v", ctx)
 	}
 }
 

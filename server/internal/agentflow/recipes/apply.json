@@ -363,7 +363,7 @@
       "title": "Under the daily cap?",
       "x": 3624,
       "y": 36,
-      "instruction": "If yes, claim the next job. If no, stop.",
+      "instruction": "Check the cap before you claim. If yes, see whether another job is ready. If no, stop.",
       "override": "",
       "must": [],
       "skill": null,
@@ -424,10 +424,22 @@
       "port": "out"
     },
     {
-      "id": "a-mem:out:a-ready",
+      "id": "a-mem:out:a-cap",
       "from": "a-mem",
-      "to": "a-ready",
+      "to": "a-cap",
       "port": "out"
+    },
+    {
+      "id": "a-cap:yes:a-ready",
+      "from": "a-cap",
+      "to": "a-ready",
+      "port": "yes"
+    },
+    {
+      "id": "a-cap:no:a-done",
+      "from": "a-cap",
+      "to": "a-done",
+      "port": "no"
     },
     {
       "id": "a-ready:yes:a-claim",
@@ -496,9 +508,9 @@
       "port": "no"
     },
     {
-      "id": "a-held:out:a-cap",
+      "id": "a-held:out:a-done",
       "from": "a-held",
-      "to": "a-cap",
+      "to": "a-done",
       "port": "out"
     },
     {
@@ -520,22 +532,10 @@
       "port": "out"
     },
     {
-      "id": "a-proof:out:a-cap",
+      "id": "a-proof:out:a-done",
       "from": "a-proof",
-      "to": "a-cap",
-      "port": "out"
-    },
-    {
-      "id": "a-cap:yes:a-claim",
-      "from": "a-cap",
-      "to": "a-claim",
-      "port": "yes"
-    },
-    {
-      "id": "a-cap:no:a-done",
-      "from": "a-cap",
       "to": "a-done",
-      "port": "no"
+      "port": "out"
     }
   ]
 }

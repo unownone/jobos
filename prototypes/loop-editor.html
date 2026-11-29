@@ -301,6 +301,7 @@
     <p id="goal"></p>
     <div class="top-actions">
       <button type="button" class="quiet" id="fit">Fit</button>
+      <button type="button" class="quiet" id="undo">Undo</button>
       <button type="button" class="quiet" id="export">Export</button>
       <button type="button" class="quiet" id="import-btn">Import</button>
       <input id="import" type="file" accept="application/json" hidden>
@@ -329,6 +330,7 @@
       <div id="selection-bar" hidden>
         <span id="selection-name"></span>
         <button type="button" id="selection-edit">Edit</button>
+        <button type="button" class="quiet" id="selection-undo">Undo</button>
         <button type="button" class="danger" id="selection-delete">Delete</button>
       </div>
       <div class="nudge">
@@ -367,7 +369,7 @@
 const NODE_W = 214;
 const NODE_H = 86;
 const SVG_NS = "http://www.w3.org/2000/svg";
-const STORE = "jobos-loop-editor-v3";
+const STORE = "jobos-loop-editor-v4";
 
 const SKILLS = [
   { slug: "job-discovery", tag: "source", blurb: "Shortlist jobs and write apply packets. Never apply." },
@@ -440,6 +442,7 @@ const SCENARIO_FIELDS = [
   { key: "sourcesCovered", label: "Platforms in scope are covered", type: "bool", lanes: ["find"] },
   { key: "userFreeze", label: "Human froze the list", type: "bool", lanes: ["find"] },
   { key: "shortlistCount", label: "Shortlist so far", type: "num", lanes: ["find"] },
+  { key: "newListing", label: "This listing is new on the board", type: "bool", lanes: ["find"] },
   { key: "hasJob", label: "A job is apply_ready or applying", type: "bool", lanes: ["apply"] },
   { key: "packetOk", label: "Packet has URL and steps", type: "bool", lanes: ["apply"] },
   { key: "needsHuman", label: "Portal needs a human", type: "bool", lanes: ["apply"] },
@@ -449,6 +452,7 @@ const SCENARIO_FIELDS = [
   { key: "channelEmail", label: "This person has an email", type: "bool", lanes: ["outreach"] },
   { key: "canAttach", label: "Draft tool can attach the PDF", type: "bool", lanes: ["outreach"] },
   { key: "touchesOnPerson", label: "Touches already on this person", type: "num", lanes: ["outreach"] },
+  { key: "steerSend", label: "A steer says to send the draft", type: "bool", lanes: ["outreach"] },
 ];
 
 function node(spec) {
@@ -501,9 +505,11 @@ function shippedLoops() {
       node({ id: "f-cat", kind: "if", col: 6, row: 0, title: "Catalog stale?", conditionKey: "catalogStale", condition: "skills-and-mcps.md was not updated this week", instruction: "If the catalog is current, skip the catalog skill and freeze the profile." }),
       node({ id: "f-catalog", kind: "skill", col: 6, row: 1, title: "skill-and-mcp-catalog", skill: { slug: "skill-and-mcp-catalog", tag: "catalog" }, instruction: "Vet license, auth, and whether a tool applies or only discovers. Write the stack you can actually run. Do not install an auto-apply skill into this lane." }),
       node({ id: "f-freeze", kind: "task", col: 7, row: 0, title: "Freeze profile", instruction: "Lock titles, seniority, locations, must-haves, deal-breakers, and daily caps for this cycle. Easy Apply stays off. If the human changes the profile mid-cycle, finish the packet in hand, then re-score discovered and enriching jobs." }),
+      node({ id: "f-atcap", kind: "if", col: 7, row: 1, title: "Shortlist already full?", conditionKey: "atCap", condition: "context.shortlist_count is already at max_shortlist_per_cycle", instruction: "Check the cap before you search. Do not write another packet if the cap is already hit." }),
       node({ id: "f-source", kind: "task", col: 8, row: 0, title: "Next source", instruction: "Take the next platform in scope that this loop has not covered. Order: Indeed, LinkedIn Jobs list only, Work at a Startup, Wellfound, Google Jobs plus Greenhouse / Lever / Ashby / Workday dorks, RemoteOK, Hiring Cafe, named marketplaces, then the big-company sites the candidate cares about." }),
       node({ id: "f-search", kind: "task", col: 9, row: 0, title: "Search", instruction: "Search with the best method you actually have: MCP, public API, or public page. On LinkedIn, stay on the list. Do not open Easy Apply." }),
       node({ id: "f-dedup", kind: "ui", col: 10, row: 0, title: "Dedup and create", ui: { tool: "list_jobs / create_job", args: "url, then company + title + location" }, instruction: "Match on apply URL, then company + title + location. If it is new, create_job. If it is already on the board, skip it. Do not treat git ledger files as the live list." }),
+      node({ id: "f-new", kind: "if", col: 10, row: 1, title: "New listing?", conditionKey: "newListing", condition: "create_job made a new row", instruction: "If this listing was already on the board, do not research or rewrite it. Go to the cycle check." }),
       node({ id: "f-research", kind: "skill", col: 11, row: 0, title: "deep-research", skill: { slug: "deep-research", tag: "research" }, instruction: "Confirm the posting is live, the company is real, and note red flags. If a fact is shaky, leave it out." }),
       node({ id: "f-veto", kind: "if", col: 12, row: 0, title: "Deal-breaker?", conditionKey: "dealbreaker", condition: "Deal-breaker hit, or someone already said no", instruction: "Veto from the frozen profile only. A no from the company or the user closes the row." }),
       node({ id: "f-close", kind: "task", col: 12, row: 1, title: "Close the row", instruction: "Set status rejected with rejection.by company or user and the remark you were given, or skipped with a real reason. Do not invent a reason." }),
@@ -526,10 +532,14 @@ function shippedLoops() {
       ["f-cat", "yes", "f-catalog"],
       ["f-cat", "no", "f-freeze"],
       ["f-catalog", "out", "f-freeze"],
-      ["f-freeze", "out", "f-source"],
+      ["f-freeze", "out", "f-atcap"],
+      ["f-atcap", "yes", "f-done"],
+      ["f-atcap", "no", "f-source"],
       ["f-source", "out", "f-search"],
       ["f-search", "out", "f-dedup"],
-      ["f-dedup", "out", "f-research"],
+      ["f-dedup", "out", "f-new"],
+      ["f-new", "yes", "f-research"],
+      ["f-new", "no", "f-stop"],
       ["f-research", "out", "f-veto"],
       ["f-veto", "yes", "f-close"],
       ["f-veto", "no", "f-short"],
@@ -579,7 +589,7 @@ function shippedLoops() {
       node({ id: "a-dead", kind: "if", col: 12, row: 0, title: "Posting dead?", conditionKey: "postingDead", condition: "The posting is closed or the URL is dead", instruction: "A dead posting goes back to find. Do not hunt for a similar role." }),
       node({ id: "a-expired", kind: "task", col: 12, row: 1, title: "Closed", instruction: "Set closed_expired and tell the find loop." }),
       node({ id: "a-proof", kind: "ui", col: 13, row: 0, title: "Save proof", ui: { tool: "update_job", args: "proof, status applied, outreach_packet" }, instruction: "Record the time, confirmation text or URL, what was uploaded, and the answers. Set status applied. Seed outreach_packet. People can be empty." }),
-      node({ id: "a-cap", kind: "if", col: 14, row: 0, title: "Under the daily cap?", conditionKey: "underCap", condition: "Applies today are still under max_applies_per_day", instruction: "If yes, claim the next job. If no, stop." }),
+      node({ id: "a-cap", kind: "if", col: 14, row: 0, title: "Under the daily cap?", conditionKey: "underCap", condition: "Applies today are still under max_applies_per_day", instruction: "Check the cap before you claim. If yes, see whether another job is ready. If no, stop." }),
       node({ id: "a-done", kind: "end", col: 14, row: 1, title: "Done", outcome: "done", instruction: "Stop. Report what was submitted and what is blocked." }),
     ],
     edges: wires([
@@ -588,7 +598,9 @@ function shippedLoops() {
       ["a-can", "yes", "a-skill"],
       ["a-can", "no", "a-block"],
       ["a-skill", "out", "a-mem"],
-      ["a-mem", "out", "a-ready"],
+      ["a-mem", "out", "a-cap"],
+      ["a-cap", "yes", "a-ready"],
+      ["a-cap", "no", "a-done"],
       ["a-ready", "yes", "a-claim"],
       ["a-ready", "no", "a-empty"],
       ["a-claim", "out", "a-get"],
@@ -600,13 +612,11 @@ function shippedLoops() {
       ["a-play", "out", "a-human"],
       ["a-human", "yes", "a-held"],
       ["a-human", "no", "a-dead"],
-      ["a-held", "out", "a-cap"],
+      ["a-held", "out", "a-done"],
       ["a-dead", "yes", "a-expired"],
       ["a-dead", "no", "a-proof"],
       ["a-expired", "out", "a-cap"],
-      ["a-proof", "out", "a-cap"],
-      ["a-cap", "yes", "a-claim"],
-      ["a-cap", "no", "a-done"],
+      ["a-proof", "out", "a-done"],
     ]),
   };
 
@@ -642,7 +652,8 @@ function shippedLoops() {
       node({ id: "o-attach", kind: "if", col: 11, row: 0, title: "PDF attached?", conditionKey: "canAttach", condition: "The draft tool can attach the PDF", instruction: "A sent email without the resume is a failed touch." }),
       node({ id: "o-naked", kind: "end", col: 11, row: 1, title: "Do not send", outcome: "blocked", must: ["A sent email without the PDF is a failed touch."], instruction: "Do not send. Mark blocked: attachment. Fix the tool call, then retry." }),
       node({ id: "o-gmail", kind: "ui", col: 12, row: 0, title: "Gmail draft", ui: { tool: "gmail.create_draft", args: "attachments filename, application/pdf, base64" }, instruction: "Create the draft with the PDF attached. Send only if a steer says to send. Otherwise leave the draft." }),
-      node({ id: "o-log", kind: "ui", col: 13, row: 0, title: "Log the touch", ui: { tool: "update_job", args: "touch, people row, status waiting" }, instruction: "Write the people row and the touch. Status waiting until a reply. Every send counts toward the cap." }),
+      node({ id: "o-send", kind: "if", col: 13, row: 0, title: "Steer says send?", conditionKey: "steerSend", condition: "A steer says to send this draft", instruction: "Leave the draft if nobody asked to send. Do not send on your own." }),
+      node({ id: "o-log", kind: "ui", col: 13, row: 1, title: "Log the touch", ui: { tool: "update_job", args: "touch, people row, status waiting" }, instruction: "Write the people row and the touch. Status waiting until a reply. Every send counts toward the cap." }),
       node({ id: "o-more", kind: "if", col: 14, row: 0, title: "Another touch?", conditionKey: "moreTouches", condition: "This person is still under the touch cap", instruction: "Cap defaults to 2. When the cap is hit, note exhausted and move on. Do not spray." }),
       node({ id: "o-done", kind: "end", col: 14, row: 1, title: "Done", outcome: "done", instruction: "Stop. Report who you wrote and which drafts are waiting." }),
     ],
@@ -656,18 +667,20 @@ function shippedLoops() {
       ["o-job", "yes", "o-research"],
       ["o-job", "no", "o-none"],
       ["o-research", "out", "o-who"],
-      ["o-who", "out", "o-channel"],
+      ["o-who", "out", "o-more"],
+      ["o-more", "yes", "o-channel"],
+      ["o-more", "no", "o-done"],
       ["o-channel", "yes", "o-draft"],
       ["o-channel", "no", "o-li"],
       ["o-draft", "out", "o-email"],
       ["o-email", "out", "o-attach"],
       ["o-attach", "yes", "o-gmail"],
       ["o-attach", "no", "o-naked"],
-      ["o-gmail", "out", "o-log"],
+      ["o-gmail", "out", "o-send"],
+      ["o-send", "yes", "o-log"],
+      ["o-send", "no", "o-done"],
       ["o-li", "out", "o-log"],
-      ["o-log", "out", "o-more"],
-      ["o-more", "yes", "o-who"],
-      ["o-more", "no", "o-done"],
+      ["o-log", "out", "o-done"],
     ]),
   };
 
@@ -688,15 +701,17 @@ function defaultScenario() {
     sourcesCovered: true,
     userFreeze: false,
     shortlistCount: 4,
+    newListing: true,
     hasJob: true,
     packetOk: true,
     needsHuman: false,
     postingDead: false,
-    appliesToday: 5,
+    appliesToday: 0,
     hasOutreach: true,
     channelEmail: true,
     canAttach: true,
-    touchesOnPerson: 2,
+    touchesOnPerson: 0,
+    steerSend: true,
   };
 }
 
@@ -710,6 +725,7 @@ function flag(loop, scenario, key) {
   if (key === "canFind") return !!(s.lanesFind && s.browser);
   if (key === "canApply") return !!(s.lanesApply && s.browser);
   if (key === "canOutreach") return !!(s.lanesOutreach && s.email);
+  if (key === "atCap") return num(s.shortlistCount) >= num(loop.caps.max_shortlist_per_cycle);
   if (key === "stopFind") {
     return num(s.shortlistCount) >= num(loop.caps.max_shortlist_per_cycle) || !!s.sourcesCovered || !!s.userFreeze;
   }
@@ -936,14 +952,27 @@ function selfCheck() {
   if (naked.status !== "blocked" || !naked.trace.some((t) => t.step_id === "o-naked")) problems.push("naked email was not blocked");
   const linkedin = walkAll(outreach, { ...scenario, channelEmail: false });
   if (!linkedin.trace.some((t) => t.step_id === "o-li") || linkedin.trace.some((t) => t.step_id === "o-gmail")) problems.push("linkedin branch missed");
+  const atTouchCap = walkAll(outreach, { ...scenario, touchesOnPerson: 2 });
+  if (atTouchCap.trace.some((t) => t.step_id === "o-gmail")) problems.push("outreach sent after the touch cap");
+  const draftOnly = walkAll(outreach, { ...scenario, steerSend: false });
+  if (draftOnly.trace.some((t) => t.step_id === "o-log")) problems.push("draft-only still logged a send");
   const dropped = structuredClone(outreach);
   removeNode(dropped, "o-draft");
   if (!dropped.edges.some((e) => e.from === "o-channel" && e.port === "yes" && e.to === "o-email")) problems.push("optional skill delete did not rewire");
   if (walkAll(dropped, scenario).trace.some((t) => t.step_id === "o-draft")) problems.push("deleted skill still ran");
+  const fullCap = walkAll(find, { ...scenario, shortlistCount: 12 });
+  if (fullCap.trace.some((t) => t.step_id === "f-search")) problems.push("find searched after the shortlist cap");
+  const dup = walkAll(find, { ...scenario, newListing: false });
+  if (dup.trace.some((t) => t.step_id === "f-research")) problems.push("duplicate listing still went to research");
+
+  const applyCap = walkAll(apply, { ...scenario, appliesToday: 5 });
+  if (applyCap.trace.some((t) => t.step_id === "a-claim")) problems.push("apply claimed after the daily cap");
+
   const recipe = compileRecipe(shippedLoops()[0]);
   if (!recipe.full.includes("You execute it")) problems.push("recipe is not an agent instruction");
   if (!recipe.full.includes("You decide")) problems.push("recipe decides a branch for the agent");
   if (!recipe.full.includes("job-discovery")) problems.push("recipe dropped the find skill");
+  if (!recipe.full.includes("Begin at")) problems.push("recipe does not begin at Start");
   if (recipe.full.includes("Take YES")) problems.push("recipe still computes a branch");
   return problems;
 }
@@ -1539,6 +1568,7 @@ function renderInspector() {
       state.tab = "step";
       renderInspector();
       syncNodes();
+      persistSoon();
     });
     root.appendChild(sample);
   }
@@ -1951,6 +1981,9 @@ function compileRecipe(loop) {
     introLines.push("", "Unfinished:");
     unfinished.forEach((problem) => introLines.push("- " + problem));
   }
+  const start = loop.nodes.find((n) => n.kind === "start");
+  const startOut = start && loop.edges.find((e) => e.from === start.id && e.port === "out");
+  if (startOut) introLines.push("", "Begin at " + dest(startOut, 0) + ".");
   const steps = nodes.map((step) => {
     const n = number.get(step.id);
     const lines = [n + ". " + step.title + "  [" + kindLabel(step.kind) + (step.optional ? ", optional" : "") + (step.disabled ? ", off" : "") + "]"];
@@ -2151,25 +2184,45 @@ function exportLoop() {
   URL.revokeObjectURL(a.href);
 }
 
+function importProblem(data) {
+  if (!data || typeof data !== "object") return "Need a loop object.";
+  if (!Array.isArray(data.nodes) || !Array.isArray(data.edges)) return "Need nodes and edges arrays.";
+  if (data.nodes.some((n) => !n || !n.id || !n.kind)) return "A node is missing an id or kind.";
+  if (data.edges.some((e) => !e || !e.from || !e.to || !e.port)) return "A wire is missing from, to, or port.";
+  return "";
+}
+
+function showImportError(msg) {
+  const goal = document.getElementById("goal");
+  if (!goal) return;
+  goal.textContent = msg;
+  goal.style.color = "var(--bad)";
+}
+
 function importLoop(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
       const data = JSON.parse(String(reader.result));
-      if (!data || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) return;
+      const problem = importProblem(data);
+      if (problem) {
+        showImportError(problem);
+        return;
+      }
       pushHistory();
       data.id = "import-" + uid();
       data.shipped = false;
       data.name = (data.name || "Imported") + " import";
       data.must = data.must || [];
       data.caps = data.caps || {};
+      data.nodes = data.nodes.map((n) => Object.assign(node({ id: n.id, kind: n.kind, col: 0, row: 0, title: n.title || n.id }), n));
       state.loops.push(data);
       state.activeId = data.id;
       state.selected = null;
       state.walk = null;
       paint({ scenario: true });
     } catch (err) {
-      return;
+      showImportError("That file is not JSON.");
     }
   };
   reader.readAsText(file);
@@ -2345,8 +2398,8 @@ function bindPaletteDrag(el, data) {
       }
       const rect = viewport.getBoundingClientRect();
       const inside = ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom;
-      if (!inside) return;
-      paletteNode(data, clientToWorld(ev.clientX, ev.clientY));
+      if (inside) paletteNode(data, clientToWorld(ev.clientX, ev.clientY));
+      else paletteNode(data, viewCenter());
     }
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -2610,6 +2663,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 document.getElementById("fit").addEventListener("click", fit);
+document.getElementById("undo").addEventListener("click", undo);
+document.getElementById("selection-undo").addEventListener("click", undo);
 document.getElementById("zin").addEventListener("click", () => zoomBy(1.12));
 document.getElementById("zout").addEventListener("click", () => zoomBy(0.88));
 document.getElementById("export").addEventListener("click", exportLoop);
