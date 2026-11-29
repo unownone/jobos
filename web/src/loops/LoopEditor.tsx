@@ -12,11 +12,9 @@ import {
   compileRecipe,
   findEdge,
   kindLabel,
-  loadStoredRecipes,
   normalizeRecipe,
   numberedNodes,
   portsFor,
-  saveStoredRecipes,
   setWire,
   sortNodes,
   validateRecipe,
@@ -51,13 +49,6 @@ function errMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;
   return String(err);
-}
-
-function mergeShipped(shipped: Recipe[], stored: Recipe[]): Recipe[] {
-  return shipped.map((fresh) => {
-    const local = stored.find((item) => item.id === fresh.id);
-    return local ? local : cloneRecipe(fresh);
-  });
 }
 
 function ConfirmDialog({
@@ -127,7 +118,7 @@ export function LoopEditor() {
         const data = await api<{ recipes?: unknown[] }>("/api/loops/recipes");
         const recipes = (data.recipes || []).map(normalizeRecipe).filter((item): item is Recipe => Boolean(item));
         shipped.current = recipes.map(cloneRecipe);
-        const merged = mergeShipped(recipes, loadStoredRecipes());
+        const merged = recipes;
         setLoops(merged.map(cloneRecipe));
         setSaved(merged.map(cloneRecipe));
         if (merged[0]) setSelectedId(sortNodes(merged[0].nodes)[0]?.id || "");
@@ -165,11 +156,11 @@ export function LoopEditor() {
 
   function persistLane(next: Recipe) {
     setLoops((current) => current.map((item) => (item.id === next.id ? next : item)));
-    setSaved((current) => {
-      const updated = current.map((item) => (item.id === next.id ? cloneRecipe(next) : item));
-      saveStoredRecipes(updated);
-      return updated;
-    });
+    setSaved((current) => current.map((item) => (item.id === next.id ? cloneRecipe(next) : item)));
+    void api(`/api/loops/recipes/${encodeURIComponent(next.lane)}`, {
+      method: "PUT",
+      body: JSON.stringify(next),
+    }).catch((err) => setError(errMessage(err)));
   }
 
   function patchSelected(patch: Partial<RecipeNode>) {
@@ -289,12 +280,12 @@ export function LoopEditor() {
   const confirmCopy: Record<ConfirmKind, { title: string; body: string; action: string }> = {
     save: {
       title: "Save this fork?",
-      body: "Stores the graph in this browser. start_loop still ships the Hub recipe until you hand the agent an export.",
+      body: "Saves this lane on the Hub for this account. start_loop uses it.",
       action: "Confirm save",
     },
     reset: {
       title: "Reset to shipped?",
-      body: `Throw away the ${lane} fork in this browser and restore the Hub recipe.`,
+      body: `Throw away the saved ${lane} fork and restore the shipped Hub recipe.`,
       action: "Confirm reset",
     },
     import: {
@@ -359,8 +350,8 @@ export function LoopEditor() {
         <>
           <div className="loop-card">
             <div className="loop-head">
-              <span>{loop.name} · {loop.lane}</span>
-              <span>{dirty ? "unsaved" : loop.shipped === false ? "fork in this browser" : "shipped"}</span>
+              <span>{loop.name.trim().toLowerCase() === loop.lane.trim().toLowerCase() ? loop.name : `${loop.name} · ${loop.lane}`}</span>
+              <span>{dirty ? "unsaved" : loop.shipped === false ? "saved for agents" : "shipped"}</span>
             </div>
             <LoopGraph
               loop={loop}
@@ -425,7 +416,7 @@ export function LoopEditor() {
             <PendingButton className="quiet" onClick={() => fileRef.current?.click()}>Import graph JSON</PendingButton>
             <input ref={fileRef} type="file" accept="application/json" hidden onChange={importLoop} />
           </div>
-          <p className="muted small">Save fork keeps a copy in this browser. Download graph JSON is the node/edge file. Copy recipe (on the Recipe tab) is the compiled instruction for an agent.</p>
+          <p className="muted small">Save fork writes this lane to the Hub. Agents on this account get it from start_loop. Download graph JSON is the node/edge file.</p>
 
           <div className="registry-layout">
             <div className="registry-list-pane">
@@ -436,10 +427,10 @@ export function LoopEditor() {
                     <button type="button" className="registry-row-btn" onClick={() => { setSelectedId(node.id); setPane("step"); }}>
                       <span className="registry-row-title">
                         <strong>{node.kind === "start" ? "Start" : `${numbered.findIndex((item) => item.id === node.id) + 1}. ${node.title}`}</strong>
-                        <span className="muted"> {kindLabel(node.kind)}</span>
+                        {kindLabel(node.kind).toLowerCase() === node.title.trim().toLowerCase() ? null : <span className="muted"> {kindLabel(node.kind)}</span>}
                       </span>
-                      <span className="registry-row-meta muted">
-                        {node.skill?.slug || node.ui?.tool || node.condition || node.outcome || node.instruction.slice(0, 72) || "no instruction"}
+                      <span className="registry-row-meta muted" title={node.instruction || node.skill?.slug || node.ui?.tool || node.condition || node.outcome || ""}>
+                        {node.skill?.slug || node.ui?.tool || node.condition || node.outcome || node.instruction || "no instruction"}
                       </span>
                       <div className="tag-row">
                         <span className="tag">{kindLabel(node.kind)}</span>
