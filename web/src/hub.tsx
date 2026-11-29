@@ -294,8 +294,70 @@ type FreshInvite = {
   auth_hint?: string;
 };
 type AgentRow = { id: string; display_name?: string; track?: string; kind?: string };
-type AgentNamed = { name?: string; track?: string; last_seen?: string; last_work_at?: string };
-type AgentGrant = { id: string; name?: string; client_name?: string; live?: boolean; shared?: boolean; last_used_at?: string; agents?: AgentNamed[] };
+type AgentNamed = { name?: string; track?: string; last_seen?: string; last_work_at?: string; working?: boolean };
+type AgentLoopView = { id?: string; lane?: string; status?: string; note?: string; job_ids?: string[] };
+type AgentSessionView = {
+  id?: string;
+  label?: string;
+  lanes?: string[];
+  status?: string;
+  track?: string;
+  agent_name?: string;
+  loop?: AgentLoopView;
+};
+type AgentGrant = {
+  id: string;
+  name?: string;
+  client_name?: string;
+  live?: boolean;
+  last_used_at?: string;
+  agents?: AgentNamed[];
+  session?: AgentSessionView;
+};
+type AgentDeskRow = {
+  key: string;
+  name: string;
+  track: string;
+  lanes: string;
+  live: boolean;
+  working: boolean;
+  loopLane: string;
+  loopStatus: string;
+  note: string;
+  jobIds: string[];
+};
+
+function agentDeskRows(grants: AgentGrant[]): AgentDeskRow[] {
+  const rows: AgentDeskRow[] = [];
+  for (const grant of grants) {
+    const loop = grant.session?.loop;
+    const named = grant.agents && grant.agents.length
+      ? grant.agents
+      : [{ name: grant.name || grant.client_name || grant.id, track: grant.session?.track }];
+    for (const agent of named) {
+      rows.push({
+        key: `${grant.id}:${agent.name || "anon"}`,
+        name: agent.name || grant.session?.agent_name || grant.name || grant.client_name || grant.id,
+        track: agent.track || grant.session?.track || "—",
+        lanes: (grant.session?.lanes || []).join(", ") || "—",
+        live: !!grant.live,
+        working: !!agent.working,
+        loopLane: loop?.lane || "",
+        loopStatus: loop?.status || "",
+        note: (loop?.note || "").trim(),
+        jobIds: loop?.job_ids || [],
+      });
+    }
+  }
+  return rows;
+}
+
+function loopWorkLabel(row: AgentDeskRow): string {
+  if (!row.loopLane) return row.live ? "Idle" : "Offline";
+  const status = row.loopStatus || "running";
+  return `${row.loopLane} · ${status}`;
+}
+
 type SkillRow = {
   id: string;
   slug?: string;
@@ -1166,7 +1228,8 @@ export function Board({ me }: { me: SessionMe }) {
   selectedRef.current = selected;
   const [connections, setConnections] = useState(0);
   const [working, setWorking] = useState(0);
-  const [sharedToken, setSharedToken] = useState(false);
+  const [grants, setGrants] = useState<AgentGrant[]>([]);
+  const [showAgents, setShowAgents] = useState(true);
   const [booted, setBooted] = useState(false);
   const busy = useKeyedPending();
 
@@ -1174,6 +1237,7 @@ export function Board({ me }: { me: SessionMe }) {
 
   const statusCounts = useMemo(() => countByStatus(jobs), [jobs]);
   const stoppedCount = useMemo(() => jobs.filter((job) => job.stopped).length, [jobs]);
+  const deskRows = useMemo(() => agentDeskRows(grants), [grants]);
 
   const filteredJobs = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -1255,7 +1319,7 @@ export function Board({ me }: { me: SessionMe }) {
     api<{ connections?: number; working?: number; grants?: AgentGrant[] }>("/api/dashboard").then((dash) => {
       setConnections(dash.connections || 0);
       setWorking(dash.working || 0);
-      setSharedToken((dash.grants || []).some((grant) => grant.shared));
+      setGrants(dash.grants || []);
     }).catch(() => {});
     return data.jobs || [];
   }
@@ -1538,20 +1602,14 @@ export function Board({ me }: { me: SessionMe }) {
               <span className="metric-value">{jobs.length}</span>
               <span className="metric-label">Jobs</span>
             </div>
-            <div className="metric">
+            <button type="button" className={`metric metric-btn ${showAgents ? "on" : ""}`} onClick={() => setShowAgents((open) => !open)} aria-expanded={showAgents} aria-controls="agent-desk">
               <span className="metric-value">{connections}</span>
               <span className="metric-label">MCP connections</span>
-            </div>
-            <div className="metric">
+            </button>
+            <button type="button" className={`metric metric-btn ${showAgents ? "on" : ""}`} onClick={() => setShowAgents((open) => !open)} aria-expanded={showAgents} aria-controls="agent-desk">
               <span className="metric-value">{working}</span>
               <span className="metric-label">Working agents</span>
-            </div>
-            {sharedToken ? (
-              <div className="metric metric-soft metric-wide">
-                <span className="metric-value">Shared token</span>
-                <span className="metric-label">One OAuth grant is named by more than one agent — they should connect separately</span>
-              </div>
-            ) : null}
+            </button>
             {jobs.length
               ? statusCounts.filter((item) => item.count > 0).map((item) => (
                 <div key={item.key} className="metric">
@@ -1580,6 +1638,63 @@ export function Board({ me }: { me: SessionMe }) {
               <span className="metric-label">Agent-ready</span>
             </div>
           </section>
+          ) : null}
+
+          {booted && showAgents ? (
+            <section id="agent-desk" className="agent-desk" aria-label="Working agents">
+              <div className="agent-desk-head">
+                <h3>Working now</h3>
+                <p className="muted">Who is connected, which loop they are on, and which jobs they last touched.</p>
+              </div>
+              {deskRows.length ? (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Agent</th>
+                      <th>Track</th>
+                      <th>Lanes</th>
+                      <th>On</th>
+                      <th>Jobs</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {deskRows.map((row) => (
+                      <tr key={row.key}>
+                        <td>
+                          <strong>{row.name}</strong>
+                          <span className={`agent-dot ${row.working ? "work" : row.live ? "live" : ""}`}>{row.working ? "working" : row.live ? "connected" : "idle"}</span>
+                        </td>
+                        <td>{row.track}</td>
+                        <td>{row.lanes}</td>
+                        <td>
+                          {loopWorkLabel(row)}
+                          {row.note ? <span className="muted small"> · {row.note}</span> : null}
+                        </td>
+                        <td>
+                          {row.jobIds.length
+                            ? row.jobIds.map((id) => {
+                              const job = jobs.find((item) => item.id === id);
+                              return (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  className="quiet job-chip"
+                                  onClick={() => setSelected(id)}
+                                >
+                                  {job ? `${job.company} · ${job.title}` : id}
+                                </button>
+                              );
+                            })
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="muted">No agents connected. Mint an invite, then an agent names itself on MCP.</p>
+              )}
+            </section>
           ) : null}
 
           <div className="row toolbar board-toolbar">
@@ -1949,14 +2064,14 @@ export function Invites({ me }: { me: SessionMe }) {
             <h3>Live connections</h3>
             <table id="agents">
               <thead>
-                <tr><th>Name</th><th>Track</th><th>Shared</th></tr>
+                <tr><th>Name</th><th>Track</th><th>On</th></tr>
               </thead>
               <tbody>
-                {grants.map((grant) => (
-                  <tr key={grant.id}>
-                    <td>{grant.name || grant.client_name || grant.id}</td>
-                    <td>{(grant.agents || []).map((a) => a.track || "—").join(", ")}</td>
-                    <td>{grant.shared ? "delegated — agents should name themselves separately" : "one"}</td>
+                {agentDeskRows(grants).map((row) => (
+                  <tr key={row.key}>
+                    <td>{row.name}</td>
+                    <td>{row.track}</td>
+                    <td>{loopWorkLabel(row)}{row.note ? ` · ${row.note}` : ""}</td>
                   </tr>
                 ))}
               </tbody>

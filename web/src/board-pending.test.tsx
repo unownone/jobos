@@ -180,4 +180,34 @@ describe("board pending", () => {
     });
     expect(fetchApi.mock.calls.some((call) => call[0] === `/api/jobs/${JOB.id}/pause` && call[1]?.method === "POST")).toBe(true);
   });
+
+  it("lists working agents and omits the shared token blob", async () => {
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/dashboard") {
+        return Promise.resolve({
+          connections: 1,
+          working: 1,
+          grants: [{
+            id: "g1",
+            name: "finder-one",
+            live: true,
+            shared: true,
+            agents: [{ name: "finder-one", track: "discovery", working: true }],
+            session: { track: "discovery", lanes: ["find"], loop: { id: "loop_1", lane: "find", status: "running", note: "searching Indeed", job_ids: ["j1"] } },
+          }],
+        });
+      }
+      if (path === "/api/jobs" && (!init || !init.method)) {
+        return Promise.resolve({ jobs: [JOB] });
+      }
+      return Promise.resolve({});
+    });
+    setupBoard();
+    await screen.findByText("finder-one");
+    expect(screen.queryByText("Shared token")).toBeNull();
+    expect(screen.getByText("Working now")).toBeInTheDocument();
+    expect(screen.getByText("find · running")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acme · Engineer" })).toBeInTheDocument();
+  });
 });

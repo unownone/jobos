@@ -303,6 +303,69 @@ textarea.mcp-config {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+button.metric-btn {
+  appearance: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, var(--accent)), var(--panel-2));
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  border-radius: 0;
+}
+button.metric-btn.on {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.agent-desk {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  padding: 0.85rem 1rem 1rem;
+  display: grid;
+  gap: 0.7rem;
+}
+.agent-desk-head {
+  display: grid;
+  gap: 0.15rem;
+}
+.agent-desk-head h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+.agent-desk table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.agent-desk th,
+.agent-desk td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.45rem 0.5rem 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.agent-desk th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.agent-desk td strong {
+  display: block;
+}
+.agent-dot {
+  display: inline-block;
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.agent-dot.live { color: var(--accent); }
+.agent-dot.work { color: var(--good); }
+.job-chip {
+  margin: 0 0.35rem 0.25rem 0;
+}
 .board-toolbar {
   background: var(--panel-2);
   border: 1px solid var(--line);
