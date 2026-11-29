@@ -41,12 +41,13 @@ type SessionView struct {
 }
 
 type JobView struct {
-	ID       string
-	Status   string
-	Stopped  bool
-	Sources  []string
-	Company  string
-	Title    string
+	ID        string
+	Status    string
+	Stopped   bool
+	Sources   []string
+	Company   string
+	Title     string
+	ApplyKind string
 }
 
 func NormalizeLane(raw string) string {
@@ -107,83 +108,6 @@ func EvaluateLane(session SessionView, lane string) map[string]any {
 		"can": true, "lane": canonical, "reason": "ready", "missing": []string{}, "lanes": lanes,
 		"capabilities": caps, "skill": laneSkill[canonical],
 		"instruction": "You can run " + canonical + ". Read " + laneSkill[canonical] + " and start_loop if you have not already.",
-	}
-}
-
-func PlanLoop(lane, id string, jobs []JobView) map[string]any {
-	var open []JobView
-	for _, job := range jobs {
-		if !job.Stopped {
-			open = append(open, job)
-		}
-	}
-	switch lane {
-	case LaneFind:
-		var shortlist []JobView
-		var sources []string
-		seen := map[string]bool{}
-		for _, job := range open {
-			if job.Status == "shortlisted" || job.Status == "apply_ready" {
-				shortlist = append(shortlist, job)
-			}
-			for _, source := range job.Sources {
-				if source != "" && !seen[source] {
-					seen[source] = true
-					sources = append(sources, source)
-				}
-			}
-		}
-		if len(shortlist) >= FindCap {
-			return map[string]any{
-				"status": "done", "continue": false, "lane": lane, "shortlist_count": len(shortlist), "shortlist_cap": FindCap,
-				"instruction": "Shortlist is at the cap. Stop this find loop. Tell the human the ids and scores. Do not Easy Apply.",
-			}
-		}
-		if len(sources) > 40 {
-			sources = sources[:40]
-		}
-		return map[string]any{
-			"status": "running", "continue": true, "lane": lane, "shortlist_count": len(shortlist), "shortlist_cap": FindCap,
-			"sources_already_seen": sources,
-			"instruction":          "Search the next source you have not covered. Dedup, then create_job. Score and write an apply packet for anything you shortlist. Do not submit an application. When that source is done, call next_loop again.",
-		}
-	case LaneApply:
-		var pending []JobView
-		for _, job := range open {
-			if job.Status == "apply_ready" || job.Status == "applying" {
-				pending = append(pending, job)
-			}
-		}
-		if len(pending) == 0 {
-			return map[string]any{"status": "blocked", "continue": false, "lane": lane, "instruction": "No apply_ready job. Tell the human. If find is also in this session, start_loop on find."}
-		}
-		job := pending[0]
-		return map[string]any{
-			"status": "running", "continue": true, "lane": lane, "job_id": job.ID, "company": job.Company, "title": job.Title,
-			"instruction": "Open " + job.ID + " with get_job. Follow its apply packet in the browser. Then update_job with proof and status applied, and call next_loop.",
-		}
-	default:
-		var pending []JobView
-		for _, job := range open {
-			if job.Status == "outreach_ready" {
-				pending = append(pending, job)
-			}
-		}
-		if len(pending) == 0 {
-			for _, job := range open {
-				if job.Status == "applied" {
-					pending = append(pending, job)
-				}
-			}
-		}
-		if len(pending) == 0 {
-			return map[string]any{"status": "blocked", "continue": false, "lane": lane, "instruction": "Nothing is ready for outreach. Tell the human. Do not invent a contact."}
-		}
-		job := pending[0]
-		return map[string]any{
-			"status": "running", "continue": true, "lane": lane, "job_id": job.ID, "company": job.Company, "title": job.Title,
-			"instruction": "Read the outreach skill. Email for " + job.ID + " with the resume PDF attached, or a short LinkedIn note that asks for a chat. No SMS. Record the touch with update_job, then call next_loop.",
-		}
 	}
 }
 

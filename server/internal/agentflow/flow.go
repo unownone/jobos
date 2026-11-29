@@ -99,6 +99,7 @@ type Loop struct {
 	JobIDs         []string `json:"job_ids,omitempty"`
 	AskUser        any      `json:"ask_user,omitempty"`
 	SkillifyAnswer string   `json:"skillify_answer,omitempty"`
+	Note           string   `json:"note,omitempty"`
 }
 
 type Flow struct {

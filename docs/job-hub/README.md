@@ -12,6 +12,7 @@ This folder is the **design handoff** for turning the live hunt board into a **d
 | [agent.md](agent.md) | Agents: join, onboarding pack, heartbeat, queue, messages, A2A, role gates, `$HUB_KEY` curl. |
 | [a2a.md](a2a.md) | A2A Agent Cards + JSON-RPC for agents outside this repo. |
 | [memory.md](memory.md) | Worker / track / common memory pods (Hub Postgres, sparse writes, tenant-scoped). |
+| [loops.md](loops.md) | Recipes the editor writes and `start_loop` / `next_loop` hand to the agent. |
 | [multi-tenant.md](multi-tenant.md) | Accounts, TenantContext, JobStore, Queue, BlobStore, session auth. |
 | [install.md](../install.md) | Docker, Compose, `docker run`, uv, TLS, backups. |
 | [deploy.md](../deploy.md) | Push to GitHub `main` deploys this host (Actions + watcher). |

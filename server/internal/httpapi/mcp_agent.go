@@ -21,8 +21,9 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"Call get_started, then report_capabilities with the truth: browser only if you can drive a browser here, " +
 	"email only if a mailbox is connected. Pick find, apply, or outreach yourself and switch with set_session_lanes. " +
 	"Before a lane, call evaluate_lane. Find and apply need a browser. Outreach needs email. If can is false, stop and tell the human. " +
-	"Call start_loop when a track run begins. Keep calling next_loop after every step and after breaks. " +
-	"Each tick: read ranked memory, write the key fact (or memory_report nothing_new), then do the task. " +
+	"Call start_loop when a track run begins. It returns a recipe. You execute that recipe. You decide every If. " +
+	"Keep calling next_loop after every step and after breaks, with status running, done, or blocked. " +
+	"Each tick: read ranked memory, write the key fact (or memory_report nothing_new), then follow the recipe. " +
 	"Call end_loop when the run is done. If end_loop returns ask_user, ask the human with this client's native question UI " +
 	"whether to skillify that new portal or apply flow — do not answer for them — then call end_loop with their answer. " +
 	"When use_skills is set, read_skill that playbook before the task. " +
@@ -61,9 +62,9 @@ func (s *Server) oauthMetadata(c *gin.Context) {
 		"issuer": origin, "authorization_endpoint": origin + "/oauth/authorize",
 		"token_endpoint": origin + "/oauth/token", "registration_endpoint": origin + "/oauth/register",
 		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"},
-		"code_challenge_methods_supported": []string{"S256"},
+		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_post"},
-		"scopes_supported": []string{"jobos"},
+		"scopes_supported":                      []string{"jobos"},
 	})
 }
 
@@ -325,9 +326,9 @@ func (s *Server) agentStatus(c *gin.Context) {
 	live := s.flow().LiveStatus(p.AccountID)
 	c.JSON(http.StatusOK, gin.H{
 		"mcp_url": origin + "/mcp", "instructions": agentInstructions,
-		"prompts": []string{"get started", "find jobs", "apply jobs", "outreach jobs"},
+		"prompts":             []string{"get started", "find jobs", "apply jobs", "outreach jobs"},
 		"candidate_onboarded": state["onboarded"], "grants": live["grants"],
-		"connected": live["connections"].(int) > 0,
+		"connected":   live["connections"].(int) > 0,
 		"connections": live["connections"], "working": live["working"],
 		"uses": s.flow().Uses(), "steers": s.flow().Steers(p.AccountID),
 	})
@@ -641,8 +642,8 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 	return gin.H{
 		"prompts": []string{"get started", "find jobs", "apply jobs", "outreach jobs"},
 		"session": session, "lane_checks": checks, "steers": s.flow().Steers(grant.AccountID),
-		"loops": s.flow().Loops(session.ID),
-		"candidate": gin.H{"onboarded": state["onboarded"], "resume_present": state["resume_present"], "missing": state["missing"], "onboarding_url": "/onboarding"},
+		"loops":       s.flow().Loops(session.ID),
+		"candidate":   gin.H{"onboarded": state["onboarded"], "resume_present": state["resume_present"], "missing": state["missing"], "onboarding_url": "/onboarding"},
 		"instruction": "Call identify with your name and track. Report capabilities. Pick a lane and start_loop. Write key facts every tick. Switch tracks on this same connection.",
 	}
 }
@@ -713,10 +714,26 @@ func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session age
 	if loop.Status == "ended" {
 		return nil, errString("loop already ended; call start_loop")
 	}
-	check := agentflow.EvaluateLane(viewOf(session), loop.Lane)
-	if check["can"] != true {
-		return nil, errString(strAny(check["instruction"]))
+	if loop.Status == "awaiting_skillify" {
+		return nil, errString("this loop is awaiting skillify answers. Call end_loop with answers first.")
 	}
+	reported := strings.ToLower(strAny(args["status"]))
+	note := strAny(args["note"])
+	if reported != "running" && reported != "done" && reported != "blocked" {
+		return nil, errString("status is running, done, or blocked")
+	}
+	if reported == "blocked" && strings.TrimSpace(note) == "" {
+		return nil, errString("blocked needs a note naming the missing thing")
+	}
+	if reported != "blocked" {
+		check := agentflow.EvaluateLane(viewOf(session), loop.Lane)
+		if check["can"] != true {
+			return nil, errString(strAny(check["instruction"]))
+		}
+	}
+	loop.Status = reported
+	loop.Note = note
+	s.flow().SaveLoop(loop)
 	nothingNew := false
 	if report, ok := args["memory_report"].(map[string]any); ok {
 		nothingNew = truthy(report["nothing_new"])
@@ -914,7 +931,7 @@ func (s *Server) openJobs(c *gin.Context, accountID string) ([]agentflow.JobView
 	for _, job := range jobs {
 		var sources []string
 		_ = json.Unmarshal(job.Sources, &sources)
-		out = append(out, agentflow.JobView{ID: job.ID, Status: job.Status, Stopped: job.Stopped, Sources: sources, Company: job.Company, Title: job.Title})
+		out = append(out, agentflow.JobView{ID: job.ID, Status: job.Status, Stopped: job.Stopped, Sources: sources, Company: job.Company, Title: job.Title, ApplyKind: job.ApplyKind})
 	}
 	return out, nil
 }
@@ -960,8 +977,8 @@ func toolCatalog() []gin.H {
 		{"name": "set_session_lanes", "description": "Switch find, apply, and/or outreach on this connection.", "inputSchema": obj(gin.H{"lanes": gin.H{"type": "array", "items": lane}}, "lanes")},
 		{"name": "report_capabilities", "description": "Report browser and email for this client.", "inputSchema": obj(gin.H{"browser": gin.H{"type": "boolean"}, "email": gin.H{"type": "boolean"}}, "browser", "email")},
 		{"name": "evaluate_lane", "description": "Check whether this session can run a lane.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
-		{"name": "start_loop", "description": "Start a track run. Required before lane work.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
-		{"name": "next_loop", "description": "Next step. Write a key fact or pass memory_report.nothing_new first.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "memory_report": gin.H{"type": "object", "properties": gin.H{"nothing_new": gin.H{"type": "boolean"}, "reason": gin.H{"type": "string"}}}}, "loop_id")},
+		{"name": "start_loop", "description": "Start a track run and return the recipe for that lane. The agent executes the recipe.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
+		{"name": "next_loop", "description": "Report progress on a recipe. status is required: running, done, or blocked. A blocked report needs note. Write a key fact or pass memory_report.nothing_new first.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": []string{"running", "done", "blocked"}}, "note": gin.H{"type": "string"}, "memory_report": gin.H{"type": "object", "properties": gin.H{"nothing_new": gin.H{"type": "boolean"}, "reason": gin.H{"type": "string"}}}}, "loop_id", "status")},
 		{"name": "end_loop", "description": "Finish a loop. Asks the human to skillify only a new portal or apply flow.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "answers": gin.H{"type": "array", "items": gin.H{"type": "object"}}}, "loop_id")},
 		{"name": "read_skill", "description": "Read a skill body.", "inputSchema": obj(gin.H{"skill": gin.H{"type": "string"}}, "skill")},
 		{"name": "record_use", "description": "Record a tool or source you used.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "name": gin.H{"type": "string"}}, "kind", "name")},
@@ -978,7 +995,7 @@ func toolCatalog() []gin.H {
 		{"name": "list_jobs", "description": "List jobs.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "create_job", "description": "Create a discovered job. Find lane only.", "inputSchema": obj(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}, "company", "title")},
-		{"name": "update_job", "description": "Patch a job (status/notes/packets) from the owning lane.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string"}, "notes": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "description": gin.H{"type": "string"}}, "id")},
+		{"name": "update_job", "description": "Patch a job (status/notes/packets) from the owning lane.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string"}, "notes": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "apply_kind": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "description": gin.H{"type": "string"}, "proof": gin.H{"type": "object"}, "apply_packet": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}, "id")},
 		{"name": "delete_job", "description": "Delete a job (admin).", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "stop_job", "description": "Stop a job with a reason.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "reason": gin.H{"type": "string"}}, "id")},
 		{"name": "pause_job", "description": "Pause (stop) a job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},

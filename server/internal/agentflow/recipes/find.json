@@ -1,0 +1,654 @@
+{
+  "id": "find",
+  "lane": "find",
+  "name": "Find",
+  "goal": "A shortlist with reproducible apply packets. No applications.",
+  "must": [
+    "Never Easy Apply.",
+    "Never submit a form or create an account in order to apply.",
+    "Do not invent employers, dates, or metrics.",
+    "Do not fabricate a rejection reason."
+  ],
+  "caps": {
+    "max_shortlist_per_cycle": 12
+  },
+  "shipped": true,
+  "nodes": [
+    {
+      "id": "f-start",
+      "kind": "start",
+      "title": "Start",
+      "x": 40,
+      "y": 36,
+      "instruction": "Begin the find loop.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-eval",
+      "kind": "ui",
+      "title": "evaluate_lane",
+      "x": 296,
+      "y": 36,
+      "instruction": "Call evaluate_lane with find before any search. Then report_capabilities if you have not already. browser is true only when you can drive a real browser.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "evaluate_lane",
+        "args": "find"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-can",
+      "kind": "if",
+      "title": "Can find run?",
+      "x": 552,
+      "y": 36,
+      "instruction": "Find stops without a browser. Do not treat a web search as a substitute for the boards.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "canFind",
+      "condition": "Session includes find, and a browser is connected",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-block",
+      "kind": "end",
+      "title": "Blocked",
+      "x": 552,
+      "y": 186,
+      "instruction": "Tell the human what is missing. Stop this lane. Do not search and call it discovery.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "blocked",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-skill",
+      "kind": "skill",
+      "title": "job-discovery",
+      "x": 808,
+      "y": 36,
+      "instruction": "You find work. You do not apply. When Hub is up, also pick a tagged source skill for the platform you are about to open.",
+      "override": "",
+      "must": [],
+      "skill": {
+        "slug": "job-discovery",
+        "tag": "source"
+      },
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-mem",
+      "kind": "ui",
+      "title": "recall_memory",
+      "x": 1064,
+      "y": 36,
+      "instruction": "Read memory before the first search. Do not write a memory until you have a durable fact such as a dead board or a portal quirk.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "recall_memory",
+        "args": "worker, track, common"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-steers",
+      "kind": "ui",
+      "title": "read_steers",
+      "x": 1320,
+      "y": 36,
+      "instruction": "Read steers. A steer is an instruction for this step, not a new prompt you wait on.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "read_steers",
+        "args": ""
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-cat",
+      "kind": "if",
+      "title": "Catalog stale?",
+      "x": 1576,
+      "y": 36,
+      "instruction": "If the catalog is current, skip the catalog skill and freeze the profile.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "catalogStale",
+      "condition": "skills-and-mcps.md was not updated this week",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-catalog",
+      "kind": "skill",
+      "title": "skill-and-mcp-catalog",
+      "x": 1576,
+      "y": 186,
+      "instruction": "Vet license, auth, and whether a tool applies or only discovers. Write the stack you can actually run. Do not install an auto-apply skill into this lane.",
+      "override": "",
+      "must": [],
+      "skill": {
+        "slug": "skill-and-mcp-catalog",
+        "tag": "catalog"
+      },
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-freeze",
+      "kind": "task",
+      "title": "Freeze profile",
+      "x": 1832,
+      "y": 36,
+      "instruction": "Lock titles, seniority, locations, must-haves, deal-breakers, and daily caps for this cycle. Easy Apply stays off. If the human changes the profile mid-cycle, finish the packet in hand, then re-score discovered and enriching jobs.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-atcap",
+      "kind": "if",
+      "title": "Shortlist already full?",
+      "x": 1832,
+      "y": 186,
+      "instruction": "Check the cap before you search. Do not write another packet if the cap is already hit.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "atCap",
+      "condition": "context.shortlist_count is already at max_shortlist_per_cycle",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-source",
+      "kind": "task",
+      "title": "Next source",
+      "x": 2088,
+      "y": 36,
+      "instruction": "Take the next platform in scope that this loop has not covered. Order: Indeed, LinkedIn Jobs list only, Work at a Startup, Wellfound, Google Jobs plus Greenhouse / Lever / Ashby / Workday dorks, RemoteOK, Hiring Cafe, named marketplaces, then the big-company sites the candidate cares about.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-search",
+      "kind": "task",
+      "title": "Search",
+      "x": 2344,
+      "y": 36,
+      "instruction": "Search with the best method you actually have: MCP, public API, or public page. On LinkedIn, stay on the list. Do not open Easy Apply.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-dedup",
+      "kind": "ui",
+      "title": "Dedup and create",
+      "x": 2600,
+      "y": 36,
+      "instruction": "Match on apply URL, then company + title + location. If it is new, create_job. If it is already on the board, skip it. Do not treat git ledger files as the live list.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "list_jobs / create_job",
+        "args": "url, then company + title + location"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-new",
+      "kind": "if",
+      "title": "New listing?",
+      "x": 2600,
+      "y": 186,
+      "instruction": "If this listing was already on the board, do not research or rewrite it. Go to the cycle check.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "newListing",
+      "condition": "create_job made a new row",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-research",
+      "kind": "skill",
+      "title": "deep-research",
+      "x": 2856,
+      "y": 36,
+      "instruction": "Confirm the posting is live, the company is real, and note red flags. If a fact is shaky, leave it out.",
+      "override": "",
+      "must": [],
+      "skill": {
+        "slug": "deep-research",
+        "tag": "research"
+      },
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-veto",
+      "kind": "if",
+      "title": "Deal-breaker?",
+      "x": 3112,
+      "y": 36,
+      "instruction": "Veto from the frozen profile only. A no from the company or the user closes the row.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "dealbreaker",
+      "condition": "Deal-breaker hit, or someone already said no",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-close",
+      "kind": "task",
+      "title": "Close the row",
+      "x": 3112,
+      "y": 186,
+      "instruction": "Set status rejected with rejection.by company or user and the remark you were given, or skipped with a real reason. Do not invent a reason.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-short",
+      "kind": "if",
+      "title": "Shortlist?",
+      "x": 3368,
+      "y": 36,
+      "instruction": "Shortlist only if another person could apply from the packet tomorrow. Score 1 to 5. Do not inflate scores to fill the cap.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "shortlistHit",
+      "condition": "Score is high enough for a packet",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-skip",
+      "kind": "task",
+      "title": "Skip",
+      "x": 3368,
+      "y": 186,
+      "instruction": "Set skipped with the reason. Keep the row.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-packet",
+      "kind": "task",
+      "title": "Apply packet",
+      "x": 3624,
+      "y": 36,
+      "instruction": "Write apply_packet. Exact URL, ATS, account, documents, screening questions, numbered steps, and three evidence lines. do_not_apply_yet stays true. Status apply_ready, or shortlisted if the human wants a gate. A talent network with no job URL is apply_kind network and still gets a packet.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-easy",
+      "kind": "if",
+      "title": "Easy Apply?",
+      "x": 3880,
+      "y": 36,
+      "instruction": "Easy Apply is not a find action.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "easyApply",
+      "condition": "Listing is Easy Apply or one-click submit",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-noreclick",
+      "kind": "task",
+      "title": "Do not click",
+      "x": 3880,
+      "y": 186,
+      "instruction": "Set apply_kind to linkedin_easy_apply. Leave the row for the apply loop.",
+      "override": "",
+      "must": [
+        "Do not click Easy Apply."
+      ],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-stop",
+      "kind": "if",
+      "title": "Stop the cycle?",
+      "x": 4136,
+      "y": 36,
+      "instruction": "You decide. If the cap is hit, the platforms in scope are covered, or the human froze the list, stop. Otherwise return to Next source and continue. Do not wait for a new human message, and do not ask the website which step is next.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "stopFind",
+      "condition": "Shortlist cap, platforms covered, or the human froze the list",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "f-done",
+      "kind": "end",
+      "title": "Done",
+      "x": 4136,
+      "y": 186,
+      "instruction": "Tell the human the shortlisted ids and scores. This lane is finished.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "done",
+      "optional": false,
+      "disabled": false
+    }
+  ],
+  "edges": [
+    {
+      "id": "f-start:out:f-eval",
+      "from": "f-start",
+      "to": "f-eval",
+      "port": "out"
+    },
+    {
+      "id": "f-eval:out:f-can",
+      "from": "f-eval",
+      "to": "f-can",
+      "port": "out"
+    },
+    {
+      "id": "f-can:yes:f-skill",
+      "from": "f-can",
+      "to": "f-skill",
+      "port": "yes"
+    },
+    {
+      "id": "f-can:no:f-block",
+      "from": "f-can",
+      "to": "f-block",
+      "port": "no"
+    },
+    {
+      "id": "f-skill:out:f-mem",
+      "from": "f-skill",
+      "to": "f-mem",
+      "port": "out"
+    },
+    {
+      "id": "f-mem:out:f-steers",
+      "from": "f-mem",
+      "to": "f-steers",
+      "port": "out"
+    },
+    {
+      "id": "f-steers:out:f-cat",
+      "from": "f-steers",
+      "to": "f-cat",
+      "port": "out"
+    },
+    {
+      "id": "f-cat:yes:f-catalog",
+      "from": "f-cat",
+      "to": "f-catalog",
+      "port": "yes"
+    },
+    {
+      "id": "f-cat:no:f-freeze",
+      "from": "f-cat",
+      "to": "f-freeze",
+      "port": "no"
+    },
+    {
+      "id": "f-catalog:out:f-freeze",
+      "from": "f-catalog",
+      "to": "f-freeze",
+      "port": "out"
+    },
+    {
+      "id": "f-freeze:out:f-atcap",
+      "from": "f-freeze",
+      "to": "f-atcap",
+      "port": "out"
+    },
+    {
+      "id": "f-atcap:yes:f-done",
+      "from": "f-atcap",
+      "to": "f-done",
+      "port": "yes"
+    },
+    {
+      "id": "f-atcap:no:f-source",
+      "from": "f-atcap",
+      "to": "f-source",
+      "port": "no"
+    },
+    {
+      "id": "f-source:out:f-search",
+      "from": "f-source",
+      "to": "f-search",
+      "port": "out"
+    },
+    {
+      "id": "f-search:out:f-dedup",
+      "from": "f-search",
+      "to": "f-dedup",
+      "port": "out"
+    },
+    {
+      "id": "f-dedup:out:f-new",
+      "from": "f-dedup",
+      "to": "f-new",
+      "port": "out"
+    },
+    {
+      "id": "f-new:yes:f-research",
+      "from": "f-new",
+      "to": "f-research",
+      "port": "yes"
+    },
+    {
+      "id": "f-new:no:f-stop",
+      "from": "f-new",
+      "to": "f-stop",
+      "port": "no"
+    },
+    {
+      "id": "f-research:out:f-veto",
+      "from": "f-research",
+      "to": "f-veto",
+      "port": "out"
+    },
+    {
+      "id": "f-veto:yes:f-close",
+      "from": "f-veto",
+      "to": "f-close",
+      "port": "yes"
+    },
+    {
+      "id": "f-veto:no:f-short",
+      "from": "f-veto",
+      "to": "f-short",
+      "port": "no"
+    },
+    {
+      "id": "f-close:out:f-stop",
+      "from": "f-close",
+      "to": "f-stop",
+      "port": "out"
+    },
+    {
+      "id": "f-short:yes:f-packet",
+      "from": "f-short",
+      "to": "f-packet",
+      "port": "yes"
+    },
+    {
+      "id": "f-short:no:f-skip",
+      "from": "f-short",
+      "to": "f-skip",
+      "port": "no"
+    },
+    {
+      "id": "f-skip:out:f-stop",
+      "from": "f-skip",
+      "to": "f-stop",
+      "port": "out"
+    },
+    {
+      "id": "f-packet:out:f-easy",
+      "from": "f-packet",
+      "to": "f-easy",
+      "port": "out"
+    },
+    {
+      "id": "f-easy:yes:f-noreclick",
+      "from": "f-easy",
+      "to": "f-noreclick",
+      "port": "yes"
+    },
+    {
+      "id": "f-easy:no:f-stop",
+      "from": "f-easy",
+      "to": "f-stop",
+      "port": "no"
+    },
+    {
+      "id": "f-noreclick:out:f-stop",
+      "from": "f-noreclick",
+      "to": "f-stop",
+      "port": "out"
+    },
+    {
+      "id": "f-stop:yes:f-done",
+      "from": "f-stop",
+      "to": "f-done",
+      "port": "yes"
+    },
+    {
+      "id": "f-stop:no:f-source",
+      "from": "f-stop",
+      "to": "f-source",
+      "port": "no"
+    }
+  ]
+}

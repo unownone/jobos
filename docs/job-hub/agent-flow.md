@@ -33,7 +33,7 @@ One grant is one MCP connection. The agent names itself; two names on one grant 
 
 `get_started` is the first tool. Prompts the human can say: get started, find jobs, apply jobs, outreach jobs.
 
-`start_loop` then `next_loop` until the loop is `done` or `blocked`. Each `next_loop` needs a `write_memory` since the last tick or `memory_report.nothing_new`. Call `end_loop` when the run is finished; if Hub asks to skillify a new portal or apply flow, use the client’s native question UI and send the answers back. The agent calls `next_loop` again without a new human message.
+`start_loop` returns the recipe for that lane. The agent executes it and decides every If. `next_loop` reports `running`, `done`, or `blocked` (a blocked report names the missing thing). Each `next_loop` needs a `write_memory` since the last tick or `memory_report.nothing_new`. Call `end_loop` when the run is finished; if Hub asks to skillify a new portal or apply flow, use the client’s native question UI and send the answers back. See [`loops.md`](loops.md).
 
 `read_skill` prefixes the playbook with the capability gate. `record_use` stores which skill or MCP the agent actually used. `recall_memory` / `write_memory` are the memory pods. `read_steers` returns notes the admin saved on `/connect`.
 

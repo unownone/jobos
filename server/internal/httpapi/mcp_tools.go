@@ -510,6 +510,12 @@ func applyJobToolPatch(job *store.Job, args map[string]any) {
 	if raw, ok := args["outreach_packet"]; ok {
 		job.OutreachPacket = mustJSON(raw)
 	}
+	if raw, ok := args["proof"]; ok {
+		job.Proof = mustJSON(raw)
+	}
+	if v := strAny(args["apply_kind"]); v != "" {
+		job.ApplyKind = v
+	}
 	if raw, ok := args["research"]; ok {
 		job.Research = mustJSON(raw)
 	}

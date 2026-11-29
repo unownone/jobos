@@ -47,8 +47,15 @@ func TestFindLoopStopsAtShortlistCap(t *testing.T) {
 		jobs[i] = JobView{ID: "board", Status: "apply_ready", Sources: []string{"indeed"}, Company: "A", Title: "E"}
 	}
 	step := PlanLoop(LaneFind, "loop_1", jobs)
-	if step["status"] != "done" || step["continue"] != false {
+	if step["status"] != "running" || step["continue"] != true {
 		t.Fatalf("%#v", step)
+	}
+	ctx := step["context"].(map[string]any)
+	if ctx["shortlist_count"] != 12 || ctx["shortlist_cap"] != FindCap {
+		t.Fatalf("context %#v", ctx)
+	}
+	if !strings.Contains(step["instruction"].(string), "You decide") {
+		t.Fatalf("recipe missing If contract: %s", step["instruction"])
 	}
 	running := PlanLoop(LaneFind, "loop_1", jobs[:2])
 	if running["continue"] != true || !strings.Contains(running["instruction"].(string), "create_job") {
@@ -61,9 +68,13 @@ func TestApplyLoopNamesOneReadyJob(t *testing.T) {
 	if step["job_id"] != "greenhouse__1" || step["continue"] != true {
 		t.Fatalf("%#v", step)
 	}
-	blocked := PlanLoop(LaneApply, "", nil)
-	if blocked["status"] != "blocked" {
-		t.Fatal(blocked["status"])
+	empty := PlanLoop(LaneApply, "", nil)
+	if empty["status"] != "running" {
+		t.Fatal(empty["status"])
+	}
+	ctx := empty["context"].(map[string]any)
+	if ctx["pending_count"] != 0 {
+		t.Fatalf("context %#v", ctx)
 	}
 }
 
@@ -71,7 +82,7 @@ func TestPKCEAndRedirect(t *testing.T) {
 	if !PKCEVerifierOK(strings.Repeat("a", 64)) || PKCEVerifierOK(strings.Repeat("a", 42)) || PKCEVerifierOK(strings.Repeat("a", 129)) {
 		t.Fatal("verifier length")
 	}
-	if PKCEVerifierOK(strings.Repeat("a", 43) + " ") || PKCEVerifierOK(strings.Repeat("é", 64)) {
+	if PKCEVerifierOK(strings.Repeat("a", 43)+" ") || PKCEVerifierOK(strings.Repeat("é", 64)) {
 		t.Fatal("verifier charset")
 	}
 	merged := WithQuery("https://client.example/callback?app=jobos&desk=1", map[string]string{"code": "abc", "state": "s1"})
