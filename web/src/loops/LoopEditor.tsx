@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { PendingButton, Scaffold, useKeyedPending } from "../pending";
+import { LoopGraph } from "./LoopGraph";
 import {
   UI_TOOLS,
   asKind,
@@ -12,8 +14,8 @@ import {
   kindLabel,
   loadStoredRecipes,
   normalizeRecipe,
-  portsFor,
   numberedNodes,
+  portsFor,
   saveStoredRecipes,
   setWire,
   sortNodes,
@@ -29,6 +31,8 @@ type SkillOption = {
   name: string;
   tags: string[];
 };
+
+type ConfirmKind = "save" | "reset" | "import" | "delete";
 
 const LANES = ["find", "apply", "outreach"] as const;
 const LANE_TAG: Record<(typeof LANES)[number], string> = {
@@ -52,8 +56,41 @@ function errMessage(err: unknown): string {
 function mergeShipped(shipped: Recipe[], stored: Recipe[]): Recipe[] {
   return shipped.map((fresh) => {
     const local = stored.find((item) => item.id === fresh.id);
-    return local ? { ...local, shipped: false } : cloneRecipe(fresh);
+    return local ? local : cloneRecipe(fresh);
   });
+}
+
+function ConfirmDialog({
+  title,
+  body,
+  action,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  body: string;
+  action: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return createPortal(
+    <div className="job-modal-root">
+      <div className="job-modal-backdrop" onClick={onCancel} />
+      <div className="job-modal" role="dialog" aria-modal="true" aria-labelledby="loopConfirmTitle">
+        <header className="job-modal-head">
+          <div className="job-modal-heading">
+            <h3 id="loopConfirmTitle">{title}</h3>
+            <p className="job-modal-subtitle">{body}</p>
+          </div>
+        </header>
+        <footer className="job-modal-foot">
+          <button type="button" className="quiet" onClick={onCancel}>Cancel</button>
+          <button type="button" onClick={onConfirm}>{action}</button>
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 export function LoopEditor() {
@@ -61,6 +98,7 @@ export function LoopEditor() {
   const shipped = useRef<Recipe[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [loops, setLoops] = useState<Recipe[]>([]);
+  const [saved, setSaved] = useState<Recipe[]>([]);
   const [lane, setLane] = useState<(typeof LANES)[number]>("find");
   const [selectedId, setSelectedId] = useState("");
   const [pane, setPane] = useState<"step" | "recipe">("step");
@@ -71,12 +109,17 @@ export function LoopEditor() {
   const [copied, setCopied] = useState("");
   const [error, setError] = useState("");
   const [booted, setBooted] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmKind | null>(null);
+  const [pendingImport, setPendingImport] = useState<Recipe | null>(null);
 
   const loop = loops.find((item) => item.id === lane) || loops[0];
+  const savedLoop = saved.find((item) => item.id === lane);
+  const dirty = Boolean(loop && savedLoop && JSON.stringify(loop) !== JSON.stringify(savedLoop));
   const nodes = loop ? sortNodes(loop.nodes) : [];
   const selected = nodes.find((node) => node.id === selectedId) || nodes[0];
   const compiled = useMemo(() => (loop ? compileRecipe(loop) : null), [loop]);
   const problems = loop ? validateRecipe(loop) : [];
+  const numbered = loop ? numberedNodes(loop) : [];
 
   useEffect(() => {
     void busy.run("boot", async () => {
@@ -84,8 +127,10 @@ export function LoopEditor() {
         const data = await api<{ recipes?: unknown[] }>("/api/loops/recipes");
         const recipes = (data.recipes || []).map(normalizeRecipe).filter((item): item is Recipe => Boolean(item));
         shipped.current = recipes.map(cloneRecipe);
-        setLoops(mergeShipped(recipes, loadStoredRecipes()));
-        if (recipes[0]) setSelectedId(sortNodes(recipes[0].nodes)[0]?.id || "");
+        const merged = mergeShipped(recipes, loadStoredRecipes());
+        setLoops(merged.map(cloneRecipe));
+        setSaved(merged.map(cloneRecipe));
+        if (merged[0]) setSelectedId(sortNodes(merged[0].nodes)[0]?.id || "");
         setError("");
       } catch (err) {
         setError(errMessage(err));
@@ -108,11 +153,6 @@ export function LoopEditor() {
   }, []);
 
   useEffect(() => {
-    if (!booted || !loops.length) return;
-    saveStoredRecipes(loops);
-  }, [booted, loops]);
-
-  useEffect(() => {
     if (!loop) return;
     if (!loop.nodes.some((node) => node.id === selectedId)) {
       setSelectedId(sortNodes(loop.nodes)[0]?.id || "");
@@ -123,11 +163,28 @@ export function LoopEditor() {
     setLoops((current) => current.map((item) => (item.id === next.id ? { ...next, shipped: false } : item)));
   }
 
+  function persistLane(next: Recipe) {
+    setLoops((current) => current.map((item) => (item.id === next.id ? next : item)));
+    setSaved((current) => {
+      const updated = current.map((item) => (item.id === next.id ? cloneRecipe(next) : item));
+      saveStoredRecipes(updated);
+      return updated;
+    });
+  }
+
   function patchSelected(patch: Partial<RecipeNode>) {
     if (!loop || !selected) return;
     patchLoop({
       ...loop,
       nodes: loop.nodes.map((node) => (node.id === selected.id ? { ...node, ...patch } : node)),
+    });
+  }
+
+  function moveNode(id: string, x: number, y: number) {
+    if (!loop) return;
+    patchLoop({
+      ...loop,
+      nodes: loop.nodes.map((node) => (node.id === id ? { ...node, x, y } : node)),
     });
   }
 
@@ -146,39 +203,57 @@ export function LoopEditor() {
         };
       }
     }
-    const next = { ...loop, nodes: [...loop.nodes, node], shipped: false };
-    patchLoop(next);
+    patchLoop({ ...loop, nodes: [...loop.nodes, node] });
     setSelectedId(id);
     setPane("step");
   }
 
-  function deleteSelected() {
-    if (!loop || !selected || selected.kind === "start") return;
-    patchLoop({
-      ...loop,
-      nodes: loop.nodes.filter((node) => node.id !== selected.id),
-      edges: loop.edges.filter((edge) => edge.from !== selected.id && edge.to !== selected.id),
-    });
-  }
-
-  function resetLane() {
-    const fresh = shipped.current.find((item) => item.id === lane);
-    if (!fresh) return;
-    const copy = { ...cloneRecipe(fresh), shipped: true };
-    setLoops((current) => current.map((item) => (item.id === copy.id ? copy : item)));
+  function applyConfirm() {
+    if (!loop || !confirm) return;
+    switch (confirm) {
+      case "save":
+        persistLane({ ...loop, shipped: false });
+        break;
+      case "reset": {
+        const fresh = shipped.current.find((item) => item.id === lane);
+        if (fresh) persistLane({ ...cloneRecipe(fresh), shipped: true });
+        break;
+      }
+      case "import":
+        if (pendingImport) {
+          persistLane(pendingImport);
+          setLane(pendingImport.lane as (typeof LANES)[number]);
+          setPendingImport(null);
+        }
+        break;
+      case "delete":
+        if (selected && selected.kind !== "start") {
+          patchLoop({
+            ...loop,
+            nodes: loop.nodes.filter((node) => node.id !== selected.id),
+            edges: loop.edges.filter((edge) => edge.from !== selected.id && edge.to !== selected.id),
+          });
+        }
+        break;
+      default: {
+        const _never: never = confirm;
+        void _never;
+      }
+    }
+    setConfirm(null);
   }
 
   async function copyRecipe() {
     if (!compiled) return;
     try {
       await navigator.clipboard.writeText(compiled.full);
-      setCopied("Copied the recipe.");
+      setCopied("Copied the compiled recipe text for an agent.");
     } catch {
       setCopied("Copy failed. Select the recipe text.");
     }
   }
 
-  function exportLoop() {
+  function downloadGraph() {
     if (!loop) return;
     const blob = new Blob([JSON.stringify(loop, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -187,6 +262,7 @@ export function LoopEditor() {
     a.download = `${loop.id}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    setCopied("Downloaded the graph JSON.");
   }
 
   function importLoop(event: ChangeEvent<HTMLInputElement>) {
@@ -199,8 +275,8 @@ export function LoopEditor() {
         const parsed = normalizeRecipe(JSON.parse(String(reader.result)));
         if (!parsed) throw new Error("Not a loop recipe.");
         const id = LANES.includes(parsed.lane as (typeof LANES)[number]) ? parsed.lane : lane;
-        patchLoop({ ...parsed, id, lane: id, shipped: false });
-        setLane(id as (typeof LANES)[number]);
+        setPendingImport({ ...parsed, id, lane: id, shipped: false });
+        setConfirm("import");
         setError("");
       } catch (err) {
         setError(errMessage(err));
@@ -210,6 +286,42 @@ export function LoopEditor() {
   }
 
   const skillChoices = skills.filter((skill) => skill.tags.includes(LANE_TAG[lane]) || skill.tags.includes("research") || !skill.tags.length);
+  const confirmCopy: Record<ConfirmKind, { title: string; body: string; action: string }> = {
+    save: {
+      title: "Save this fork?",
+      body: "Stores the graph in this browser. start_loop still ships the Hub recipe until you hand the agent an export.",
+      action: "Confirm save",
+    },
+    reset: {
+      title: "Reset to shipped?",
+      body: `Throw away the ${lane} fork in this browser and restore the Hub recipe.`,
+      action: "Confirm reset",
+    },
+    import: {
+      title: "Import graph JSON?",
+      body: "Replace this lane with the file. Unsaved edits on this lane are lost.",
+      action: "Confirm import",
+    },
+    delete: {
+      title: "Delete this step?",
+      body: selected ? `Remove “${selected.title}” and its wires.` : "Remove this step.",
+      action: "Confirm delete",
+    },
+  };
+
+  let confirmDialog: ReactNode = null;
+  if (confirm) {
+    const copy = confirmCopy[confirm];
+    confirmDialog = (
+      <ConfirmDialog
+        title={copy.title}
+        body={copy.body}
+        action={copy.action}
+        onCancel={() => { setConfirm(null); setPendingImport(null); }}
+        onConfirm={applyConfirm}
+      />
+    );
+  }
 
   return (
     <div className="card-panel" data-testid="loop-editor">
@@ -217,7 +329,7 @@ export function LoopEditor() {
         <div>
           <p className="eyebrow">Recipes</p>
           <h2>Loops</h2>
-          <p className="muted">Find, apply, and outreach. The agent executes the recipe. This page does not run it.</p>
+          <p className="muted">Find, apply, and outreach. Drag the graph to arrange it. Click a step to edit. The agent executes the recipe; this page does not run it.</p>
         </div>
       </header>
 
@@ -232,11 +344,6 @@ export function LoopEditor() {
             {item === "find" ? "Find" : item === "apply" ? "Apply" : "Outreach"}
           </button>
         ))}
-        <PendingButton className="quiet" disabled={!booted} onClick={resetLane}>Reset shipped</PendingButton>
-        <PendingButton className="quiet" disabled={!compiled} onClick={() => { void copyRecipe(); }}>Copy recipe</PendingButton>
-        <PendingButton className="quiet" disabled={!loop} onClick={exportLoop}>Export</PendingButton>
-        <PendingButton className="quiet" onClick={() => fileRef.current?.click()}>Import</PendingButton>
-        <input ref={fileRef} type="file" accept="application/json" hidden onChange={importLoop} />
       </div>
       {copied ? <p className="live">{copied}</p> : null}
       {error ? <p className="error">{error}</p> : null}
@@ -253,58 +360,72 @@ export function LoopEditor() {
           <div className="loop-card">
             <div className="loop-head">
               <span>{loop.name} · {loop.lane}</span>
-              <span>{loop.shipped === false ? "fork in this browser" : "shipped"}</span>
+              <span>{dirty ? "unsaved" : loop.shipped === false ? "fork in this browser" : "shipped"}</span>
             </div>
+            <LoopGraph
+              loop={loop}
+              selectedId={selected?.id || ""}
+              onSelect={(id) => { setSelectedId(id); setPane("step"); }}
+              onMove={moveNode}
+            />
             <div className="loop-notes">
-            <article>
-            <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
-              <label>
-                Goal
-                <input value={loop.goal} onChange={(e) => patchLoop({ ...loop, goal: e.target.value })} />
-              </label>
-              {Object.keys(loop.caps).map((key) => (
-                <label key={key}>
-                  {key}
-                  <input
-                    className="num"
-                    type="number"
-                    value={loop.caps[key]}
-                    onChange={(e) => patchLoop({ ...loop, caps: { ...loop.caps, [key]: Number(e.target.value) || 0 } })}
-                  />
-                </label>
-              ))}
-              <div>
-                <span className="field-label">Rules</span>
-                <ul className="registry-use-list">
-                  {loop.must.map((rule, index) => (
-                    <li key={`${rule}-${index}`}>
-                      {rule}{" "}
-                      <button type="button" className="quiet" onClick={() => patchLoop({ ...loop, must: loop.must.filter((_, i) => i !== index) })}>
-                        Remove
-                      </button>
-                    </li>
+              <article>
+                <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
+                  <label>
+                    Goal
+                    <input value={loop.goal} onChange={(e) => patchLoop({ ...loop, goal: e.target.value })} />
+                  </label>
+                  {Object.keys(loop.caps).map((key) => (
+                    <label key={key}>
+                      {key}
+                      <input
+                        type="number"
+                        value={loop.caps[key]}
+                        onChange={(e) => patchLoop({ ...loop, caps: { ...loop.caps, [key]: Number(e.target.value) || 0 } })}
+                      />
+                    </label>
                   ))}
-                </ul>
-                <div className="row">
-                  <input value={ruleDraft} onChange={(e) => setRuleDraft(e.target.value)} placeholder="Add a rule" />
-                  <button
-                    type="button"
-                    className="quiet"
-                    onClick={() => {
-                      const text = ruleDraft.trim();
-                      if (!text) return;
-                      patchLoop({ ...loop, must: [...loop.must, text] });
-                      setRuleDraft("");
-                    }}
-                  >
-                    Add rule
-                  </button>
-                </div>
-              </div>
-            </form>
-            </article>
+                  <div>
+                    <span className="field-label">Rules</span>
+                    <ul className="registry-use-list">
+                      {loop.must.map((rule, index) => (
+                        <li key={`${rule}-${index}`}>
+                          {rule}{" "}
+                          <button type="button" className="quiet" onClick={() => patchLoop({ ...loop, must: loop.must.filter((_, i) => i !== index) })}>
+                            Remove
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="row">
+                      <input value={ruleDraft} onChange={(e) => setRuleDraft(e.target.value)} placeholder="Add a rule" />
+                      <button
+                        type="button"
+                        className="quiet"
+                        onClick={() => {
+                          const text = ruleDraft.trim();
+                          if (!text) return;
+                          patchLoop({ ...loop, must: [...loop.must, text] });
+                          setRuleDraft("");
+                        }}
+                      >
+                        Add rule
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </article>
             </div>
           </div>
+
+          <div className="row loop-file-actions">
+            <PendingButton disabled={!dirty} onClick={() => setConfirm("save")}>Save fork</PendingButton>
+            <PendingButton className="quiet" disabled={!booted} onClick={() => setConfirm("reset")}>Reset to shipped</PendingButton>
+            <PendingButton className="quiet" disabled={!loop} onClick={downloadGraph}>Download graph JSON</PendingButton>
+            <PendingButton className="quiet" onClick={() => fileRef.current?.click()}>Import graph JSON</PendingButton>
+            <input ref={fileRef} type="file" accept="application/json" hidden onChange={importLoop} />
+          </div>
+          <p className="muted small">Save fork keeps a copy in this browser. Download graph JSON is the node/edge file. Copy recipe (on the Recipe tab) is the compiled instruction for an agent.</p>
 
           <div className="registry-layout">
             <div className="registry-list-pane">
@@ -314,7 +435,7 @@ export function LoopEditor() {
                   <li key={node.id} className={selected?.id === node.id ? "is-selected" : undefined}>
                     <button type="button" className="registry-row-btn" onClick={() => { setSelectedId(node.id); setPane("step"); }}>
                       <span className="registry-row-title">
-                        <strong>{node.kind === "start" ? "Start" : `${numberedNodes(loop).findIndex((item) => item.id === node.id) + 1}. ${node.title}`}</strong>
+                        <strong>{node.kind === "start" ? "Start" : `${numbered.findIndex((item) => item.id === node.id) + 1}. ${node.title}`}</strong>
                         <span className="muted"> {kindLabel(node.kind)}</span>
                       </span>
                       <span className="registry-row-meta muted">
@@ -365,7 +486,8 @@ export function LoopEditor() {
               </div>
               {pane === "recipe" && compiled ? (
                 <>
-                  <p className="muted">Hand this to the agent. Computation stays on the agent.</p>
+                  <p className="muted">Compiled instruction for the agent. Not the graph JSON.</p>
+                  <PendingButton disabled={!compiled} onClick={() => { void copyRecipe(); }}>Copy recipe</PendingButton>
                   <pre className="registry-preview">{compiled.full}</pre>
                 </>
               ) : selected ? (
@@ -453,16 +575,16 @@ export function LoopEditor() {
                       </select>
                     </label>
                   ))}
-                  <label className="check">
+                  <label>
                     <input type="checkbox" checked={selected.optional} onChange={(e) => patchSelected({ optional: e.target.checked })} />
-                    Optional
+                    {" "}Optional
                   </label>
-                  <label className="check">
+                  <label>
                     <input type="checkbox" checked={selected.disabled} onChange={(e) => patchSelected({ disabled: e.target.checked })} />
-                    Off
+                    {" "}Off
                   </label>
                   {selected.kind !== "start" ? (
-                    <button type="button" className="quiet" onClick={deleteSelected}>Delete step</button>
+                    <button type="button" className="quiet" onClick={() => setConfirm("delete")}>Delete step</button>
                   ) : null}
                 </form>
               ) : (
@@ -472,6 +594,7 @@ export function LoopEditor() {
           </div>
         </>
       )}
+      {confirmDialog}
     </div>
   );
 }
