@@ -28,7 +28,7 @@ The recipe is the definition. The in-memory `Loop` row is the run: session, `run
 
 The agent follows `instruction`. It calls `read_skill` when a step says to load a skill, and the job, memory, steer, and people tools when a step names them. It decides every If.
 
-`next_loop` records the agent's own status (`running`, `done`, or `blocked`) plus an optional `note`. A blocked report must name the missing thing. The Hub stores that status and returns the same recipe with fresh context.
+`next_loop` requires `status`: `running`, `done`, or `blocked`. A blocked report also needs `note` naming the missing thing. The Hub stores that status and returns the same recipe with fresh context.
 
 `end_loop` still closes the run and may ask whether to skillify a new portal or apply flow.
 

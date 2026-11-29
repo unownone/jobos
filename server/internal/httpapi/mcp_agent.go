@@ -720,14 +720,15 @@ func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session age
 	}
 	reported := strings.ToLower(strAny(args["status"]))
 	note := strAny(args["note"])
+	if reported != "running" && reported != "done" && reported != "blocked" {
+		return nil, errString("status is running, done, or blocked")
+	}
 	if reported == "blocked" && strings.TrimSpace(note) == "" {
 		return nil, errString("blocked needs a note naming the missing thing")
 	}
-	if reported == "done" || reported == "blocked" || reported == "running" {
-		loop.Status = reported
-		loop.Note = note
-		s.flow().SaveLoop(loop)
-	}
+	loop.Status = reported
+	loop.Note = note
+	s.flow().SaveLoop(loop)
 	nothingNew := false
 	if report, ok := args["memory_report"].(map[string]any); ok {
 		nothingNew = truthy(report["nothing_new"])
@@ -972,7 +973,7 @@ func toolCatalog() []gin.H {
 		{"name": "report_capabilities", "description": "Report browser and email for this client.", "inputSchema": obj(gin.H{"browser": gin.H{"type": "boolean"}, "email": gin.H{"type": "boolean"}}, "browser", "email")},
 		{"name": "evaluate_lane", "description": "Check whether this session can run a lane.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
 		{"name": "start_loop", "description": "Start a track run and return the recipe for that lane. The agent executes the recipe.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
-		{"name": "next_loop", "description": "Report progress on a recipe. Pass status running, done, or blocked. A blocked report needs note. Write a key fact or pass memory_report.nothing_new first.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": []string{"running", "done", "blocked"}}, "note": gin.H{"type": "string"}, "memory_report": gin.H{"type": "object", "properties": gin.H{"nothing_new": gin.H{"type": "boolean"}, "reason": gin.H{"type": "string"}}}}, "loop_id")},
+		{"name": "next_loop", "description": "Report progress on a recipe. status is required: running, done, or blocked. A blocked report needs note. Write a key fact or pass memory_report.nothing_new first.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": []string{"running", "done", "blocked"}}, "note": gin.H{"type": "string"}, "memory_report": gin.H{"type": "object", "properties": gin.H{"nothing_new": gin.H{"type": "boolean"}, "reason": gin.H{"type": "string"}}}}, "loop_id", "status")},
 		{"name": "end_loop", "description": "Finish a loop. Asks the human to skillify only a new portal or apply flow.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "answers": gin.H{"type": "array", "items": gin.H{"type": "object"}}}, "loop_id")},
 		{"name": "read_skill", "description": "Read a skill body.", "inputSchema": obj(gin.H{"skill": gin.H{"type": "string"}}, "skill")},
 		{"name": "record_use", "description": "Record a tool or source you used.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "name": gin.H{"type": "string"}}, "kind", "name")},

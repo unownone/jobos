@@ -57,15 +57,19 @@ func TestNextLoopMemoryGate(t *testing.T) {
 	if err := json.Unmarshal([]byte(start), &started); err != nil || started.LoopID == "" {
 		t.Fatalf("start_loop %s", start)
 	}
-	blocked := mcpToolText(t, ts.URL, access, session, 5, "next_loop", `{"loop_id":"`+started.LoopID+`"}`)
+	missingText, missingErr := mcpToolResult(t, ts.URL, access, session, 5, "next_loop", `{"loop_id":"`+started.LoopID+`"}`)
+	if !missingErr || !strings.Contains(missingText, "status is running") {
+		t.Fatalf("expected status required %v %s", missingErr, missingText)
+	}
+	blocked := mcpToolText(t, ts.URL, access, session, 6, "next_loop", `{"loop_id":"`+started.LoopID+`","status":"running"}`)
 	if !strings.Contains(blocked, "blocked_on_memory") {
 		t.Fatalf("expected memory gate %s", blocked)
 	}
-	ok := mcpToolText(t, ts.URL, access, session, 6, "next_loop", `{"loop_id":"`+started.LoopID+`","memory_report":{"nothing_new":true,"reason":"still searching"}}`)
+	ok := mcpToolText(t, ts.URL, access, session, 7, "next_loop", `{"loop_id":"`+started.LoopID+`","status":"running","memory_report":{"nothing_new":true,"reason":"still searching"}}`)
 	if strings.Contains(ok, `"blocked_on_memory": true`) {
 		t.Fatalf("nothing_new should continue %s", ok)
 	}
-	ended := mcpToolText(t, ts.URL, access, session, 7, "end_loop", `{"loop_id":"`+started.LoopID+`"}`)
+	ended := mcpToolText(t, ts.URL, access, session, 8, "end_loop", `{"loop_id":"`+started.LoopID+`"}`)
 	if !strings.Contains(ended, `"status": "ended"`) && !strings.Contains(ended, `"status":"ended"`) {
 		t.Fatalf("end_loop %s", ended)
 	}
