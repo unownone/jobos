@@ -212,8 +212,43 @@ describe("board pending", () => {
   });
 });
 
+const FIND_RECIPE = {
+  id: "find",
+  lane: "find",
+  name: "Find",
+  goal: "A shortlist with reproducible apply packets. No applications.",
+  must: ["Never Easy Apply."],
+  caps: { max_shortlist_per_cycle: 12 },
+  shipped: true,
+  nodes: [
+    { id: "f-start", kind: "start", title: "Start", x: 0, y: 0, instruction: "Begin.", override: "", must: [], skill: null, ui: null, conditionKey: "", condition: "", outcome: "", optional: false, disabled: false },
+    { id: "f-eval", kind: "ui", title: "evaluate_lane", x: 100, y: 0, instruction: "Call evaluate_lane.", override: "", must: [], skill: null, ui: { tool: "evaluate_lane", args: "find" }, conditionKey: "", condition: "", outcome: "", optional: false, disabled: false },
+  ],
+  edges: [{ id: "f-start:out:f-eval", from: "f-start", to: "f-eval", port: "out" }],
+};
+
 describe("loops page", () => {
-  it("embeds the loop editor", () => {
+  beforeEach(() => {
+    fetchApi.mockReset();
+    fetchApi.mockImplementation((path) => {
+      if (path === "/api/candidate/status") return Promise.resolve({ onboarded: true });
+      if (path === "/api/loops/recipes") {
+        return Promise.resolve({
+          recipes: [
+            FIND_RECIPE,
+            { ...FIND_RECIPE, id: "apply", lane: "apply", name: "Apply" },
+            { ...FIND_RECIPE, id: "outreach", lane: "outreach", name: "Outreach" },
+          ],
+        });
+      }
+      if (typeof path === "string" && path.startsWith("/api/registry/skills")) {
+        return Promise.resolve({ skills: [{ id: "s1", slug: "job-discovery", name: "job-discovery", tags: ["source"] }], total: 1 });
+      }
+      return Promise.resolve({});
+    });
+  });
+
+  it("opens the loop editor as a Hub page", async () => {
     render(
       <MemoryRouter>
         <Loops me={{ actor: "ada", role: "admin" }} />
@@ -223,5 +258,8 @@ describe("loops page", () => {
     expect(screen.getByRole("link", { name: "Skills" })).toHaveAttribute("href", "/admin/skills");
     expect(screen.getByRole("link", { name: "Loops" })).toHaveAttribute("href", "/admin/loops");
     expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
+    await screen.findByRole("button", { name: /evaluate_lane/i });
+    expect(screen.getByRole("button", { name: "Add step" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy recipe" })).toBeInTheDocument();
   });
 });

@@ -464,7 +464,7 @@ function Who({ me, id }: { me: SessionMe; id: string }) {
   return <p id={id} className="who-line">Signed in as {name} · {role}</p>;
 }
 
-function Shell({ me, who = "who", narrow, full, children }: { me?: SessionMe; who?: string; narrow?: boolean; full?: boolean; children: ReactNode }) {
+function Shell({ me, who = "who", narrow, children }: { me?: SessionMe; who?: string; narrow?: boolean; children: ReactNode }) {
   const location = useLocation();
   const links = [
     { to: "/board", label: "Board" },
@@ -475,7 +475,7 @@ function Shell({ me, who = "who", narrow, full, children }: { me?: SessionMe; wh
     { to: "/admin/memory", label: "Memory" },
   ] as const;
   return (
-    <div className={full ? "shell shell-full" : "shell"}>
+    <div className="shell">
       <header className="top">
         <Link to="/board" className="brand-lockup">
           <h1>job<span className="accent">OS</span></h1>
@@ -494,7 +494,7 @@ function Shell({ me, who = "who", narrow, full, children }: { me?: SessionMe; wh
           {me ? <Logout /> : <Link to="/login">Log in</Link>}
         </nav>
       </header>
-      <div className={full ? "stage stage-full" : narrow ? "stage stage-narrow" : "stage"}>
+      <div className={narrow ? "stage stage-narrow" : "stage"}>
         {me ? <Who me={me} id={who} /> : null}
         {children}
       </div>
@@ -947,8 +947,13 @@ export function Home({ me }: { me: SessionMe }) {
 }
 
 export function Loops({ me }: { me: SessionMe }) {
+  const [cand, setCand] = useState<CandidateStatus | null>(null);
+  useEffect(() => {
+    api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
+  }, []);
   return (
-    <Shell me={me} who="whoLabel" full>
+    <Shell me={me} who="whoLabel">
+      <CandidateGateBanner status={cand} />
       <LoopEditor />
     </Shell>
   );

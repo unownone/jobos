@@ -142,24 +142,6 @@ nav [data-hub-logout] {
   max-width: 40rem;
   margin-inline: auto;
 }
-.shell-full {
-  max-width: none;
-  width: 100%;
-  min-height: 100dvh;
-  padding: 0.75rem 1rem 0;
-  display: grid;
-  grid-template-rows: auto auto 1fr;
-}
-.stage-full {
-  margin: 0.6rem 0 0;
-  min-height: 0;
-}
-.loop-host {
-  min-height: 0;
-  height: calc(100dvh - 8.2rem);
-  border: 1px solid var(--line);
-  overflow: hidden;
-}
 .who-line { margin: 0; color: var(--muted); font-size: 0.95rem; }
 .page-loading { max-width: 40rem; margin: 3rem auto; text-align: center; color: var(--muted); }
 .grid { display: grid; gap: 0.75rem; }

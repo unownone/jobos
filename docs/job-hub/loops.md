@@ -1,6 +1,6 @@
 # Loops
 
-A loop is a recipe. Open **Loops** on the Hub (`/admin/loops`, next to Skills) to view and fork Find, Apply, and Outreach. `start_loop` delivers the shipped recipe for that lane from `server/internal/agentflow/recipes/`. The editor saves forks in the browser; copy or export a recipe to hand a changed graph to an agent until Hub stores account recipes. The Hub does not score jobs, pick If branches, submit forms, or send mail.
+A loop is a recipe. Open **Loops** on the Hub (`/admin/loops`, next to Skills). The page uses the same Hub shell, cards, registry lists, and form controls as Skills. It loads shipped recipes from `GET /api/loops/recipes` and skill steps from `GET /api/registry/skills`. `start_loop` still delivers the shipped recipe for that lane from `server/internal/agentflow/recipes/`. Forks stay in the browser until Hub stores account recipes. The Hub does not score jobs, pick If branches, submit forms, or send mail.
 
 ## Recipe
 
