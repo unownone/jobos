@@ -35,7 +35,7 @@ Invites are MCP-first: the operator pastes a Cursor/Claude/Grok/Codex MCP config
 
 ## Loop
 
-When a lane can run, call `start_loop` for that lane. Then call `next_loop` after every step until status is `done` or `blocked`. Do not wait for the human to ask again. A steer on the loop is an instruction, not a new prompt you must request.
+When a lane can run, call `start_loop` for that lane. It returns a recipe. Execute that recipe. You decide every If. Call `next_loop` after every step with status `running`, `done`, or `blocked` until the run is finished. A blocked report names the missing thing. Do not wait for the human to ask again. A steer on a step wins over that step's text. Notes from `read_steers` are extra instructions for the run.
 
 Find never Easy Applies. Apply follows the packet. Outreach attaches the resume PDF on email.
 

@@ -1,0 +1,35 @@
+# Loops
+
+A loop is a recipe. A person writes it in the editor. An agent receives it over MCP and executes it. The Hub does not score jobs, pick If branches, submit forms, or send mail.
+
+## Recipe
+
+The compiler turns the graph into one instruction document: goal, rules, caps, and numbered steps. An If names the condition and the two destinations. A back edge says to return to an earlier step. A steer on a step wins over that step's text.
+
+Shipped recipes live in `server/internal/agentflow/recipes/{find,apply,outreach}.json`. Find, apply, and outreach are the three lanes. Forks keep the same shape.
+
+Caps travel inside the recipe (`max_shortlist_per_cycle`, `max_applies_per_day`, `max_outreach_touches_per_person`). The agent applies them. A missing wire, browser, or mailbox ends that lane as blocked, with the exact missing thing named.
+
+## Run vs definition
+
+The recipe is the definition. The in-memory `Loop` row is the run: session, `running` / `done` / `blocked` / `ended`, and an optional note. Facts the Hub already knows (shortlist count, a pending job id) ride along as `context`. They do not select the next step.
+
+## MCP
+
+`evaluate_lane` still gates the lane. Find and apply need a browser. Outreach needs a mailbox.
+
+`start_loop` starts a run and returns:
+
+- `loop_id`, `lane`, `status`
+- `instruction` — the compiled recipe (also on `step.instruction`)
+- `graph` — nodes and edges
+- `context` — facts, not a chosen branch
+- `tick` — memory write reminder for this connection
+
+The agent follows `instruction`. It calls `read_skill` when a step says to load a skill, and the job, memory, steer, and people tools when a step names them. It decides every If.
+
+`next_loop` records the agent's own status (`running`, `done`, or `blocked`) plus an optional `note`. A blocked report must name the missing thing. The Hub stores that status and returns the same recipe with fresh context.
+
+`end_loop` still closes the run and may ask whether to skillify a new portal or apply flow.
+
+`read_steers` returns notes saved on `/connect`. Those are extra instructions for the run. A steer typed on a step is already inside the recipe.

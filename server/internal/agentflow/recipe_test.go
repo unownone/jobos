@@ -1,0 +1,55 @@
+package agentflow
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestShippedRecipesCompile(t *testing.T) {
+	raw, err := os.ReadFile("testdata/recipes_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gold map[string]string
+	if err := json.Unmarshal(raw, &gold); err != nil {
+		t.Fatal(err)
+	}
+	for _, lane := range []string{LaneFind, LaneApply, LaneOutreach} {
+		rec := ShippedRecipe(lane)
+		if rec.Lane != lane || len(rec.Nodes) == 0 {
+			t.Fatalf("%s empty %#v", lane, rec)
+		}
+		if problems := ValidateRecipe(rec); len(problems) > 0 {
+			t.Fatalf("%s %v", lane, problems)
+		}
+		got := CompileRecipe(rec).Full
+		if got != gold[lane] {
+			t.Fatalf("%s recipe drifted\nwant prefix %q\ngot prefix %q", lane, clip(gold[lane], 180), clip(got, 180))
+		}
+		if !strings.Contains(got, "You execute it") || !strings.Contains(got, "You decide") {
+			t.Fatalf("%s is not an agent recipe", lane)
+		}
+	}
+}
+
+func TestPlanLoopHandsRecipeNotABranch(t *testing.T) {
+	step := PlanLoop(LaneFind, "loop_1", nil)
+	if step["continue"] != true {
+		t.Fatalf("%#v", step)
+	}
+	if _, ok := step["graph"].(map[string]any); !ok {
+		t.Fatal("missing graph")
+	}
+	if strings.Contains(step["instruction"].(string), "Take YES") {
+		t.Fatal(step["instruction"])
+	}
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}

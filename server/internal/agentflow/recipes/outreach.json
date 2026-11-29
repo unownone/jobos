@@ -1,0 +1,510 @@
+{
+  "id": "outreach",
+  "lane": "outreach",
+  "name": "Outreach",
+  "goal": "A human conversation. Not a spray. Resume PDF on every email.",
+  "must": [
+    "Attach the resume PDF on every email.",
+    "Do not send a naked email if the attachment failed.",
+    "Ask for a short chat.",
+    "No SMS, WhatsApp, or InMail sequences.",
+    "Do not invent a contact."
+  ],
+  "caps": {
+    "max_outreach_touches_per_person": 2
+  },
+  "shipped": true,
+  "nodes": [
+    {
+      "id": "o-start",
+      "kind": "start",
+      "title": "Start",
+      "x": 40,
+      "y": 36,
+      "instruction": "Begin the outreach loop.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-eval",
+      "kind": "ui",
+      "title": "evaluate_lane",
+      "x": 296,
+      "y": 36,
+      "instruction": "Call evaluate_lane with outreach. Outreach needs a connected mailbox. A browser is optional. If the lane is not in the session, ask before adding it.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "evaluate_lane",
+        "args": "outreach"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-can",
+      "kind": "if",
+      "title": "Can outreach run?",
+      "x": 552,
+      "y": 36,
+      "instruction": "Do not send mail you cannot attach a PDF to.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "canOutreach",
+      "condition": "Session includes outreach, and a mailbox is connected",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-block",
+      "kind": "end",
+      "title": "Blocked",
+      "x": 552,
+      "y": 186,
+      "instruction": "Tell the human what is missing. Stop this lane.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "blocked",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-skill",
+      "kind": "skill",
+      "title": "job-outreach",
+      "x": 808,
+      "y": 36,
+      "instruction": "You want a conversation. You do not apply. You do not text. When Hub is up, use a tagged outreach skill for the channel.",
+      "override": "",
+      "must": [],
+      "skill": {
+        "slug": "job-outreach",
+        "tag": "outreach"
+      },
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-mem",
+      "kind": "ui",
+      "title": "Memory and steers",
+      "x": 1064,
+      "y": 36,
+      "instruction": "Recall memory and read steers before sending. Store a person hint only when it would save the next worker a search. Never store an email dump or a token.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "recall_memory",
+        "args": "common + outreach"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-job",
+      "kind": "if",
+      "title": "Job eligible?",
+      "x": 1320,
+      "y": 36,
+      "instruction": "Default is after applied, or when apply_kind is network or outreach_only.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "hasOutreach",
+      "condition": "outreach_ready, applied, or a network / outreach-only target",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-none",
+      "kind": "end",
+      "title": "Nothing to send",
+      "x": 1320,
+      "y": 186,
+      "instruction": "Tell the human. Do not invent a contact.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "blocked",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-research",
+      "kind": "skill",
+      "title": "deep-research",
+      "x": 1576,
+      "y": 36,
+      "instruction": "People-map mode, unless outreach_packet.people already has URLs. Name a real person.",
+      "override": "",
+      "must": [],
+      "skill": {
+        "slug": "deep-research",
+        "tag": "research"
+      },
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-who",
+      "kind": "task",
+      "title": "Pick a person",
+      "x": 1832,
+      "y": 36,
+      "instruction": "Order: recruiter on the posting, hiring manager, teammate in the same function, founder only at a small company. Mega-cap executives are out of scope unless the human asked.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-channel",
+      "kind": "if",
+      "title": "Have an email?",
+      "x": 2088,
+      "y": 36,
+      "instruction": "Email when you have an address. Otherwise a short LinkedIn note. No other channel.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "channelEmail",
+      "condition": "A verified email exists for this person",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-li",
+      "kind": "task",
+      "title": "LinkedIn note",
+      "x": 2088,
+      "y": 186,
+      "instruction": "4 to 7 lines. Ask for a 15-minute chat. No PDF. No InMail blast. Do not scrape the inbox.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-draft",
+      "kind": "skill",
+      "title": "draft-outreach",
+      "x": 2344,
+      "y": 36,
+      "instruction": "Draft only. This skill must not send. If it is not linked, skip it and write the note yourself.",
+      "override": "",
+      "must": [],
+      "skill": {
+        "slug": "draft-outreach",
+        "tag": "outreach"
+      },
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": true,
+      "disabled": false
+    },
+    {
+      "id": "o-email",
+      "kind": "task",
+      "title": "Write the email",
+      "x": 2600,
+      "y": 36,
+      "instruction": "6 to 10 lines. Subject names the company and the role. Who you are, what you applied to, one proof, ask for a 15-minute chat. Attach the resume PDF.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-attach",
+      "kind": "if",
+      "title": "PDF attached?",
+      "x": 2856,
+      "y": 36,
+      "instruction": "A sent email without the resume is a failed touch.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "canAttach",
+      "condition": "The draft tool can attach the PDF",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-naked",
+      "kind": "end",
+      "title": "Do not send",
+      "x": 2856,
+      "y": 186,
+      "instruction": "Do not send. Mark blocked: attachment. Fix the tool call, then retry.",
+      "override": "",
+      "must": [
+        "A sent email without the PDF is a failed touch."
+      ],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "blocked",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-gmail",
+      "kind": "ui",
+      "title": "Gmail draft",
+      "x": 3112,
+      "y": 36,
+      "instruction": "Create the draft with the PDF attached. Send only if a steer says to send. Otherwise leave the draft.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "gmail.create_draft",
+        "args": "attachments filename, application/pdf, base64"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-log",
+      "kind": "ui",
+      "title": "Log the touch",
+      "x": 3368,
+      "y": 36,
+      "instruction": "Write the people row and the touch. Status waiting until a reply. Every send counts toward the cap.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "update_job",
+        "args": "touch, people row, status waiting"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-more",
+      "kind": "if",
+      "title": "Another touch?",
+      "x": 3624,
+      "y": 36,
+      "instruction": "Cap defaults to 2. When the cap is hit, note exhausted and move on. Do not spray.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "moreTouches",
+      "condition": "This person is still under the touch cap",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "o-done",
+      "kind": "end",
+      "title": "Done",
+      "x": 3624,
+      "y": 186,
+      "instruction": "Stop. Report who you wrote and which drafts are waiting.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "done",
+      "optional": false,
+      "disabled": false
+    }
+  ],
+  "edges": [
+    {
+      "id": "o-start:out:o-eval",
+      "from": "o-start",
+      "to": "o-eval",
+      "port": "out"
+    },
+    {
+      "id": "o-eval:out:o-can",
+      "from": "o-eval",
+      "to": "o-can",
+      "port": "out"
+    },
+    {
+      "id": "o-can:yes:o-skill",
+      "from": "o-can",
+      "to": "o-skill",
+      "port": "yes"
+    },
+    {
+      "id": "o-can:no:o-block",
+      "from": "o-can",
+      "to": "o-block",
+      "port": "no"
+    },
+    {
+      "id": "o-skill:out:o-mem",
+      "from": "o-skill",
+      "to": "o-mem",
+      "port": "out"
+    },
+    {
+      "id": "o-mem:out:o-job",
+      "from": "o-mem",
+      "to": "o-job",
+      "port": "out"
+    },
+    {
+      "id": "o-job:yes:o-research",
+      "from": "o-job",
+      "to": "o-research",
+      "port": "yes"
+    },
+    {
+      "id": "o-job:no:o-none",
+      "from": "o-job",
+      "to": "o-none",
+      "port": "no"
+    },
+    {
+      "id": "o-research:out:o-who",
+      "from": "o-research",
+      "to": "o-who",
+      "port": "out"
+    },
+    {
+      "id": "o-who:out:o-channel",
+      "from": "o-who",
+      "to": "o-channel",
+      "port": "out"
+    },
+    {
+      "id": "o-channel:yes:o-draft",
+      "from": "o-channel",
+      "to": "o-draft",
+      "port": "yes"
+    },
+    {
+      "id": "o-channel:no:o-li",
+      "from": "o-channel",
+      "to": "o-li",
+      "port": "no"
+    },
+    {
+      "id": "o-draft:out:o-email",
+      "from": "o-draft",
+      "to": "o-email",
+      "port": "out"
+    },
+    {
+      "id": "o-email:out:o-attach",
+      "from": "o-email",
+      "to": "o-attach",
+      "port": "out"
+    },
+    {
+      "id": "o-attach:yes:o-gmail",
+      "from": "o-attach",
+      "to": "o-gmail",
+      "port": "yes"
+    },
+    {
+      "id": "o-attach:no:o-naked",
+      "from": "o-attach",
+      "to": "o-naked",
+      "port": "no"
+    },
+    {
+      "id": "o-gmail:out:o-log",
+      "from": "o-gmail",
+      "to": "o-log",
+      "port": "out"
+    },
+    {
+      "id": "o-li:out:o-log",
+      "from": "o-li",
+      "to": "o-log",
+      "port": "out"
+    },
+    {
+      "id": "o-log:out:o-more",
+      "from": "o-log",
+      "to": "o-more",
+      "port": "out"
+    },
+    {
+      "id": "o-more:yes:o-who",
+      "from": "o-more",
+      "to": "o-who",
+      "port": "yes"
+    },
+    {
+      "id": "o-more:no:o-done",
+      "from": "o-more",
+      "to": "o-done",
+      "port": "no"
+    }
+  ]
+}

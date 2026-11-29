@@ -19,7 +19,7 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 		}
 		return gin.H{
 			"loop_id": loop.ID, "blocked_on_memory": true, "status": loop.Status,
-			"memory": gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
+			"memory":      gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
 			"instruction": "Write the key fact with write_memory (tags, job_id, company, person_id) or call next_loop with memory_report.nothing_new and a reason. Then continue the task.",
 		}, nil
 	}
@@ -28,6 +28,13 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 		return nil, err
 	}
 	step := agentflow.PlanLoop(loop.Lane, loop.ID, jobs)
+	if loop.Status == "done" || loop.Status == "blocked" {
+		step["status"] = loop.Status
+		step["continue"] = false
+		if loop.Note != "" {
+			step["note"] = loop.Note
+		}
+	}
 	jobID := strAny(step["job_id"])
 	company := strAny(step["company"])
 	if jobID != "" && !containsStr(loop.JobIDs, jobID) {
@@ -38,21 +45,18 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 		return nil, err
 	}
 	loop.LastTickAt = now()
-	if cont, ok := step["continue"].(bool); ok && !cont {
-		if status := strAny(step["status"]); status != "" {
-			loop.Status = status
-		}
-	}
 	s.flow().SaveLoop(loop)
 	use := s.nudgeSkills(c, grant.AccountID, company, jobID)
-	instruction := "Read memory.ranked. Write the share_now fact or report nothing_new. Do the step. Call next_loop. After a break, call next_loop again. When the run is finished, call end_loop."
+	recipe := strAny(step["instruction"])
+	tick := "Read memory.ranked. Write the share_now fact or report nothing_new. Execute the recipe. You decide every If. Call next_loop with status running, done, or blocked. A blocked report names the missing thing. After a break, call next_loop again. When the run is finished, call end_loop."
 	if len(use) > 0 {
-		instruction = "read_skill the playbooks in use_skills before the task. " + instruction
+		tick = "read_skill the playbooks in use_skills before the task. " + tick
 	}
 	return gin.H{
 		"loop": loop, "loop_id": loop.ID, "step": step, "blocked_on_memory": false,
-		"memory": gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
-		"use_skills": use, "instruction": instruction,
+		"memory":     gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
+		"use_skills": use, "instruction": recipe, "tick": tick,
+		"graph": step["graph"], "context": step["context"],
 	}, nil
 }
 

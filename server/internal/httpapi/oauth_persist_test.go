@@ -129,7 +129,20 @@ func TestFindLoopPersistsDoneAtCap(t *testing.T) {
 	_ = mcpToolText(t, ts.URL, access, session, 3, "set_session_lanes", `{"lanes":["find"]}`)
 	_ = mcpToolText(t, ts.URL, access, session, 4, "report_capabilities", `{"browser":true,"email":false}`)
 	started := mcpToolText(t, ts.URL, access, session, 5, "start_loop", `{"lane":"find"}`)
-	if !strings.Contains(started, `"status": "done"`) && !strings.Contains(started, `"status":"done"`) {
-		t.Fatalf("expected stored done loop %s", started)
+	if !strings.Contains(started, `"shortlist_count": 12`) && !strings.Contains(started, `"shortlist_count":12`) {
+		t.Fatalf("expected cap fact %s", started)
+	}
+	if !strings.Contains(started, "You decide") {
+		t.Fatalf("expected recipe %s", started)
+	}
+	var loop struct {
+		LoopID string `json:"loop_id"`
+	}
+	if err := json.Unmarshal([]byte(started), &loop); err != nil || loop.LoopID == "" {
+		t.Fatalf("start_loop %s", started)
+	}
+	reported := mcpToolText(t, ts.URL, access, session, 6, "next_loop", `{"loop_id":"`+loop.LoopID+`","status":"done","note":"shortlist cap","memory_report":{"nothing_new":true,"reason":"cap"}}`)
+	if !strings.Contains(reported, `"status": "done"`) && !strings.Contains(reported, `"status":"done"`) {
+		t.Fatalf("expected agent-reported done %s", reported)
 	}
 }

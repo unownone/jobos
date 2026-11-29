@@ -1,0 +1,541 @@
+{
+  "id": "apply",
+  "lane": "apply",
+  "name": "Apply",
+  "goal": "Submit a few high-quality applications from the packet.",
+  "must": [
+    "Follow the packet URL. Do not improvise another posting.",
+    "Do not invent experience or metrics.",
+    "Save proof before status applied.",
+    "Unknown legal or work-auth answers stop the submit."
+  ],
+  "caps": {
+    "max_applies_per_day": 5
+  },
+  "shipped": true,
+  "nodes": [
+    {
+      "id": "a-start",
+      "kind": "start",
+      "title": "Start",
+      "x": 40,
+      "y": 36,
+      "instruction": "Begin the apply loop.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-eval",
+      "kind": "ui",
+      "title": "evaluate_lane",
+      "x": 296,
+      "y": 36,
+      "instruction": "Call evaluate_lane with apply. Apply needs a browser. If this session does not include apply, ask the human before set_session_lanes.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "evaluate_lane",
+        "args": "apply"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-can",
+      "kind": "if",
+      "title": "Can apply run?",
+      "x": 552,
+      "y": 36,
+      "instruction": "Without a browser, do not submit.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "canApply",
+      "condition": "Session includes apply, and a browser is connected",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-block",
+      "kind": "end",
+      "title": "Blocked",
+      "x": 552,
+      "y": 186,
+      "instruction": "Tell the human what is missing. Do not type an application into chat and call it submitted.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "blocked",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-skill",
+      "kind": "skill",
+      "title": "job-apply",
+      "x": 808,
+      "y": 36,
+      "instruction": "You submit. You do not source. You do not cold-email. When Hub is up, pick the tagged apply skill that matches this packet's ATS or URL.",
+      "override": "",
+      "must": [],
+      "skill": {
+        "slug": "job-apply",
+        "tag": "apply"
+      },
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-mem",
+      "kind": "ui",
+      "title": "Memory and steers",
+      "x": 1064,
+      "y": 36,
+      "instruction": "Recall memory for this employer. Read steers. Fetch the resume PDF if the packet needs it. If there is no candidate profile, stop for /onboarding.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "recall_memory",
+        "args": "company"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-ready",
+      "kind": "if",
+      "title": "Job ready?",
+      "x": 1320,
+      "y": 36,
+      "instruction": "Only take apply_ready, or shortlisted if the human approved it.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "hasJob",
+      "condition": "An open job is apply_ready or applying",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-empty",
+      "kind": "end",
+      "title": "Nothing to apply",
+      "x": 1320,
+      "y": 186,
+      "instruction": "Tell the human. If find is also in this session, start that loop. Do not invent a job.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "blocked",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-claim",
+      "kind": "task",
+      "title": "Claim",
+      "x": 1576,
+      "y": 36,
+      "instruction": "Set owners.apply and status applying before opening a portal.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-get",
+      "kind": "ui",
+      "title": "get_job",
+      "x": 1832,
+      "y": 36,
+      "instruction": "Open the job and read the apply packet. The packet is the only URL you may use.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "get_job",
+        "args": "id"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-packet",
+      "kind": "if",
+      "title": "Packet complete?",
+      "x": 2088,
+      "y": 36,
+      "instruction": "Another person must be able to apply from the packet without this chat.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "packetOk",
+      "condition": "Packet has a URL and numbered steps",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-bounce",
+      "kind": "task",
+      "title": "Packet incomplete",
+      "x": 2088,
+      "y": 186,
+      "instruction": "Set apply_blocked to packet incomplete. Do not guess a URL. Hand it back to find.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-write",
+      "kind": "task",
+      "title": "Write the note",
+      "x": 2344,
+      "y": 36,
+      "instruction": "Specific to this JD and this company. First line is a fact from the posting or research. Two proof bullets from the resume. Close with availability. Half a page or less. If research is shaky, stay with the JD.",
+      "override": "",
+      "must": [
+        "No letter that starts with I am writing to express."
+      ],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-play",
+      "kind": "skill",
+      "title": "playwright-cli",
+      "x": 2600,
+      "y": 36,
+      "instruction": "Drive the packet URL in order. Upload the named PDF. Answer screening questions from the profile only. Easy Apply is allowed in this lane.",
+      "override": "",
+      "must": [],
+      "skill": {
+        "slug": "playwright-cli",
+        "tag": "apply"
+      },
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": true,
+      "disabled": false
+    },
+    {
+      "id": "a-human",
+      "kind": "if",
+      "title": "Needs a human?",
+      "x": 2856,
+      "y": 36,
+      "instruction": "Do not guess a legal answer.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "needsHuman",
+      "condition": "Captcha, government ID, OTP, or an unknown work-auth answer",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-held",
+      "kind": "task",
+      "title": "apply_blocked",
+      "x": 2856,
+      "y": 186,
+      "instruction": "Set apply_blocked with the exact missing thing. Do not pretend you submitted.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-dead",
+      "kind": "if",
+      "title": "Posting dead?",
+      "x": 3112,
+      "y": 36,
+      "instruction": "A dead posting goes back to find. Do not hunt for a similar role.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "postingDead",
+      "condition": "The posting is closed or the URL is dead",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-expired",
+      "kind": "task",
+      "title": "Closed",
+      "x": 3112,
+      "y": 186,
+      "instruction": "Set closed_expired and tell the find loop.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-proof",
+      "kind": "ui",
+      "title": "Save proof",
+      "x": 3368,
+      "y": 36,
+      "instruction": "Record the time, confirmation text or URL, what was uploaded, and the answers. Set status applied. Seed outreach_packet. People can be empty.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": {
+        "tool": "update_job",
+        "args": "proof, status applied, outreach_packet"
+      },
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-cap",
+      "kind": "if",
+      "title": "Under the daily cap?",
+      "x": 3624,
+      "y": 36,
+      "instruction": "If yes, claim the next job. If no, stop.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "underCap",
+      "condition": "Applies today are still under max_applies_per_day",
+      "outcome": "",
+      "optional": false,
+      "disabled": false
+    },
+    {
+      "id": "a-done",
+      "kind": "end",
+      "title": "Done",
+      "x": 3624,
+      "y": 186,
+      "instruction": "Stop. Report what was submitted and what is blocked.",
+      "override": "",
+      "must": [],
+      "skill": null,
+      "ui": null,
+      "conditionKey": "",
+      "condition": "",
+      "outcome": "done",
+      "optional": false,
+      "disabled": false
+    }
+  ],
+  "edges": [
+    {
+      "id": "a-start:out:a-eval",
+      "from": "a-start",
+      "to": "a-eval",
+      "port": "out"
+    },
+    {
+      "id": "a-eval:out:a-can",
+      "from": "a-eval",
+      "to": "a-can",
+      "port": "out"
+    },
+    {
+      "id": "a-can:yes:a-skill",
+      "from": "a-can",
+      "to": "a-skill",
+      "port": "yes"
+    },
+    {
+      "id": "a-can:no:a-block",
+      "from": "a-can",
+      "to": "a-block",
+      "port": "no"
+    },
+    {
+      "id": "a-skill:out:a-mem",
+      "from": "a-skill",
+      "to": "a-mem",
+      "port": "out"
+    },
+    {
+      "id": "a-mem:out:a-ready",
+      "from": "a-mem",
+      "to": "a-ready",
+      "port": "out"
+    },
+    {
+      "id": "a-ready:yes:a-claim",
+      "from": "a-ready",
+      "to": "a-claim",
+      "port": "yes"
+    },
+    {
+      "id": "a-ready:no:a-empty",
+      "from": "a-ready",
+      "to": "a-empty",
+      "port": "no"
+    },
+    {
+      "id": "a-claim:out:a-get",
+      "from": "a-claim",
+      "to": "a-get",
+      "port": "out"
+    },
+    {
+      "id": "a-get:out:a-packet",
+      "from": "a-get",
+      "to": "a-packet",
+      "port": "out"
+    },
+    {
+      "id": "a-packet:yes:a-write",
+      "from": "a-packet",
+      "to": "a-write",
+      "port": "yes"
+    },
+    {
+      "id": "a-packet:no:a-bounce",
+      "from": "a-packet",
+      "to": "a-bounce",
+      "port": "no"
+    },
+    {
+      "id": "a-bounce:out:a-cap",
+      "from": "a-bounce",
+      "to": "a-cap",
+      "port": "out"
+    },
+    {
+      "id": "a-write:out:a-play",
+      "from": "a-write",
+      "to": "a-play",
+      "port": "out"
+    },
+    {
+      "id": "a-play:out:a-human",
+      "from": "a-play",
+      "to": "a-human",
+      "port": "out"
+    },
+    {
+      "id": "a-human:yes:a-held",
+      "from": "a-human",
+      "to": "a-held",
+      "port": "yes"
+    },
+    {
+      "id": "a-human:no:a-dead",
+      "from": "a-human",
+      "to": "a-dead",
+      "port": "no"
+    },
+    {
+      "id": "a-held:out:a-cap",
+      "from": "a-held",
+      "to": "a-cap",
+      "port": "out"
+    },
+    {
+      "id": "a-dead:yes:a-expired",
+      "from": "a-dead",
+      "to": "a-expired",
+      "port": "yes"
+    },
+    {
+      "id": "a-dead:no:a-proof",
+      "from": "a-dead",
+      "to": "a-proof",
+      "port": "no"
+    },
+    {
+      "id": "a-expired:out:a-cap",
+      "from": "a-expired",
+      "to": "a-cap",
+      "port": "out"
+    },
+    {
+      "id": "a-proof:out:a-cap",
+      "from": "a-proof",
+      "to": "a-cap",
+      "port": "out"
+    },
+    {
+      "id": "a-cap:yes:a-claim",
+      "from": "a-cap",
+      "to": "a-claim",
+      "port": "yes"
+    },
+    {
+      "id": "a-cap:no:a-done",
+      "from": "a-cap",
+      "to": "a-done",
+      "port": "no"
+    }
+  ]
+}
