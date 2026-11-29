@@ -163,10 +163,13 @@ export function LoopEditor() {
     setLoops((current) => current.map((item) => (item.id === next.id ? { ...next, shipped: false } : item)));
   }
 
-  function persist(next: Recipe[]) {
-    saveStoredRecipes(next);
-    setSaved(next.map(cloneRecipe));
-    setLoops(next.map(cloneRecipe));
+  function persistLane(next: Recipe) {
+    setLoops((current) => current.map((item) => (item.id === next.id ? next : item)));
+    setSaved((current) => {
+      const updated = current.map((item) => (item.id === next.id ? cloneRecipe(next) : item));
+      saveStoredRecipes(updated);
+      return updated;
+    });
   }
 
   function patchSelected(patch: Partial<RecipeNode>) {
@@ -209,16 +212,16 @@ export function LoopEditor() {
     if (!loop || !confirm) return;
     switch (confirm) {
       case "save":
-        persist(loops.map((item) => (item.id === loop.id ? { ...loop, shipped: false } : item)));
+        persistLane({ ...loop, shipped: false });
         break;
       case "reset": {
         const fresh = shipped.current.find((item) => item.id === lane);
-        if (fresh) persist(loops.map((item) => (item.id === fresh.id ? { ...cloneRecipe(fresh), shipped: true } : item)));
+        if (fresh) persistLane({ ...cloneRecipe(fresh), shipped: true });
         break;
       }
       case "import":
         if (pendingImport) {
-          persist(loops.map((item) => (item.id === pendingImport.id ? pendingImport : item)));
+          persistLane(pendingImport);
           setLane(pendingImport.lane as (typeof LANES)[number]);
           setPendingImport(null);
         }
