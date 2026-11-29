@@ -249,6 +249,7 @@ describe("loops page", () => {
   });
 
   it("opens the loop editor as a Hub page", async () => {
+    const user = userEvent.setup();
     render(
       <MemoryRouter>
         <Loops me={{ actor: "ada", role: "admin" }} />
@@ -258,8 +259,19 @@ describe("loops page", () => {
     expect(screen.getByRole("link", { name: "Skills" })).toHaveAttribute("href", "/admin/skills");
     expect(screen.getByRole("link", { name: "Loops" })).toHaveAttribute("href", "/admin/loops");
     expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
-    await screen.findByRole("button", { name: /evaluate_lane/i });
+    await screen.findByTestId("loop-graph");
+    expect(screen.getAllByRole("button", { name: /evaluate_lane/i }).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Add step" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download graph JSON" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save fork" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Copy recipe" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Recipe" }));
     expect(screen.getByRole("button", { name: "Copy recipe" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reset to shipped" }));
+    expect(screen.getByRole("dialog", { name: "Reset to shipped?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
