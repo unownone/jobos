@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { Board } from "./hub";
+import { Board, Loops } from "./hub";
 import { deferred } from "./test-deferred";
 
 vi.mock("./api", () => ({
@@ -179,5 +179,87 @@ describe("board pending", () => {
       expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
     });
     expect(fetchApi.mock.calls.some((call) => call[0] === `/api/jobs/${JOB.id}/pause` && call[1]?.method === "POST")).toBe(true);
+  });
+
+  it("lists working agents and omits the shared token blob", async () => {
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/dashboard") {
+        return Promise.resolve({
+          connections: 1,
+          working: 1,
+          grants: [{
+            id: "g1",
+            name: "finder-one",
+            live: true,
+            shared: true,
+            agents: [{ name: "finder-one", track: "discovery", working: true }],
+            session: { track: "discovery", lanes: ["find"], loop: { id: "loop_1", lane: "find", status: "running", note: "searching Indeed", job_ids: ["j1"] } },
+          }],
+        });
+      }
+      if (path === "/api/jobs" && (!init || !init.method)) {
+        return Promise.resolve({ jobs: [JOB] });
+      }
+      return Promise.resolve({});
+    });
+    setupBoard();
+    await screen.findByText("finder-one");
+    expect(screen.queryByText("Shared token")).toBeNull();
+    expect(screen.getByText("Working now")).toBeInTheDocument();
+    expect(screen.getByText("find · running")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acme · Engineer" })).toBeInTheDocument();
+  });
+});
+
+const FIND_RECIPE = {
+  id: "find",
+  lane: "find",
+  name: "Find",
+  goal: "A shortlist with reproducible apply packets. No applications.",
+  must: ["Never Easy Apply."],
+  caps: { max_shortlist_per_cycle: 12 },
+  shipped: true,
+  nodes: [
+    { id: "f-start", kind: "start", title: "Start", x: 0, y: 0, instruction: "Begin.", override: "", must: [], skill: null, ui: null, conditionKey: "", condition: "", outcome: "", optional: false, disabled: false },
+    { id: "f-eval", kind: "ui", title: "evaluate_lane", x: 100, y: 0, instruction: "Call evaluate_lane.", override: "", must: [], skill: null, ui: { tool: "evaluate_lane", args: "find" }, conditionKey: "", condition: "", outcome: "", optional: false, disabled: false },
+  ],
+  edges: [{ id: "f-start:out:f-eval", from: "f-start", to: "f-eval", port: "out" }],
+};
+
+describe("loops page", () => {
+  beforeEach(() => {
+    fetchApi.mockReset();
+    fetchApi.mockImplementation((path) => {
+      if (path === "/api/candidate/status") return Promise.resolve({ onboarded: true });
+      if (path === "/api/loops/recipes") {
+        return Promise.resolve({
+          recipes: [
+            FIND_RECIPE,
+            { ...FIND_RECIPE, id: "apply", lane: "apply", name: "Apply" },
+            { ...FIND_RECIPE, id: "outreach", lane: "outreach", name: "Outreach" },
+          ],
+        });
+      }
+      if (typeof path === "string" && path.startsWith("/api/registry/skills")) {
+        return Promise.resolve({ skills: [{ id: "s1", slug: "job-discovery", name: "job-discovery", tags: ["source"] }], total: 1 });
+      }
+      return Promise.resolve({});
+    });
+  });
+
+  it("opens the loop editor as a Hub page", async () => {
+    render(
+      <MemoryRouter>
+        <Loops me={{ actor: "ada", role: "admin" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("loop-editor")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Skills" })).toHaveAttribute("href", "/admin/skills");
+    expect(screen.getByRole("link", { name: "Loops" })).toHaveAttribute("href", "/admin/loops");
+    expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
+    await screen.findByRole("button", { name: /evaluate_lane/i });
+    expect(screen.getByRole("button", { name: "Add step" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy recipe" })).toBeInTheDocument();
   });
 });

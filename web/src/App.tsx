@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import {
   AdminSignup,
   Board,
@@ -8,6 +8,7 @@ import {
   Invites,
   Join,
   Login,
+  Loops,
   Memory,
   Onboarding,
   Skills,
@@ -25,6 +26,8 @@ export default function App() {
       <Route path="/join/:id" element={<Join />} />
       <Route path="/home" element={<Gate>{(me) => <Home me={me} />}</Gate>} />
       <Route path="/board" element={<Gate>{(me) => <Board me={me} />}</Gate>} />
+      <Route path="/loops" element={<Navigate to="/admin/loops" replace />} />
+      <Route path="/admin/loops" element={<Gate>{(me) => <Loops me={me} />}</Gate>} />
       <Route path="/onboarding" element={<Gate>{(me) => <Onboarding me={me} />}</Gate>} />
       <Route path="/admin" element={<Gate>{(me) => <Invites me={me} />}</Gate>} />
       <Route path="/admin/users" element={<Gate>{(me) => <Users me={me} />}</Gate>} />

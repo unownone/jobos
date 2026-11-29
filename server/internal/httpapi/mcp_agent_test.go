@@ -109,6 +109,16 @@ func TestAgentMCPConnect(t *testing.T) {
 	if !strings.Contains(identBody, "finder-one") {
 		t.Fatalf("identify %s", identBody)
 	}
+	statusAfter, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/agent/status", nil)
+	statusAfter.Header.Set("X-CSRF", csrf)
+	resAfter, err := client.Do(statusAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterBody := readBody(resAfter)
+	if !strings.Contains(afterBody, `"lane":"find"`) && !strings.Contains(afterBody, `"lane": "find"`) {
+		t.Fatalf("status missing current loop %s", afterBody)
+	}
 	ident2Body := mcpToolText(t, ts.URL, access, session, 7, "identify", `{"name":"apply-two","track":"application"}`)
 	if !strings.Contains(ident2Body, `"shared": true`) && !strings.Contains(ident2Body, `"shared":true`) {
 		t.Fatalf("shared grant %s", ident2Body)

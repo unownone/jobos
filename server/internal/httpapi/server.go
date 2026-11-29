@@ -164,6 +164,7 @@ func (s *Server) Router() *gin.Engine {
 	authed.GET("/api/presence", s.listPresence)
 	authed.GET("/api/presence/:id", s.getPresence)
 	authed.GET("/api/users", s.listUsers)
+	authed.GET("/api/loops/recipes", s.listLoopRecipes)
 	authed.GET("/api/registry/skills", s.listSkills)
 	authed.GET("/api/registry/skills/:id", s.getSkill)
 	authed.PATCH("/api/registry/skills/:id", s.patchSkill)
@@ -858,6 +859,7 @@ func (s *Server) meta(c *gin.Context) {
 		"streams":             gin.H{"sse": "/api/stream", "websocket": "/ws"},
 		"candidate_onboarded": s.onboarded(c, p.AccountID),
 		"registry":            "/api/registry/skills",
+		"loops":               "/api/loops/recipes",
 	})
 }
 

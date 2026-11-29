@@ -216,24 +216,43 @@ func (f *Flow) LiveStatus(accountID string) map[string]any {
 		if live {
 			connections++
 		}
-		var named []AgentIdentity
+		var named []map[string]any
 		for _, a := range f.agents {
 			if a.GrantID != grant.ID {
 				continue
 			}
-			named = append(named, a)
-			if a.LastWorkAt >= cutoff {
+			busy := a.LastWorkAt >= cutoff
+			if busy {
 				working++
 			}
+			named = append(named, map[string]any{
+				"name": a.Name, "track": a.Track, "last_seen": a.LastSeen, "last_work_at": a.LastWorkAt, "working": busy,
+			})
 		}
 		item := map[string]any{
 			"id": grant.ID, "name": grant.ClientName, "client_name": grant.ClientName,
 			"scope": grant.Scope, "last_used_at": grant.LastUsedAt, "refresh_expires_at": grant.RefreshExpiresAt,
-			"live": live, "shared": len(named) > 1, "agents": named,
+			"live": live, "agents": named,
 		}
 		if grant.SessionID != "" {
 			if session, ok := f.sessions[grant.SessionID]; ok {
-				item["session"] = map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track}
+				sess := map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track, "agent_name": session.AgentName}
+				var current Loop
+				for _, loop := range f.loops {
+					if loop.SessionID != session.ID || loop.Status == "ended" {
+						continue
+					}
+					if current.ID == "" || loop.LastTickAt >= current.LastTickAt {
+						current = loop
+					}
+				}
+				if current.ID != "" {
+					sess["loop"] = map[string]any{
+						"id": current.ID, "lane": current.Lane, "status": current.Status,
+						"note": current.Note, "job_ids": current.JobIDs,
+					}
+				}
+				item["session"] = sess
 			}
 		}
 		grants = append(grants, item)

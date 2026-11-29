@@ -237,6 +237,7 @@ func (s *Server) onboarding(c *gin.Context) {
 		"candidate":          gin.H{"present": source == "blob", "source": source, "resume_url": resumeURL},
 		"catalog_updated_at": catalogUpdated(s.Cfg.RepoRoot),
 		"registry":           "/api/registry/skills", "mcp_registry": "/api/registry/mcps",
+		"loops":              "/api/loops/recipes",
 	})
 }
 
