@@ -106,6 +106,7 @@ describe("board pending", () => {
     jobLoads[jobLoads.length - 1].resolve({ jobs: [JOB] });
     await screen.findByText("Acme");
     await user.click(screen.getByText("Acme"));
+    await user.click(screen.getByRole("button", { name: "Edit job" }));
     const save = screen.getByRole("button", { name: "Save" });
     await user.click(save);
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
@@ -135,6 +136,7 @@ describe("board pending", () => {
     jobLoads[jobLoads.length - 1].resolve({ jobs: [JOB] });
     await screen.findByText("Acme");
     await user.click(screen.getByText("Acme"));
+    await user.click(screen.getByRole("button", { name: "Edit job" }));
     await user.click(screen.getByRole("button", { name: "Resume" }));
     expect(screen.getByRole("button", { name: "Resuming…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
