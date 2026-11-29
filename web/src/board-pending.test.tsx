@@ -219,7 +219,9 @@ describe("loops page", () => {
         <Loops me={{ actor: "ada", role: "admin" }} />
       </MemoryRouter>,
     );
-    expect(screen.getByTitle("Loop editor")).toHaveAttribute("src", "/loop-editor.html");
-    expect(screen.getByRole("link", { name: "Loops" })).toHaveAttribute("href", "/loops");
+    expect(screen.getByTestId("loop-editor")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Skills" })).toHaveAttribute("href", "/admin/skills");
+    expect(screen.getByRole("link", { name: "Loops" })).toHaveAttribute("href", "/admin/loops");
+    expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
   });
 });

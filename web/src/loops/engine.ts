@@ -1,371 +1,13 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>jobOS loop editor</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700&family=Red+Hat+Mono:wght@500&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
-  :root {
-    color-scheme: dark;
-    --bg: #0b1220;
-    --panel: #172033;
-    --panel-2: #101827;
-    --line: rgba(224, 153, 45, 0.32);
-    --ink: #f3eee3;
-    --muted: #cbb892;
-    --accent: #e0992d;
-    --accent-hot: #f3bc5a;
-    --good: #3f9d7a;
-    --bad: #c45c4a;
-    --font-display: "Big Shoulders Display", "Arial Narrow", sans-serif;
-    --font-sans: "Red Hat Text", "Segoe UI", sans-serif;
-    --font-mono: "Red Hat Mono", ui-monospace, monospace;
+// @ts-nocheck
+export function mountLoopEditor(root) {
+  root.id = "app";
+  root.classList.add("loop-app");
+  root.innerHTML = "<header id=\"top\">\n    <div id=\"switcher\"></div>\n    <p id=\"goal\"></p>\n    <div class=\"top-actions\">\n      <button type=\"button\" class=\"quiet\" id=\"fit\">Fit</button>\n      <button type=\"button\" class=\"quiet\" id=\"undo\">Undo</button>\n      <button type=\"button\" class=\"quiet\" id=\"export\">Export</button>\n      <button type=\"button\" class=\"quiet\" id=\"import-btn\">Import</button>\n      <input id=\"import\" type=\"file\" accept=\"application/json\" hidden>\n    </div>\n  </header>\n  <div id=\"main\">\n    <aside id=\"left\">\n      <p class=\"lede\">Drag a step to move it. Click it to edit the instruction. Delete removes it. Drag an AI task onto the canvas to add one. The agent reads the recipe. This page does not run it.</p>\n      <h2>This loop</h2>\n      <div id=\"step-list\"></div>\n      <h2>AI tasks</h2>\n      <div id=\"task-list\"></div>\n      <h2>Blank steps</h2>\n      <div id=\"add-kind\"></div>\n      <h2>Skills</h2>\n      <input id=\"skill-filter\" placeholder=\"Filter skills\" autocomplete=\"off\">\n      <div id=\"skill-list\"></div>\n      <h2>UI calls</h2>\n      <div id=\"call-list\"></div>\n    </aside>\n    <div id=\"viewport\">\n      <div id=\"world\">\n        <svg id=\"edges\"></svg>\n        <div id=\"nodes\"></div>\n      </div>\n      <div id=\"selection-bar\" hidden>\n        <span id=\"selection-name\"></span>\n        <button type=\"button\" id=\"selection-edit\">Edit</button>\n        <button type=\"button\" class=\"quiet\" id=\"selection-undo\">Undo</button>\n        <button type=\"button\" class=\"danger\" id=\"selection-delete\">Delete</button>\n      </div>\n      <div class=\"nudge\">\n        <button type=\"button\" class=\"quiet\" id=\"pan-left\">Earlier</button>\n        <button type=\"button\" class=\"quiet\" id=\"pan-right\">Later</button>\n      </div>\n      <div class=\"hud\">Drag a step to move it. Drag empty canvas to pan. Earlier and Later move along the loop. Drag a colored port to rewire. Scroll moves along the loop. Ctrl+scroll zooms.</div>\n      <div class=\"zoom\">\n        <button type=\"button\" class=\"quiet\" id=\"zout\" aria-label=\"Zoom out\">−</button>\n        <button type=\"button\" class=\"quiet\" id=\"zin\" aria-label=\"Zoom in\">+</button>\n        <span id=\"zlabel\">100%</span>\n      </div>\n    </div>\n    <aside id=\"right\">\n      <div class=\"tabs\">\n        <button type=\"button\" data-tab=\"step\" class=\"on\">Step</button>\n        <button type=\"button\" data-tab=\"run\">Recipe</button>\n      </div>\n      <div id=\"pane-step\" class=\"pane on\"></div>\n      <div id=\"pane-run\" class=\"pane\">\n        <p class=\"lede\">Hand this to the agent. The agent executes it. Computation stays on the agent.</p>\n        <div class=\"walk-actions\">\n          <button type=\"button\" class=\"primary\" id=\"copy-recipe\">Copy recipe</button>\n        </div>\n        <div id=\"trace\"></div>\n      </div>\n    </aside>\n  </div>\n  <nav id=\"mobile-nav\">\n    <button type=\"button\" data-surface=\"canvas\" class=\"on\">Canvas</button>\n    <button type=\"button\" data-surface=\"add\">Add</button>\n    <button type=\"button\" data-surface=\"edit\">Edit</button>\n  </nav>";
+  function q(id) {
+    if (id === "app") return root;
+    return root.querySelector("#" + CSS.escape(id));
   }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body {
-    min-width: 1100px;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: var(--font-sans);
-    font-size: 14px;
-    line-height: 1.45;
-  }
-  button, input, textarea, select { font: inherit; color: inherit; }
-  button {
-    background: var(--accent);
-    color: #1a1408;
-    border: 1px solid transparent;
-    border-radius: 2px;
-    padding: 0.4rem 0.65rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
-  button.danger { background: transparent; color: var(--bad); border-color: rgba(196, 92, 74, 0.7); }
-  button.on { box-shadow: inset 0 -2px 0 var(--accent); }
-  button:disabled { opacity: 0.4; cursor: default; }
-  #app { height: 100%; display: grid; grid-template-rows: 58px 1fr; }
-  #top {
-    display: grid;
-    grid-template-columns: 200px auto minmax(0, 1fr) auto;
-    gap: 16px;
-    align-items: center;
-    padding: 0 14px;
-    border-bottom: 1px solid var(--line);
-    background: var(--panel-2);
-  }
-  .brand {
-    font-family: var(--font-display);
-    font-size: 28px;
-    letter-spacing: 0.04em;
-    line-height: 1;
-  }
-  .brand span { color: var(--accent); font-weight: 600; }
-  #switcher { display: flex; gap: 6px; align-items: center; overflow: auto; }
-  #switcher button { background: transparent; color: var(--muted); border-color: transparent; }
-  #switcher button.on { color: var(--ink); }
-  #switcher button.dirty::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--accent); }
-  #goal {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12px;
-    max-width: 420px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .top-actions { display: flex; gap: 8px; align-items: center; }
-  #main { display: grid; grid-template-columns: 268px 1fr 372px; min-height: 0; }
-  #left, #right { min-height: 0; overflow: auto; background: var(--panel-2); }
-  #left { border-right: 1px solid var(--line); padding: 14px 14px 28px; }
-  #right { border-left: 1px solid var(--line); display: flex; flex-direction: column; }
-  h2 {
-    margin: 16px 0 8px;
-    font-family: var(--font-display);
-    font-size: 18px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-  }
-  .lede { margin: 0; color: var(--muted); font-size: 13px; }
-  .row-btn, .pal-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    align-items: center;
-    width: 100%;
-    margin: 0 0 6px;
-    padding: 7px 8px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    color: var(--ink);
-    text-align: left;
-    font-weight: 500;
-  }
-  .pal-row { cursor: grab; }
-  .pal-row span { flex: 1; min-width: 0; }
-  .pal-row small, .row-btn small { color: var(--muted); font-family: var(--font-mono); font-size: 11px; flex: none; }
-  .pal-row button, .row-btn button { flex: none; }
-  .pal-row button, .row-btn button { padding: 0.2rem 0.45rem; }
-  #skill-filter, .field input, .field textarea, .field select {
-    width: 100%;
-    background: #100e0b;
-    border: 1px solid var(--line);
-    border-radius: 2px;
-    padding: 8px;
-  }
-  #skill-filter { margin-bottom: 8px; }
-  #viewport { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #0b1220; background-image: radial-gradient(rgba(243, 238, 227, 0.14) 1px, transparent 1px); background-size: 22px 22px; cursor: grab; }
-  #viewport.panning { cursor: grabbing; }
-  #world { position: absolute; left: 0; top: 0; width: 8000px; height: 3600px; transform-origin: 0 0; }
-  #edges { position: absolute; inset: 0; width: 8000px; height: 3600px; overflow: visible; z-index: 1; pointer-events: none; }
-  #nodes { position: absolute; inset: 0; z-index: 2; }
-  .wire { fill: none; stroke: rgba(243, 238, 227, 0.7); stroke-width: 2; pointer-events: none; }
-  .wire.taken { stroke: var(--accent); stroke-width: 2.6; }
-  .wire.back { stroke-dasharray: 5 6; }
-  .wire.selected { stroke: var(--accent-hot); }
-  .wire.preview { stroke: var(--accent-hot); stroke-dasharray: 4 4; }
-  .wire-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; }
-  .wire-label { fill: var(--muted); font-size: 11px; font-family: var(--font-mono); pointer-events: none; }
-  .node {
-    position: absolute;
-    width: 214px;
-    height: 86px;
-    padding: 8px 12px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 2px;
-    cursor: grab;
-    user-select: none;
-    touch-action: none;
-  }
-  .node.dragging { cursor: grabbing; z-index: 5; }
-  .node-delete {
-    display: none;
-    position: absolute;
-    top: -30px;
-    right: 0;
-    z-index: 4;
-    background: #1a1408;
-    color: var(--bad);
-    border: 1px solid rgba(196, 92, 74, 0.7);
-  }
-  .node.selected .node-delete { display: block; }
-  .node.kind-start .node-delete { display: none !important; }
-  .node.selected { border-color: var(--accent); }
-  .node.is-current { border-color: var(--accent); background: #243044; }
-  .node.is-next { outline: 1px dashed var(--accent); outline-offset: 2px; }
-  .node.dim { opacity: 0.38; }
-  .node.is-off { opacity: 0.5; border-style: dashed; }
-  .node.kind-end[data-outcome="blocked"] { border-color: rgba(196, 92, 74, 0.75); }
-  .node.kind-end[data-outcome="done"] { border-color: rgba(63, 157, 122, 0.75); }
-  .kicker { display: flex; justify-content: space-between; gap: 6px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
-  .node.kind-ui .kicker { color: var(--good); }
-  .node.kind-if { padding-right: 34px; }
-  .node.kind-if .kicker { color: var(--accent-hot); }
-  .node.kind-end .kicker { color: var(--muted); }
-  .node-title { margin-top: 3px; font-weight: 600; font-size: 14px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .node-sub { margin-top: 3px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .port { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); border: 2px solid var(--bg); padding: 0; }
-  .port.in { left: -7px; top: 37px; }
-  .port.out { right: -7px; top: 37px; background: var(--accent); }
-  .port.yes { right: -7px; top: 22px; background: var(--good); }
-  .port.no { right: -7px; top: 56px; background: var(--bad); }
-  .port-label { position: absolute; right: 12px; font-family: var(--font-mono); font-size: 10px; color: var(--muted); pointer-events: none; }
-  .port-label.yes { top: 16px; }
-  .port-label.no { top: 54px; }
-  .hud, .zoom, #selection-bar, .nudge { position: absolute; z-index: 3; }
-  .hud { left: 12px; bottom: 12px; max-width: 520px; color: var(--muted); font-size: 12px; background: rgba(16, 24, 39, 0.92); border: 1px solid var(--line); padding: 8px 10px; }
-  #selection-bar { top: 12px; left: 12px; display: flex; gap: 8px; align-items: center; max-width: calc(100% - 220px); background: rgba(16, 24, 39, 0.96); border: 1px solid var(--line); padding: 8px 10px; }
-  #selection-bar[hidden] { display: none; }
-  #selection-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .nudge { top: 12px; right: 12px; display: flex; gap: 6px; }
-  #viewport.drop-target { box-shadow: inset 0 0 0 2px var(--accent); }
-  #drag-ghost { position: fixed; z-index: 30; pointer-events: none; background: var(--panel); color: var(--ink); border: 1px solid var(--accent); padding: 8px 10px; font-weight: 600; }
-  .step-row { display: flex; gap: 6px; align-items: center; margin: 0 0 4px; }
-  .step-row > button:first-child { flex: 1; text-align: left; background: transparent; color: var(--ink); border-color: transparent; padding: 4px 2px; }
-  .step-row.on > button:first-child { color: var(--accent-hot); }
-  #step-list { max-height: 200px; overflow: auto; margin-bottom: 4px; }
-  .zoom { right: 12px; bottom: 12px; display: flex; gap: 6px; align-items: center; }
-  .zoom span { color: var(--muted); font-family: var(--font-mono); font-size: 12px; min-width: 42px; }
-  .tabs { display: flex; border-bottom: 1px solid var(--line); }
-  .tabs button { flex: 1; background: transparent; color: var(--muted); border: 0; border-radius: 0; padding: 10px; }
-  .tabs button.on { color: var(--ink); }
-  .pane { display: none; min-height: 0; overflow: auto; padding: 12px 14px 24px; }
-  .pane.on { display: block; }
-  .field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
-  .field > span, .section-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-  textarea { min-height: 92px; resize: vertical; line-height: 1.45; }
-  .check { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; color: var(--ink); }
-  .check input { accent-color: var(--accent); }
-  .must-row { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
-  .must-row span { flex: 1; min-width: 0; }
-  .must-row button { flex: none; }
-  .quote { margin: 0 0 12px; padding: 8px 10px; border-left: 2px solid var(--accent); color: var(--muted); font-size: 13px; }
-  #derived { margin: 4px 0 10px; color: var(--accent-hot); font-size: 13px; }
-  .walk-actions { display: flex; gap: 6px; margin: 0 0 12px; }
-  .hero { border: 1px solid var(--line); background: var(--panel); padding: 10px; margin: 0 0 10px; }
-  .hero h3 { margin: 4px 0; font-size: 16px; }
-  .hero pre, .past pre, details pre {
-    white-space: pre-wrap;
-    margin: 8px 0 0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  .past button { display: block; width: 100%; text-align: left; background: transparent; color: var(--muted); border-color: transparent; padding: 4px 0; }
-  #recipe-intro { white-space: pre-wrap; font-family: var(--font-mono); font-size: 12px; line-height: 1.45; color: var(--muted); margin: 0 0 12px; }
-  .recipe-step { display: block; width: 100%; text-align: left; white-space: pre-wrap; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 2px; margin: 0 0 8px; padding: 8px 10px; font-family: var(--font-mono); font-size: 12px; font-weight: 500; line-height: 1.45; }
-  .recipe-step.on { border-color: var(--accent); }
-  .status { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
-  .status.bad { color: var(--bad); }
-  .status.good { color: var(--good); }
-  #health { background: var(--bad); color: #1a1408; padding: 8px 12px; font-weight: 600; }
-  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
-  .num { max-width: 120px; }
-  #mobile-nav { display: none; }
-  @media (max-width: 899px) {
-    html, body { height: 100dvh; }
-    body { min-width: 0; font-size: 16px; }
-    button, .pal-row button, .row-btn, #mobile-nav button, #selection-bar button, .nudge button, .zoom button, .step-row button {
-      min-height: 44px;
-    }
-    .pal-row button, .row-btn button { padding: 0.45rem 0.7rem; }
-    #app {
-      height: 100dvh;
-      grid-template-rows: auto 1fr 52px;
-    }
-    #top {
-      grid-template-columns: 1fr auto;
-      gap: 8px;
-      padding: 8px 10px;
-    }
-    #goal { display: none; }
-    .brand { font-size: 22px; }
-    .top-actions { grid-column: 1 / -1; }
-    #main {
-      grid-template-columns: 1fr;
-      min-height: 0;
-    }
-    #left, #right {
-      display: none;
-      border: 0;
-      position: relative;
-      z-index: 4;
-    }
-    #app[data-surface="add"] #left { display: block; }
-    #app[data-surface="edit"] #right { display: flex; }
-    #app[data-surface="add"] #viewport,
-    #app[data-surface="edit"] #viewport { display: none; }
-    #viewport { touch-action: none; }
-    .hud { display: none; }
-    #selection-bar {
-      left: 8px;
-      right: 8px;
-      max-width: none;
-      top: auto;
-      bottom: 8px;
-    }
-    .nudge { top: auto; bottom: 56px; right: 8px; flex-direction: column; }
-    .zoom { bottom: 56px; }
-    .port { width: 22px; height: 22px; }
-    .port.in { left: -12px; top: 32px; }
-    .port.out { right: -12px; top: 32px; }
-    .port.yes { right: -12px; top: 16px; }
-    .port.no { right: -12px; top: 52px; }
-    #step-list { max-height: none; }
-    #mobile-nav {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      border-top: 1px solid var(--line);
-      background: var(--panel-2);
-    }
-    #mobile-nav button {
-      background: transparent;
-      color: var(--muted);
-      border: 0;
-      border-radius: 0;
-    }
-    #mobile-nav button.on { color: var(--ink); box-shadow: inset 0 2px 0 var(--accent); }
-  }
-</style>
-</head>
-<body>
-<div id="app">
-  <header id="top">
-    <div class="brand">jobOS <span>Loops</span></div>
-    <div id="switcher"></div>
-    <p id="goal"></p>
-    <div class="top-actions">
-      <button type="button" class="quiet" id="fit">Fit</button>
-      <button type="button" class="quiet" id="undo">Undo</button>
-      <button type="button" class="quiet" id="export">Export</button>
-      <button type="button" class="quiet" id="import-btn">Import</button>
-      <input id="import" type="file" accept="application/json" hidden>
-    </div>
-  </header>
-  <div id="main">
-    <aside id="left">
-      <p class="lede">Drag a step to move it. Click it to edit the instruction. Delete removes it. Drag an AI task onto the canvas to add one. The agent reads the recipe. This page does not run it.</p>
-      <h2>This loop</h2>
-      <div id="step-list"></div>
-      <h2>AI tasks</h2>
-      <div id="task-list"></div>
-      <h2>Blank steps</h2>
-      <div id="add-kind"></div>
-      <h2>Skills</h2>
-      <input id="skill-filter" placeholder="Filter skills" autocomplete="off">
-      <div id="skill-list"></div>
-      <h2>UI calls</h2>
-      <div id="call-list"></div>
-    </aside>
-    <div id="viewport">
-      <div id="world">
-        <svg id="edges"></svg>
-        <div id="nodes"></div>
-      </div>
-      <div id="selection-bar" hidden>
-        <span id="selection-name"></span>
-        <button type="button" id="selection-edit">Edit</button>
-        <button type="button" class="quiet" id="selection-undo">Undo</button>
-        <button type="button" class="danger" id="selection-delete">Delete</button>
-      </div>
-      <div class="nudge">
-        <button type="button" class="quiet" id="pan-left">Earlier</button>
-        <button type="button" class="quiet" id="pan-right">Later</button>
-      </div>
-      <div class="hud">Drag a step to move it. Drag empty canvas to pan. Earlier and Later move along the loop. Drag a colored port to rewire. Scroll moves along the loop. Ctrl+scroll zooms.</div>
-      <div class="zoom">
-        <button type="button" class="quiet" id="zout" aria-label="Zoom out">−</button>
-        <button type="button" class="quiet" id="zin" aria-label="Zoom in">+</button>
-        <span id="zlabel">100%</span>
-      </div>
-    </div>
-    <aside id="right">
-      <div class="tabs">
-        <button type="button" data-tab="step" class="on">Step</button>
-        <button type="button" data-tab="run">Recipe</button>
-      </div>
-      <div id="pane-step" class="pane on"></div>
-      <div id="pane-run" class="pane">
-        <p class="lede">Hand this to the agent. The agent executes it. Computation stays on the agent.</p>
-        <div class="walk-actions">
-          <button type="button" class="primary" id="copy-recipe">Copy recipe</button>
-        </div>
-        <div id="trace"></div>
-      </div>
-    </aside>
-  </div>
-  <nav id="mobile-nav">
-    <button type="button" data-surface="canvas" class="on">Canvas</button>
-    <button type="button" data-surface="add">Add</button>
-    <button type="button" data-surface="edit">Edit</button>
-  </nav>
-</div>
-<script>
+
 const NODE_W = 214;
 const NODE_H = 86;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -1060,7 +702,7 @@ function snap(v) {
 
 function applyCam() {
   world.style.transform = "translate(" + state.cam.x + "px," + state.cam.y + "px) scale(" + state.cam.k + ")";
-  const label = document.getElementById("zlabel");
+  const label = q("zlabel");
   if (label) label.textContent = Math.round(state.cam.k * 100) + "%";
 }
 
@@ -1210,12 +852,12 @@ const state = {
 };
 if (!state.loops.some((l) => l.id === state.activeId)) state.activeId = state.loops[0].id;
 
-const viewport = document.getElementById("viewport");
-const world = document.getElementById("world");
+const viewport = q("viewport");
+const world = q("world");
 let gesture = null;
 
 function renderSwitcher() {
-  const root = document.getElementById("switcher");
+  const root = q("switcher");
   root.replaceChildren();
   for (const loop of state.loops) {
     const btn = document.createElement("button");
@@ -1238,7 +880,7 @@ function renderSwitcher() {
 function renderGoal() {
   const loop = active();
   const problems = validate(loop);
-  const goal = document.getElementById("goal");
+  const goal = q("goal");
   goal.textContent = problems.length ? problems[0] : loop.goal;
   goal.style.color = problems.length ? "var(--bad)" : "var(--muted)";
 }
@@ -1323,7 +965,7 @@ function updateNode(el, step) {
 }
 
 function syncNodes() {
-  const root = document.getElementById("nodes");
+  const root = q("nodes");
   const seen = new Set();
   for (const step of active().nodes) {
     seen.add(step.id);
@@ -1342,7 +984,7 @@ function syncNodes() {
 }
 
 function drawEdges() {
-  const svg = document.getElementById("edges");
+  const svg = q("edges");
   svg.replaceChildren();
   const taken = new Set((state.walk ? state.walk.hops : []).map((h) => h.from + ":" + h.port + ":" + h.to));
   for (const edge of active().edges) {
@@ -1408,7 +1050,7 @@ function armOnce(el) {
 }
 
 function refreshPreview() {
-  const pre = document.getElementById("steer-preview");
+  const pre = q("steer-preview");
   if (!pre || !state.selected || state.selected.type !== "node") return;
   const step = byId(state.selected.id);
   if (!step) return;
@@ -1440,7 +1082,7 @@ function renderMust(list, host) {
 }
 
 function renderInspector() {
-  const root = document.getElementById("pane-step");
+  const root = q("pane-step");
   root.replaceChildren();
   const loop = active();
   const selected = state.selected;
@@ -1490,7 +1132,7 @@ function renderInspector() {
   armOnce(title);
   title.addEventListener("input", () => {
     step.title = title.value;
-    updateNode(document.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]'), step);
+    updateNode(root.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]'), step);
     persistSoon();
     renderSwitcher();
     renderStepList();
@@ -1537,7 +1179,7 @@ function renderInspector() {
   instruction.addEventListener("input", () => {
     step.instruction = instruction.value;
     refreshPreview();
-    updateNode(document.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]'), step);
+    updateNode(root.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]'), step);
     persistSoon();
   });
   root.appendChild(field("What the agent must do", instruction));
@@ -1550,7 +1192,7 @@ function renderInspector() {
     override.addEventListener("input", () => {
       step.override = override.value;
       refreshPreview();
-      updateNode(document.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]'), step);
+      updateNode(root.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]'), step);
       persistSoon();
       renderSwitcher();
     });
@@ -1644,7 +1286,7 @@ function renderInspector() {
     armOnce(condition);
     condition.addEventListener("input", () => {
       step.condition = condition.value;
-      updateNode(document.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]'), step);
+      updateNode(root.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]'), step);
       persistSoon();
     });
     root.appendChild(field("Yes when", condition));
@@ -1871,7 +1513,7 @@ function forkLoop() {
 }
 
 function renderScenario() {
-  const root = document.getElementById("scenario");
+  const root = q("scenario");
   if (!root) return;
   const loop = active();
   root.replaceChildren();
@@ -1924,7 +1566,7 @@ function scenarioControl(item) {
 function derived() {
   const loop = active();
   const s = state.scenario;
-  const el = document.getElementById("derived");
+  const el = q("derived");
   if (!el) return;
   if (loop.lane === "find") {
     el.textContent = "Can run: " + (flag(loop, s, "canFind") ? "yes" : "no") + ". Stop after this pass: " + (flag(loop, s, "stopFind") ? "yes" : "no") + ".";
@@ -1938,9 +1580,9 @@ function derived() {
 }
 
 function showTab() {
-  document.getElementById("pane-step").classList.toggle("on", state.tab === "step");
-  document.getElementById("pane-run").classList.toggle("on", state.tab === "run");
-  for (const btn of document.querySelectorAll(".tabs button")) btn.classList.toggle("on", btn.dataset.tab === state.tab);
+  q("pane-step").classList.toggle("on", state.tab === "step");
+  q("pane-run").classList.toggle("on", state.tab === "run");
+  for (const btn of root.querySelectorAll(".tabs button")) btn.classList.toggle("on", btn.dataset.tab === state.tab);
 }
 
 function statusClass(status) {
@@ -2018,7 +1660,7 @@ function compileRecipe(loop) {
 }
 
 function renderRecipe() {
-  const root = document.getElementById("trace");
+  const root = q("trace");
   if (!root) return;
   const compiled = compileRecipe(active());
   const stick = root.scrollTop;
@@ -2050,7 +1692,7 @@ function renderRecipe() {
 function copyRecipe() {
   const text = compileRecipe(active()).full;
   const done = () => {
-    const btn = document.getElementById("copy-recipe");
+    const btn = q("copy-recipe");
     if (!btn) return;
     const previous = btn.textContent;
     btn.textContent = "Copied";
@@ -2074,8 +1716,8 @@ function renderTrace() {
 }
 
 function syncWalkButtons() {
-  const next = document.getElementById("walk-next");
-  const end = document.getElementById("walk-end");
+  const next = q("walk-next");
+  const end = q("walk-end");
   if (!next || !end) return;
   const walking = !!(state.walk && !state.walk.done);
   next.disabled = !walking;
@@ -2193,7 +1835,7 @@ function importProblem(data) {
 }
 
 function showImportError(msg) {
-  const goal = document.getElementById("goal");
+  const goal = q("goal");
   if (!goal) return;
   goal.textContent = msg;
   goal.style.color = "var(--bad)";
@@ -2266,8 +1908,8 @@ function narrow() {
 
 function setSurface(name) {
   state.surface = name === "add" || name === "edit" ? name : "canvas";
-  document.getElementById("app").dataset.surface = state.surface;
-  for (const btn of document.querySelectorAll("#mobile-nav button")) {
+  q("app").dataset.surface = state.surface;
+  for (const btn of root.querySelectorAll("#mobile-nav button")) {
     btn.classList.toggle("on", btn.dataset.surface === state.surface);
   }
   if (state.surface === "canvas") {
@@ -2282,7 +1924,7 @@ function setSurface(name) {
 }
 
 function renderStepList() {
-  const root = document.getElementById("step-list");
+  const root = q("step-list");
   if (!root) return;
   const selected = state.selected && state.selected.type === "node" ? state.selected.id : "";
   const stick = root.scrollTop;
@@ -2315,15 +1957,15 @@ function renderStepList() {
 }
 
 function updateSelectionBar() {
-  const bar = document.getElementById("selection-bar");
+  const bar = q("selection-bar");
   if (!bar) return;
   const selected = state.selected;
   if (!selected) {
     bar.hidden = true;
     return;
   }
-  const name = document.getElementById("selection-name");
-  const del = document.getElementById("selection-delete");
+  const name = q("selection-name");
+  const del = q("selection-delete");
   if (selected.type === "edge") {
     bar.hidden = false;
     name.textContent = "Wire";
@@ -2407,7 +2049,7 @@ function bindPaletteDrag(el, data) {
 }
 
 function renderPalette() {
-  const kinds = document.getElementById("add-kind");
+  const kinds = q("add-kind");
   const specs = [
     { type: "task", label: "Task", hint: "do this" },
     { type: "if", label: "If / else", hint: "yes or no" },
@@ -2424,12 +2066,12 @@ function renderPalette() {
     btn.addEventListener("click", () => paletteNode(spec.type === "ui" ? { type: "ui", tool: "read_steers", args: "" } : { type: spec.type }));
     kinds.appendChild(btn);
   }
-  const tasks = document.getElementById("task-list");
+  const tasks = q("task-list");
   for (const task of TASKS) {
     tasks.appendChild(paletteRow({ type: "task", title: task.title, instruction: task.instruction }, task.title, "task"));
   }
-  const filter = document.getElementById("skill-filter");
-  const list = document.getElementById("skill-list");
+  const filter = q("skill-filter");
+  const list = q("skill-list");
   function drawSkills() {
     const q = filter.value.trim().toLowerCase();
     list.replaceChildren();
@@ -2440,7 +2082,7 @@ function renderPalette() {
   }
   filter.addEventListener("input", drawSkills);
   drawSkills();
-  const calls = document.getElementById("call-list");
+  const calls = q("call-list");
   for (const call of CALLS) {
     calls.appendChild(paletteRow({ type: "ui", tool: call.tool, args: call.args }, call.tool, call.args || "call"));
   }
@@ -2530,7 +2172,7 @@ viewport.addEventListener("pointermove", (e) => {
     if (!step) return;
     step.x = snap(gesture.ox + p1.x - p0.x);
     step.y = snap(gesture.oy + p1.y - p0.y);
-    const el = document.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]');
+    const el = root.querySelector('.node[data-id="' + CSS.escape(step.id) + '"]');
     if (el) {
       el.classList.add("dragging");
       el.style.left = step.x + "px";
@@ -2558,7 +2200,7 @@ viewport.addEventListener("pointerup", (e) => {
     return;
   }
   if (current.type === "node") {
-    const el = document.querySelector('.node[data-id="' + CSS.escape(current.id) + '"]');
+    const el = root.querySelector('.node[data-id="' + CSS.escape(current.id) + '"]');
     if (el) el.classList.remove("dragging");
     if (current.hist) {
       state.walk = null;
@@ -2642,7 +2284,7 @@ viewport.addEventListener("drop", (e) => {
   paletteNode(data, clientToWorld(e.clientX, e.clientY));
 });
 
-document.addEventListener("keydown", (e) => {
+const onKey = (e) => {
   const typing = e.target.closest("input, textarea, select");
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) {
     e.preventDefault();
@@ -2660,41 +2302,42 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowUp") state.cam.y += 56;
   else return;
   applyCam();
-});
+};
+window.addEventListener("keydown", onKey);
 
-document.getElementById("fit").addEventListener("click", fit);
-document.getElementById("undo").addEventListener("click", undo);
-document.getElementById("selection-undo").addEventListener("click", undo);
-document.getElementById("zin").addEventListener("click", () => zoomBy(1.12));
-document.getElementById("zout").addEventListener("click", () => zoomBy(0.88));
-document.getElementById("export").addEventListener("click", exportLoop);
-document.getElementById("import-btn").addEventListener("click", () => document.getElementById("import").click());
-document.getElementById("import").addEventListener("change", (e) => {
+q("fit").addEventListener("click", fit);
+q("undo").addEventListener("click", undo);
+q("selection-undo").addEventListener("click", undo);
+q("zin").addEventListener("click", () => zoomBy(1.12));
+q("zout").addEventListener("click", () => zoomBy(0.88));
+q("export").addEventListener("click", exportLoop);
+q("import-btn").addEventListener("click", () => q("import").click());
+q("import").addEventListener("change", (e) => {
   const file = e.target.files && e.target.files[0];
   if (file) importLoop(file);
   e.target.value = "";
 });
-document.getElementById("copy-recipe").addEventListener("click", copyRecipe);
-document.getElementById("selection-edit").addEventListener("click", () => {
+q("copy-recipe").addEventListener("click", copyRecipe);
+q("selection-edit").addEventListener("click", () => {
   if (!state.selected || state.selected.type !== "node") return;
   selectNode(state.selected.id, true);
   setSurface("edit");
-  const field = document.querySelector("#pane-step textarea, #pane-step input");
+  const field = root.querySelector("#pane-step textarea, #pane-step input");
   if (field) field.focus();
 });
-for (const btn of document.querySelectorAll("#mobile-nav button")) {
+for (const btn of root.querySelectorAll("#mobile-nav button")) {
   btn.addEventListener("click", () => setSurface(btn.dataset.surface));
 }
-document.getElementById("selection-delete").addEventListener("click", deleteSelection);
-document.getElementById("pan-left").addEventListener("click", () => {
+q("selection-delete").addEventListener("click", deleteSelection);
+q("pan-left").addEventListener("click", () => {
   state.cam.x += 360;
   applyCam();
 });
-document.getElementById("pan-right").addEventListener("click", () => {
+q("pan-right").addEventListener("click", () => {
   state.cam.x -= 360;
   applyCam();
 });
-for (const btn of document.querySelectorAll(".tabs button")) {
+for (const btn of root.querySelectorAll(".tabs button")) {
   btn.addEventListener("click", () => {
     state.tab = btn.dataset.tab;
     showTab();
@@ -2705,15 +2348,16 @@ renderPalette();
 paint({ scenario: true });
 
 const problems = selfCheck();
-document.body.dataset.health = problems.length ? "bad" : "ok";
 if (problems.length) {
   const banner = document.createElement("div");
   banner.id = "health";
   banner.textContent = problems.join(" | ");
-  document.body.prepend(banner);
+  root.prepend(banner);
 }
 
-window.__loops = { selfCheck, walkAll, shippedLoops, state, validate, removeNode, compileRecipe };
-</script>
-</body>
-</html>
+
+  return () => {
+    window.removeEventListener("keydown", onKey);
+    root.replaceChildren();
+  };
+}

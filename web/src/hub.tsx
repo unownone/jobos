@@ -17,6 +17,7 @@ import {
   type ProfileKey,
   type ProfileValues,
 } from "./profile";
+import { LoopEditor } from "./loops/LoopEditor";
 import { PendingButton, Scaffold, useKeyedPending } from "./pending";
 import { useSession, type SessionMe } from "./session";
 
@@ -467,10 +468,10 @@ function Shell({ me, who = "who", narrow, full, children }: { me?: SessionMe; wh
   const location = useLocation();
   const links = [
     { to: "/board", label: "Board" },
-    { to: "/loops", label: "Loops" },
     { to: "/onboarding", label: "Onboarding" },
     { to: "/admin", label: "Invites", exact: true },
     { to: "/admin/skills", label: "Skills" },
+    { to: "/admin/loops", label: "Loops" },
     { to: "/admin/memory", label: "Memory" },
   ] as const;
   return (
@@ -939,7 +940,7 @@ export function Home({ me }: { me: SessionMe }) {
         <h2>Home</h2>
         <p className="muted">Open the board once the candidate profile is saved.</p>
         <p><Link className="button" to="/board">Open board</Link></p>
-        <p><Link className="button quiet" to="/loops">Open loops</Link></p>
+        <p><Link className="button quiet" to="/admin/loops">Open loops</Link></p>
       </div>
     </Shell>
   );
@@ -948,11 +949,7 @@ export function Home({ me }: { me: SessionMe }) {
 export function Loops({ me }: { me: SessionMe }) {
   return (
     <Shell me={me} who="whoLabel" full>
-      <iframe
-        className="loop-frame"
-        title="Loop editor"
-        src="/loop-editor.html"
-      />
+      <LoopEditor />
     </Shell>
   );
 }
@@ -1606,7 +1603,7 @@ export function Board({ me }: { me: SessionMe }) {
                 <span className="live-dot" aria-hidden="true" />
                 {live ? "Live" : "Connecting"}
               </span>
-              <Link className="button quiet" to="/loops">Loops</Link>
+              <Link className="button quiet" to="/admin/loops">Loops</Link>
               <Link className="button" to="/admin">Mint invite</Link>
             </div>
           </header>
