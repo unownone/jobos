@@ -1,0 +1,291 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/unownone/jobos/server/internal/agentflow"
+	"github.com/unownone/jobos/server/internal/store"
+)
+
+func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, loop agentflow.Loop, isNext, nothingNew bool) (gin.H, error) {
+	if isNext && !nothingNew && (loop.LastMemoryAt == "" || loop.LastMemoryAt < loop.LastTickAt) {
+		ranked, err := s.rankedFacts(c, grant.AccountID, "", "", loop.Lane)
+		if err != nil {
+			return nil, err
+		}
+		return gin.H{
+			"loop_id": loop.ID, "blocked_on_memory": true, "status": loop.Status,
+			"memory": gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
+			"instruction": "Write the key fact with write_memory (tags, job_id, company, person_id) or call next_loop with memory_report.nothing_new and a reason. Then continue the task.",
+		}, nil
+	}
+	jobs, err := s.openJobs(c, grant.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	step := agentflow.PlanLoop(loop.Lane, loop.ID, jobs)
+	jobID := strAny(step["job_id"])
+	company := strAny(step["company"])
+	if jobID != "" && !containsStr(loop.JobIDs, jobID) {
+		loop.JobIDs = append(loop.JobIDs, jobID)
+	}
+	ranked, err := s.rankedFacts(c, grant.AccountID, jobID, company, loop.Lane)
+	if err != nil {
+		return nil, err
+	}
+	loop.LastTickAt = now()
+	if cont, ok := step["continue"].(bool); ok && !cont {
+		if status := strAny(step["status"]); status != "" {
+			loop.Status = status
+		}
+	}
+	s.flow().SaveLoop(loop)
+	use := s.nudgeSkills(c, grant.AccountID, company, jobID)
+	instruction := "Read memory.ranked. Write the share_now fact or report nothing_new. Do the step. Call next_loop. After a break, call next_loop again. When the run is finished, call end_loop."
+	if len(use) > 0 {
+		instruction = "read_skill the playbooks in use_skills before the task. " + instruction
+	}
+	return gin.H{
+		"loop": loop, "loop_id": loop.ID, "step": step, "blocked_on_memory": false,
+		"memory": gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
+		"use_skills": use, "instruction": instruction,
+	}, nil
+}
+
+func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) (gin.H, error) {
+	loop, ok := s.flow().LoopByID(strAny(args["loop_id"]))
+	if !ok || loop.SessionID != session.ID {
+		return nil, errString("loop not found")
+	}
+	if answers, ok := args["answers"].([]any); ok && loop.Status == "awaiting_skillify" {
+		s.applySkillifyAnswers(c, grant, loop, answers)
+		loop, _ = s.flow().LoopByID(loop.ID)
+		loop.Status = "ended"
+		loop.AskUser = nil
+		s.flow().SaveLoop(loop)
+		return gin.H{"loop": loop, "status": "ended"}, nil
+	}
+	questions := s.skillifyQuestions(c, grant.AccountID, loop)
+	if len(questions) == 0 {
+		loop.Status = "ended"
+		s.flow().SaveLoop(loop)
+		return gin.H{"loop": loop, "status": "ended"}, nil
+	}
+	loop.Status = "awaiting_skillify"
+	loop.AskUser = gin.H{"via": "native_question", "questions": questions}
+	s.flow().SaveLoop(loop)
+	return gin.H{
+		"loop": loop, "status": "awaiting_skillify", "ask_user": loop.AskUser,
+		"instruction": "Ask the human each question with this client's native question UI. Do not answer for them. Then call end_loop with answers: [{id, yes}].",
+	}, nil
+}
+
+func (s *Server) skillifyQuestions(c *gin.Context, accountID string, loop agentflow.Loop) []gin.H {
+	skills, _ := s.DB.ListSkills(c.Request.Context(), accountID, "", "", "")
+	recordings, _ := s.DB.ListRecordings(c.Request.Context(), accountID, "")
+	jobs, _, _, _ := s.DB.ListJobs(c.Request.Context(), store.JobFilter{AccountID: accountID, Limit: 200})
+	jobByID := map[string]store.Job{}
+	for _, job := range jobs {
+		jobByID[job.ID] = job
+	}
+	seen := map[string]bool{}
+	var questions []gin.H
+	for _, jobID := range loop.JobIDs {
+		job := jobByID[jobID]
+		ats := strings.TrimSpace(job.ATS)
+		if ats == "" {
+			continue
+		}
+		key := "portal:" + strings.ToLower(ats)
+		if seen[key] || skillCovers(skills, recordings, ats, "") {
+			continue
+		}
+		seen[key] = true
+		questions = append(questions, gin.H{
+			"id": key, "kind": "new_portal", "title": ats,
+			"prompt": "Skillify this new job portal (" + ats + ")? Yes creates a memory-origin recording for the maintainer.",
+		})
+	}
+	items, _ := s.DB.ListMemory(c.Request.Context(), accountID, "")
+	for _, item := range items {
+		if !containsStr(loop.MemoryIDs, item.ID) {
+			continue
+		}
+		if !hasTag(item, "new_apply_flow") {
+			continue
+		}
+		if skillCovers(skills, recordings, "", item.Title) {
+			continue
+		}
+		key := "flow:" + item.ID
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		questions = append(questions, gin.H{
+			"id": key, "kind": "new_apply_flow", "title": item.Title, "memory_id": item.ID,
+			"prompt": "Skillify this new application flow (" + item.Title + ")? Yes snapshots it for the maintainer.",
+		})
+	}
+	return questions
+}
+
+func (s *Server) applySkillifyAnswers(c *gin.Context, grant agentflow.Grant, loop agentflow.Loop, answers []any) {
+	for _, raw := range answers {
+		row, ok := raw.(map[string]any)
+		if !ok || !truthy(row["yes"]) {
+			continue
+		}
+		id := strAny(row["id"])
+		if strings.HasPrefix(id, "flow:") {
+			memID := strings.TrimPrefix(id, "flow:")
+			s.solidifyItem(c, grant, memID)
+			continue
+		}
+		if strings.HasPrefix(id, "portal:") {
+			title := strings.TrimPrefix(id, "portal:")
+			for _, memID := range loop.MemoryIDs {
+				item, err := s.DB.Memory(c.Request.Context(), grant.AccountID, memID)
+				if err == nil && (strings.EqualFold(item.Company, title) || strings.Contains(strings.ToLower(item.Title+" "+item.Body), strings.ToLower(title))) {
+					s.solidifyItem(c, grant, item.ID)
+					break
+				}
+			}
+		}
+	}
+	for _, raw := range answers {
+		row, ok := raw.(map[string]any)
+		if !ok || truthy(row["yes"]) {
+			continue
+		}
+		id := strAny(row["id"])
+		if strings.HasPrefix(id, "flow:") {
+			item, err := s.DB.Memory(c.Request.Context(), grant.AccountID, strings.TrimPrefix(id, "flow:"))
+			if err == nil {
+				item.SolidifyStatus = "declined"
+				item.UpdatedAt = now()
+				_ = s.DB.SaveMemory(c.Request.Context(), item)
+			}
+		}
+	}
+}
+
+func (s *Server) solidifyItem(c *gin.Context, grant agentflow.Grant, id string) {
+	item, err := s.DB.Memory(c.Request.Context(), grant.AccountID, id)
+	if err != nil {
+		return
+	}
+	item.SolidifyStatus = "queued"
+	item.UpdatedAt = now()
+	_ = s.DB.SaveMemory(c.Request.Context(), item)
+	rec := store.Recording{ID: newID("rec_"), AccountID: grant.AccountID, SkillID: item.ID, SubmitterID: grant.UserID, Origin: "memory", Body: item.Body, Status: "pending", CreatedAt: now()}
+	_ = s.DB.SaveRecording(c.Request.Context(), rec)
+	_ = s.DB.SaveQueue(c.Request.Context(), store.QueueItem{ID: newID("qi_"), AccountID: grant.AccountID, Kind: "skill.record", Track: "maintenance", Payload: mustJSON(gin.H{"recording_id": rec.ID}), Status: "open", DedupeKey: "skill.record:" + rec.ID, CreatedAt: now()})
+}
+
+func skillCovers(skills []store.Skill, recordings []store.Recording, portal, title string) bool {
+	portal = strings.ToLower(strings.TrimSpace(portal))
+	title = strings.ToLower(strings.TrimSpace(title))
+	for _, skill := range skills {
+		blob := strings.ToLower(skill.Slug + " " + skill.Name + " " + skill.Platform + " " + string(skill.Tags))
+		if portal != "" && strings.Contains(blob, portal) {
+			return true
+		}
+		if title != "" && (strings.Contains(blob, title) || strings.EqualFold(skill.Name, title) || strings.EqualFold(skill.Slug, title)) {
+			return true
+		}
+	}
+	for _, rec := range recordings {
+		if rec.Status == "declined" {
+			continue
+		}
+		blob := strings.ToLower(rec.Body + " " + rec.SkillID)
+		if portal != "" && strings.Contains(blob, portal) {
+			return true
+		}
+		if title != "" && strings.Contains(blob, title) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) nudgeSkills(c *gin.Context, accountID, company, jobID string) []gin.H {
+	skills, _ := s.DB.ListSkills(c.Request.Context(), accountID, "", "", "")
+	recs, _ := s.DB.ListRecordings(c.Request.Context(), accountID, "pending")
+	ats := ""
+	if jobID != "" {
+		if job, err := s.DB.Job(c.Request.Context(), accountID, jobID); err == nil {
+			ats = job.ATS
+			if company == "" {
+				company = job.Company
+			}
+		}
+	}
+	var out []gin.H
+	for _, skill := range skills {
+		blob := strings.ToLower(skill.Slug + " " + skill.Name + " " + skill.Platform + " " + string(skill.Tags))
+		if ats != "" && strings.Contains(blob, strings.ToLower(ats)) {
+			out = append(out, gin.H{"kind": "skill", "id": skill.ID, "slug": skill.Slug, "name": skill.Name})
+			continue
+		}
+		if company != "" && strings.Contains(blob, strings.ToLower(company)) {
+			out = append(out, gin.H{"kind": "skill", "id": skill.ID, "slug": skill.Slug, "name": skill.Name})
+		}
+	}
+	for _, rec := range recs {
+		if rec.Origin != "memory" {
+			continue
+		}
+		out = append(out, gin.H{"kind": "recording", "id": rec.ID, "status": rec.Status, "origin": rec.Origin})
+	}
+	return out
+}
+
+func (s *Server) rankedFacts(c *gin.Context, accountID, jobID, company, lane string) ([]agentflow.RankedFact, error) {
+	items, err := s.DB.ListMemory(c.Request.Context(), accountID, "")
+	if err != nil {
+		return nil, err
+	}
+	var facts []agentflow.MemoryFact
+	for _, item := range items {
+		if memoryExpired(item, time.Now().UTC()) {
+			continue
+		}
+		facts = append(facts, toFact(item))
+	}
+	return agentflow.RankMemory(facts, jobID, company, lane), nil
+}
+
+func toFact(item store.MemoryItem) agentflow.MemoryFact {
+	var tags []string
+	_ = json.Unmarshal(item.Tags, &tags)
+	return agentflow.MemoryFact{
+		ID: item.ID, Title: item.Title, Body: item.Body, Kind: item.Kind, Pod: item.Pod,
+		JobID: item.JobID, Company: item.Company, PersonID: item.PersonID, Importance: item.Importance,
+		Pinned: item.Pinned, Tags: tags, CreatedAt: item.CreatedAt,
+	}
+}
+
+func hasTag(item store.MemoryItem, want string) bool {
+	var tags []string
+	_ = json.Unmarshal(item.Tags, &tags)
+	return containsStr(tags, want)
+}
+
+func (s *Server) noteLoopMemory(sessionID, memID string) {
+	for _, loop := range s.flow().Loops(sessionID) {
+		if loop.Status == "ended" {
+			continue
+		}
+		if !containsStr(loop.MemoryIDs, memID) {
+			loop.MemoryIDs = append(loop.MemoryIDs, memID)
+		}
+		loop.LastMemoryAt = now()
+		s.flow().SaveLoop(loop)
+	}
+}

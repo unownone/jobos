@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -14,19 +15,18 @@ import (
 
 const agentInstructions = "You are connected to jobOS as one agent. You are not stuck in a single lane. " +
 	"The human observes, shares insights, and steers. You do the work. " +
-	"Auth: this MCP connection uses a long-lived Hub API key Bearer (from an invite paste) " +
-	"or OAuth (access ~24h, refresh ~90d via /connect). Operate exclusively through these MCP tools — " +
-	"do not fall back to raw Hub HTTP unless a tool is missing. " +
-	"Call get_started. If lanes are empty, ask the human which of find, apply, and outreach " +
-	"this session should run — they may pick more than one — then set_session_lanes. " +
-	"Call report_capabilities with the truth: browser only if you can drive a browser here, " +
-	"email only if a mailbox is connected. " +
-	"Before find, apply, or outreach, call evaluate_lane. Find and apply need a browser. " +
-	"Outreach needs email. If can is false, stop and tell the human. " +
-	"Use start_loop and keep calling next_loop until the loop is done or blocked. " +
-	"Do not wait for the human to ask again. Read skills with read_skill. " +
-	"Record what you used with record_use. Read steers with read_steers. " +
-	"Jobs, queue, memory, candidate, registry, people, events, and presence are available as tools."
+	"Auth is OAuth for this MCP (access 10 minutes, refresh 30 days). Do not paste Hub API keys into MCP. " +
+	"Call identify with your name and the track you chose (discovery, application, outreach, or maintenance). " +
+	"Call it again when you switch tracks. Do not open a second MCP connection for another track. " +
+	"Call get_started, then report_capabilities with the truth: browser only if you can drive a browser here, " +
+	"email only if a mailbox is connected. Pick find, apply, or outreach yourself and switch with set_session_lanes. " +
+	"Before a lane, call evaluate_lane. Find and apply need a browser. Outreach needs email. If can is false, stop and tell the human. " +
+	"Call start_loop when a track run begins. Keep calling next_loop after every step and after breaks. " +
+	"Each tick: read ranked memory, write the key fact (or memory_report nothing_new), then do the task. " +
+	"Call end_loop when the run is done. If end_loop returns ask_user, ask the human with this client's native question UI " +
+	"whether to skillify that new portal or apply flow — do not answer for them — then call end_loop with their answer. " +
+	"When use_skills is set, read_skill that playbook before the task. " +
+	"Operate exclusively through these MCP tools."
 
 func (s *Server) flow() *agentflow.Flow {
 	if s.Flow == nil {
@@ -119,6 +119,11 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", []byte("<p>This authorization is only for /mcp.</p>"))
 		return
 	}
+	if agentflow.AutoApproveRedirect(redirectURI) {
+		code := s.flow().IssueCode(c.Query("client_id"), p.AccountID, p.UserID, redirectURI, c.Query("code_challenge"))
+		c.Redirect(http.StatusFound, agentflow.WithQuery(redirectURI, map[string]string{"code": code, "state": c.Query("state")}))
+		return
+	}
 	csrf, _ := c.Cookie(cookieCSRF)
 	page := "<!doctype html><title>Connect agent</title><h1>Connect " + htmlEscape(client.Name) + "</h1>" +
 		"<form method=\"post\" action=\"/oauth/authorize\">" +
@@ -164,7 +169,7 @@ func (s *Server) oauthAuthorizePost(c *gin.Context) {
 		return
 	}
 	if body["decision"] == "deny" {
-		c.JSON(http.StatusOK, gin.H{"redirect": agentflow.WithQuery(body["redirect_uri"], map[string]string{"error": "access_denied", "state": body["state"]})})
+		c.Redirect(http.StatusFound, agentflow.WithQuery(body["redirect_uri"], map[string]string{"error": "access_denied", "state": body["state"]}))
 		return
 	}
 	if body["decision"] != "approve" {
@@ -172,7 +177,7 @@ func (s *Server) oauthAuthorizePost(c *gin.Context) {
 		return
 	}
 	code := s.flow().IssueCode(body["client_id"], p.AccountID, p.UserID, body["redirect_uri"], body["code_challenge"])
-	c.JSON(http.StatusOK, gin.H{"redirect": agentflow.WithQuery(body["redirect_uri"], map[string]string{"code": code, "state": body["state"]})})
+	c.Redirect(http.StatusFound, agentflow.WithQuery(body["redirect_uri"], map[string]string{"code": code, "state": body["state"]}))
 }
 
 func (s *Server) oauthToken(c *gin.Context) {
@@ -317,11 +322,13 @@ func (s *Server) agentStatus(c *gin.Context) {
 	}
 	state := s.candidateState(c, p.AccountID)
 	origin := strings.TrimRight(s.publicURL(c), "/")
+	live := s.flow().LiveStatus(p.AccountID)
 	c.JSON(http.StatusOK, gin.H{
 		"mcp_url": origin + "/mcp", "instructions": agentInstructions,
 		"prompts": []string{"get started", "find jobs", "apply jobs", "outreach jobs"},
-		"candidate_onboarded": state["onboarded"], "grants": s.flow().PublicGrants(p.AccountID),
-		"connected": len(s.flow().PublicGrants(p.AccountID)) > 0,
+		"candidate_onboarded": state["onboarded"], "grants": live["grants"],
+		"connected": live["connections"].(int) > 0,
+		"connections": live["connections"], "working": live["working"],
 		"uses": s.flow().Uses(), "steers": s.flow().Steers(p.AccountID),
 	})
 }
@@ -372,11 +379,28 @@ func (s *Server) handleRPC(c *gin.Context, grant agentflow.Grant, session *agent
 	}
 	switch method {
 	case "initialize":
+		name := ""
+		track := ""
 		if info, ok := params["clientInfo"].(map[string]any); ok {
-			if name := strings.TrimSpace(strAny(info["name"])); name != "" {
-				s.flow().SetLabel(session.ID, name)
-				session.Label = name
+			name = strings.TrimSpace(strAny(info["name"]))
+		}
+		if meta, ok := params["_meta"].(map[string]any); ok {
+			if jobos, ok := meta["jobos"].(map[string]any); ok {
+				if n := strings.TrimSpace(strAny(jobos["name"])); n != "" {
+					name = n
+				}
+				track = strings.TrimSpace(strAny(jobos["track"]))
 			}
+		}
+		if name != "" {
+			ident := s.flow().Identify(grant.ID, name, track, nil)
+			s.flow().SetLabel(session.ID, ident.Name)
+			session.Label = ident.Name
+			session.AgentName = ident.Name
+			if ident.Track != "" {
+				session.Track = ident.Track
+			}
+			s.flow().UpdateSession(*session)
 		}
 		version := strAny(params["protocolVersion"])
 		if version != "2025-06-18" && version != "2025-03-26" && version != "2024-11-05" {
@@ -412,8 +436,10 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	switch name {
 	case "get_started":
 		payload = s.toolStarted(c, grant, *session)
+	case "identify":
+		payload = s.toolIdentify(session, grant, args)
 	case "ask_session_lanes":
-		payload = gin.H{"lanes": session.Lanes, "instruction": "Ask the human which of find, apply, and outreach this session should run. Then call set_session_lanes with the full set."}
+		payload = gin.H{"lanes": session.Lanes, "instruction": "Pick find, apply, and/or outreach with set_session_lanes. Switch on this same connection whenever the work changes."}
 	case "set_session_lanes":
 		payload, err = s.toolSetLanes(session, args)
 	case "report_capabilities":
@@ -423,7 +449,9 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	case "start_loop":
 		payload, err = s.toolStartLoop(c, grant, *session, strAny(args["lane"]))
 	case "next_loop":
-		payload, err = s.toolNextLoop(c, grant, *session, strAny(args["loop_id"]))
+		payload, err = s.toolNextLoop(c, grant, *session, args)
+	case "end_loop":
+		payload, err = s.toolEndLoop(c, grant, *session, args)
 	case "read_skill":
 		payload, err = s.toolReadSkill(c, grant, *session, strAny(args["skill"]))
 	case "record_use":
@@ -433,7 +461,7 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	case "recall_memory":
 		payload, err = s.toolRecall(c, grant, args)
 	case "write_memory":
-		payload, err = s.toolWriteMemory(c, grant, args)
+		payload, err = s.toolWriteMemory(c, grant, *session, args)
 	case "list_jobs":
 		payload, err = s.toolListJobs(c, grant, args)
 	case "get_job":
@@ -592,6 +620,10 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	if err != nil {
 		return toolResult(gin.H{"error": err.Error()}, true)
 	}
+	work := name != "identify" && name != "whoami" && name != "get_started" && name != "ask_session_lanes" && name != "ping"
+	if session.AgentName != "" {
+		s.flow().TouchAgent(grant.ID, session.AgentName, work)
+	}
 	return toolResult(payload, false)
 }
 
@@ -611,8 +643,28 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 		"session": session, "lane_checks": checks, "steers": s.flow().Steers(grant.AccountID),
 		"loops": s.flow().Loops(session.ID),
 		"candidate": gin.H{"onboarded": state["onboarded"], "resume_present": state["resume_present"], "missing": state["missing"], "onboarding_url": "/onboarding"},
-		"instruction": "If lanes are empty, ask the human which lanes this session should run, then set_session_lanes. If capabilities are not reported, call report_capabilities before any lane.",
+		"instruction": "Call identify with your name and track. Report capabilities. Pick a lane and start_loop. Write key facts every tick. Switch tracks on this same connection.",
 	}
+}
+
+func (s *Server) toolIdentify(session *agentflow.AgentSession, grant agentflow.Grant, args map[string]any) gin.H {
+	name := strings.TrimSpace(strAny(args["name"]))
+	if name == "" {
+		name = session.Label
+	}
+	track := strings.TrimSpace(strAny(args["track"]))
+	var meta json.RawMessage
+	if raw, ok := args["meta"]; ok {
+		meta, _ = json.Marshal(raw)
+	}
+	ident := s.flow().Identify(grant.ID, name, track, meta)
+	session.Label = ident.Name
+	session.AgentName = ident.Name
+	if ident.Track != "" {
+		session.Track = ident.Track
+	}
+	s.flow().UpdateSession(*session)
+	return gin.H{"name": ident.Name, "track": ident.Track, "shared": s.flow().Shared(grant.ID), "agents": s.flow().Agents(grant.ID)}
 }
 
 func (s *Server) toolSetLanes(session *agentflow.AgentSession, args map[string]any) (gin.H, error) {
@@ -650,39 +702,26 @@ func (s *Server) toolStartLoop(c *gin.Context, grant agentflow.Grant, session ag
 		return nil, err
 	}
 	loop := s.flow().StartLoop(session.ID, strAny(check["lane"]))
-	jobs, err := s.openJobs(c, grant.AccountID)
-	if err != nil {
-		return nil, err
-	}
-	step := agentflow.PlanLoop(loop.Lane, loop.ID, jobs)
-	return gin.H{"loop": loop, "step": step}, nil
+	return s.loopTick(c, grant, session, loop, false, false)
 }
 
-func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, loopID string) (gin.H, error) {
-	var loop agentflow.Loop
-	found := false
-	for _, item := range s.flow().Loops(session.ID) {
-		if item.ID == loopID {
-			loop = item
-			found = true
-		}
-	}
-	if !found {
+func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) (gin.H, error) {
+	loop, ok := s.flow().LoopByID(strAny(args["loop_id"]))
+	if !ok || loop.SessionID != session.ID {
 		return nil, errString("loop not found")
+	}
+	if loop.Status == "ended" {
+		return nil, errString("loop already ended; call start_loop")
 	}
 	check := agentflow.EvaluateLane(viewOf(session), loop.Lane)
 	if check["can"] != true {
 		return nil, errString(strAny(check["instruction"]))
 	}
-	jobs, err := s.openJobs(c, grant.AccountID)
-	if err != nil {
-		return nil, err
+	nothingNew := false
+	if report, ok := args["memory_report"].(map[string]any); ok {
+		nothingNew = truthy(report["nothing_new"])
 	}
-	step := agentflow.PlanLoop(loop.Lane, loop.ID, jobs)
-	if step["continue"] == false {
-		s.flow().SetLoopStatus(loop.ID, strAny(step["status"]))
-	}
-	return gin.H{"loop_id": loop.ID, "step": step}, nil
+	return s.loopTick(c, grant, session, loop, true, nothingNew)
 }
 
 func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, name string) (gin.H, error) {
@@ -694,6 +733,15 @@ func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session ag
 		if skill.Slug == name || skill.Name == name || skill.ID == name {
 			s.noteSkillLoad(c, grant, skill, session.Label)
 			return gin.H{"id": skill.ID, "slug": skill.Slug, "name": skill.Name, "body": skill.Body, "role": skill.Role}, nil
+		}
+	}
+	recs, err := s.DB.ListRecordings(c.Request.Context(), grant.AccountID, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, rec := range recs {
+		if rec.ID == name || rec.SkillID == name {
+			return gin.H{"id": rec.ID, "origin": rec.Origin, "status": rec.Status, "body": rec.Body, "pending": rec.Status == "pending"}, nil
 		}
 	}
 	return nil, errString("skill not found")
@@ -725,24 +773,59 @@ func (s *Server) toolRecall(c *gin.Context, grant agentflow.Grant, args map[stri
 	return gin.H{"items": kept}, nil
 }
 
-func (s *Server) toolWriteMemory(c *gin.Context, grant agentflow.Grant, args map[string]any) (gin.H, error) {
+func (s *Server) toolWriteMemory(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) (gin.H, error) {
+	p, err := s.principalFromGrant(c, grant)
+	if err != nil {
+		return nil, err
+	}
+	kind := strings.ToLower(strings.TrimSpace(strAny(args["kind"])))
+	title := strings.Join(strings.Fields(strAny(args["title"])), " ")
 	body := strings.TrimSpace(strAny(args["body"]))
-	kind := strings.TrimSpace(strAny(args["kind"]))
-	if body == "" || kind == "" {
+	if kind == "" || body == "" {
 		return nil, errString("kind and body are required")
 	}
-	item := store.MemoryItem{
-		ID: "mem_" + random(6), AccountID: grant.AccountID, Pod: strAny(args["pod"]),
-		Kind: kind, Title: strAny(args["title"]), Body: body, JobID: strAny(args["job_id"]),
-		Company: strAny(args["company"]), CreatedAt: now(), UpdatedAt: now(), SolidifyStatus: "none",
+	pod, msg := resolveWritePod(p, strAny(args["pod"]))
+	if msg != "" {
+		return nil, errString(msg)
 	}
-	if item.Pod == "" {
-		item.Pod = "common"
+	if errText := validateMemory(pod, kind, title, body); errText != "" {
+		return nil, errString(errText)
+	}
+	importance := intAny(args["importance"], 2)
+	if importance < 1 || importance > 3 {
+		return nil, errString("importance must be 1, 2, or 3")
+	}
+	existing, _ := s.DB.ListMemory(c.Request.Context(), grant.AccountID, pod)
+	digest := hash(strings.ToLower(kind + "\n" + title + "\n" + body + "\n" + strAny(args["company"]) + "\n" + strAny(args["job_id"])))
+	for _, item := range existing {
+		if item.ContentHash == digest {
+			return gin.H{"item": item, "status": "exists"}, nil
+		}
+	}
+	if memoryOverCap(existing, pod, importance) {
+		return nil, errString("memory write cap reached for this pod")
+	}
+	var tags []string
+	if raw, ok := args["tags"].([]any); ok {
+		for _, item := range raw {
+			if t := strings.TrimSpace(strAny(item)); t != "" {
+				tags = append(tags, t)
+			}
+		}
+	}
+	item := store.MemoryItem{
+		ID: newID("mem_"), AccountID: grant.AccountID, Pod: pod, Kind: kind, Title: title, Body: body,
+		JobID: strAny(args["job_id"]), Company: strAny(args["company"]), PersonID: strAny(args["person_id"]),
+		ContentHash: digest, Importance: strconv.Itoa(importance),
+		ExpiresAt: defaultExpiry(pod, kind, strconv.Itoa(importance)), Tags: mustJSON(tags),
+		SolidifyStatus: "none", CreatedBy: p.UserID, CreatedAt: now(), UpdatedAt: now(),
 	}
 	if err := s.DB.SaveMemory(c.Request.Context(), item); err != nil {
 		return nil, err
 	}
-	return gin.H{"item": item}, nil
+	s.noteLoopMemory(session.ID, item.ID)
+	s.invalidateRecall(c, grant.AccountID)
+	return gin.H{"item": item, "status": "stored"}, nil
 }
 
 func (s *Server) toolListJobs(c *gin.Context, grant agentflow.Grant, args map[string]any) (gin.H, error) {
@@ -872,12 +955,14 @@ func toolCatalog() []gin.H {
 	}
 	return []gin.H{
 		{"name": "get_started", "description": "First call after connect.", "inputSchema": obj(gin.H{})},
+		{"name": "identify", "description": "Name this agent and the track it is on. Call again when the track changes.", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}, "meta": gin.H{"type": "object"}}, "name")},
 		{"name": "ask_session_lanes", "description": "Ask which lanes this session runs.", "inputSchema": obj(gin.H{})},
-		{"name": "set_session_lanes", "description": "Store the lanes the human chose.", "inputSchema": obj(gin.H{"lanes": gin.H{"type": "array", "items": lane}}, "lanes")},
+		{"name": "set_session_lanes", "description": "Switch find, apply, and/or outreach on this connection.", "inputSchema": obj(gin.H{"lanes": gin.H{"type": "array", "items": lane}}, "lanes")},
 		{"name": "report_capabilities", "description": "Report browser and email for this client.", "inputSchema": obj(gin.H{"browser": gin.H{"type": "boolean"}, "email": gin.H{"type": "boolean"}}, "browser", "email")},
 		{"name": "evaluate_lane", "description": "Check whether this session can run a lane.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
-		{"name": "start_loop", "description": "Start a find, apply, or outreach loop.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
-		{"name": "next_loop", "description": "Take the next step of a loop.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}}, "loop_id")},
+		{"name": "start_loop", "description": "Start a track run. Required before lane work.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
+		{"name": "next_loop", "description": "Next step. Write a key fact or pass memory_report.nothing_new first.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "memory_report": gin.H{"type": "object", "properties": gin.H{"nothing_new": gin.H{"type": "boolean"}, "reason": gin.H{"type": "string"}}}}, "loop_id")},
+		{"name": "end_loop", "description": "Finish a loop. Asks the human to skillify only a new portal or apply flow.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "answers": gin.H{"type": "array", "items": gin.H{"type": "object"}}}, "loop_id")},
 		{"name": "read_skill", "description": "Read a skill body.", "inputSchema": obj(gin.H{"skill": gin.H{"type": "string"}}, "skill")},
 		{"name": "record_use", "description": "Record a tool or source you used.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "name": gin.H{"type": "string"}}, "kind", "name")},
 		{"name": "read_steers", "description": "Read human steers.", "inputSchema": obj(gin.H{})},
@@ -887,7 +972,7 @@ func toolCatalog() []gin.H {
 		{"name": "get_candidate", "description": "Read candidate YAML if present.", "inputSchema": obj(gin.H{})},
 		{"name": "recall_memory", "description": "Recall memory for this account.", "inputSchema": obj(gin.H{"q": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}})},
 		{"name": "list_memory", "description": "List/recall memory items (alias of recall_memory).", "inputSchema": obj(gin.H{"q": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}})},
-		{"name": "write_memory", "description": "Write a memory item.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "body": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}, "company": gin.H{"type": "string"}}, "kind", "body")},
+		{"name": "write_memory", "description": "Write a key fact immediately. Importance 2–3 skips the write cap.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "body": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}, "company": gin.H{"type": "string"}, "person_id": gin.H{"type": "string"}, "importance": gin.H{"type": "integer"}, "tags": gin.H{"type": "array", "items": gin.H{"type": "string"}}}, "kind", "body")},
 		{"name": "delete_memory", "description": "Delete a memory item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "solidify_memory", "description": "Mark a memory item for solidify/playbook promotion.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "list_jobs", "description": "List jobs.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string"}})},
@@ -916,7 +1001,7 @@ func toolCatalog() []gin.H {
 		{"name": "heartbeat", "description": "Presence heartbeat for this agent.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string"}, "note": gin.H{"type": "string"}})},
 		{"name": "meta", "description": "Hub meta (statuses, tracks, capabilities).", "inputSchema": obj(gin.H{})},
 		{"name": "list_invites", "description": "List invites (admin).", "inputSchema": obj(gin.H{})},
-		{"name": "create_invite", "description": "Create an MCP-first invite (admin). Bootstraps a long-lived API key by default.", "inputSchema": obj(gin.H{"track": gin.H{"type": "string"}, "mode": gin.H{"type": "string"}, "max_redemptions": gin.H{"type": "integer"}, "ttl_hours": gin.H{"type": "integer"}, "allow_multiple_owners": gin.H{"type": "boolean"}, "mcp_bootstrap": gin.H{"type": "boolean"}}, "track")},
+		{"name": "create_invite", "description": "Create a copyable MCP invite prompt (admin). Agents sign in with OAuth.", "inputSchema": obj(gin.H{"max_redemptions": gin.H{"type": "integer"}, "ttl_hours": gin.H{"type": "integer"}})},
 		{"name": "revoke_invite", "description": "Revoke an invite (admin).", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "list_agents", "description": "List track owners and agents.", "inputSchema": obj(gin.H{})},
 		{"name": "create_agent", "description": "Mint an agent API key (owner/admin).", "inputSchema": obj(gin.H{"display_name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}}, "display_name")},

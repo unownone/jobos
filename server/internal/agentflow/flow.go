@@ -18,6 +18,7 @@ const (
 	clientPrefix  = "jhmcp_cid_"
 	codePrefix    = "jhmcp_cd_"
 	scope         = "jobos"
+	ExpiresInSec  = 600
 )
 
 var ErrInvalidGrant = errors.New("invalid_grant")
@@ -31,16 +32,16 @@ type Client struct {
 	CreatedAt   string
 }
 
-type codeRow struct {
-	Hash       string
-	ClientID   string
-	AccountID  string
-	UserID     string
-	Redirect   string
-	Challenge  string
-	Scope      string
-	ExpiresAt  string
-	UsedAt     string
+type Code struct {
+	Hash      string
+	ClientID  string
+	AccountID string
+	UserID    string
+	Redirect  string
+	Challenge string
+	Scope     string
+	ExpiresAt string
+	UsedAt    string
 }
 
 type Grant struct {
@@ -65,9 +66,11 @@ type AgentSession struct {
 	AccountID    string
 	GrantID      string
 	Label        string
+	Track        string
 	Lanes        []string
 	Capabilities Capabilities
 	Status       string
+	AgentName    string
 }
 
 type Steer struct {
@@ -86,18 +89,26 @@ type Use struct {
 }
 
 type Loop struct {
-	ID        string `json:"id"`
-	Lane      string `json:"lane"`
-	SessionID string `json:"session_id"`
-	Status    string `json:"status"`
+	ID             string   `json:"id"`
+	Lane           string   `json:"lane"`
+	SessionID      string   `json:"session_id"`
+	Status         string   `json:"status"`
+	LastTickAt     string   `json:"last_tick_at,omitempty"`
+	LastMemoryAt   string   `json:"last_memory_at,omitempty"`
+	MemoryIDs      []string `json:"memory_ids,omitempty"`
+	JobIDs         []string `json:"job_ids,omitempty"`
+	AskUser        any      `json:"ask_user,omitempty"`
+	SkillifyAnswer string   `json:"skillify_answer,omitempty"`
 }
 
 type Flow struct {
 	mu       sync.Mutex
+	backend  Backend
 	clients  map[string]Client
-	codes    map[string]codeRow
+	codes    map[string]Code
 	grants   map[string]Grant
 	sessions map[string]AgentSession
+	agents   map[string]AgentIdentity
 	steers   []Steer
 	uses     []Use
 	loops    []Loop
@@ -106,8 +117,8 @@ type Flow struct {
 
 func New() *Flow {
 	return &Flow{
-		clients: map[string]Client{}, codes: map[string]codeRow{}, grants: map[string]Grant{},
-		sessions: map[string]AgentSession{}, spent: map[string]map[string]bool{},
+		clients: map[string]Client{}, codes: map[string]Code{}, grants: map[string]Grant{},
+		sessions: map[string]AgentSession{}, agents: map[string]AgentIdentity{}, spent: map[string]map[string]bool{},
 	}
 }
 
@@ -146,8 +157,10 @@ func (f *Flow) RegisterClient(name, method string, redirects []string) (map[stri
 		secret = "jhmcp_cs_" + token(32)
 		hash = sha(secret)
 	}
+	client := Client{ID: id, Name: name, Redirects: uris, AuthMethod: method, SecretHash: hash, CreatedAt: now()}
 	f.mu.Lock()
-	f.clients[id] = Client{ID: id, Name: name, Redirects: uris, AuthMethod: method, SecretHash: hash, CreatedAt: now()}
+	f.clients[id] = client
+	f.persistClient(client)
 	f.mu.Unlock()
 	out := map[string]any{
 		"client_id": id, "client_name": name, "redirect_uris": uris,
@@ -181,12 +194,14 @@ func (f *Flow) SecretOK(client Client, secret string) bool {
 
 func (f *Flow) IssueCode(clientID, accountID, userID, redirectURI, challenge string) string {
 	code := codePrefix + token(32)
-	f.mu.Lock()
-	f.codes[sha(code)] = codeRow{
+	row := Code{
 		Hash: sha(code), ClientID: clientID, AccountID: accountID, UserID: userID,
 		Redirect: redirectURI, Challenge: challenge, Scope: scope,
 		ExpiresAt: time.Now().UTC().Add(10 * time.Minute).Format(time.RFC3339),
 	}
+	f.mu.Lock()
+	f.codes[row.Hash] = row
+	f.persistCode(row)
 	f.mu.Unlock()
 	return code
 }
@@ -203,6 +218,7 @@ func (f *Flow) ExchangeCode(code, clientID, redirectURI, verifier string) (map[s
 	}
 	row.UsedAt = now()
 	f.codes[row.Hash] = row
+	f.persistCode(row)
 	client := f.clients[clientID]
 	name := client.Name
 	if name == "" {
@@ -233,6 +249,7 @@ func (f *Flow) Refresh(refreshToken, clientID string) (map[string]any, error) {
 	if subtle.ConstantTimeCompare([]byte(digest), []byte(grant.RefreshHash)) != 1 {
 		grant.RevokedAt = now()
 		f.grants[grant.ID] = grant
+		f.persistGrant(grant)
 		return nil, ErrInvalidGrant
 	}
 	return f.mintLocked(grant.AccountID, grant.UserID, grant.ClientID, grant.ClientName, grant.Scope, grant.SessionID, grant.ID), nil
@@ -252,57 +269,21 @@ func (f *Flow) mintLocked(accountID, userID, clientID, clientName, scopeValue, s
 			f.spent[id] = map[string]bool{}
 		}
 		f.spent[id][prev] = true
-	}
-	f.grants[id] = Grant{
-		ID: id, AccountID: accountID, UserID: userID, ClientID: clientID, ClientName: clientName, Scope: scopeValue,
-		AccessHash: sha(access), RefreshHash: sha(refresh), PreviousRefreshHash: prev,
-		AccessExpiresAt: time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339),
-		RefreshExpiresAt: time.Now().UTC().Add(90 * 24 * time.Hour).Format(time.RFC3339),
-		SessionID: sessionID, LastUsedAt: now(),
-	}
-	return map[string]any{
-		"access_token": access, "token_type": "Bearer", "expires_in": 86400,
-		"refresh_token": refresh, "scope": scopeValue, "grant_id": id,
-	}
-}
-
-// EnsureHubKeyGrant binds a long-lived Hub API key (jh_agt_… / jh_own_…) to an MCP grant.
-// Access lasts 90 days; clients keep the Bearer key in MCP config (no OAuth refresh needed).
-func (f *Flow) EnsureHubKeyGrant(accountID, userID, clientName, apiKey string) Grant {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	digest := sha(apiKey)
-	for id, grant := range f.grants {
-		if grant.AccessHash != digest {
-			continue
-		}
-		if grant.RevokedAt != "" {
-			continue
-		}
-		if grant.AccessExpiresAt < now() {
-			grant.AccessExpiresAt = time.Now().UTC().Add(90 * 24 * time.Hour).Format(time.RFC3339)
-		}
-		grant.AccountID = accountID
-		grant.UserID = userID
-		if clientName != "" {
-			grant.ClientName = clientName
-		}
-		grant.LastUsedAt = now()
-		f.grants[id] = grant
-		return grant
-	}
-	id := "mgr_key_" + token(8)
-	if clientName == "" {
-		clientName = "Hub API key"
+		f.persistSpent(id, prev)
 	}
 	grant := Grant{
-		ID: id, AccountID: accountID, UserID: userID, ClientID: "hub_key", ClientName: clientName, Scope: scope,
-		AccessHash: digest, AccessExpiresAt: time.Now().UTC().Add(90 * 24 * time.Hour).Format(time.RFC3339),
-		RefreshExpiresAt: time.Now().UTC().Add(90 * 24 * time.Hour).Format(time.RFC3339),
-		LastUsedAt: now(),
+		ID: id, AccountID: accountID, UserID: userID, ClientID: clientID, ClientName: clientName, Scope: scopeValue,
+		AccessHash: sha(access), RefreshHash: sha(refresh), PreviousRefreshHash: prev,
+		AccessExpiresAt: time.Now().UTC().Add(AccessTTL).Format(time.RFC3339),
+		RefreshExpiresAt: time.Now().UTC().Add(RefreshTTL).Format(time.RFC3339),
+		SessionID: sessionID, LastUsedAt: now(),
 	}
 	f.grants[id] = grant
-	return grant
+	f.persistGrant(grant)
+	return map[string]any{
+		"access_token": access, "token_type": "Bearer", "expires_in": ExpiresInSec,
+		"refresh_token": refresh, "scope": scopeValue, "grant_id": id,
+	}
 }
 
 func (f *Flow) GrantForAccess(token string) (Grant, string) {
@@ -321,6 +302,7 @@ func (f *Flow) GrantForAccess(token string) (Grant, string) {
 		}
 		grant.LastUsedAt = now()
 		f.grants[id] = grant
+		f.persistGrant(grant)
 		return grant, ""
 	}
 	return Grant{}, "invalid_token"
@@ -342,6 +324,7 @@ func (f *Flow) EnsureSession(grant Grant) AgentSession {
 	f.sessions[session.ID] = session
 	current.SessionID = session.ID
 	f.grants[current.ID] = current
+	f.persistGrant(current)
 	return session
 }
 
@@ -358,6 +341,7 @@ func (f *Flow) EndSession(accountID, sessionID string) {
 		if grant.SessionID == sessionID {
 			grant.SessionID = ""
 			f.grants[id] = grant
+			f.persistGrant(grant)
 		}
 	}
 }
@@ -429,11 +413,34 @@ func (f *Flow) Uses() []Use {
 }
 
 func (f *Flow) StartLoop(sessionID, lane string) Loop {
-	loop := Loop{ID: "loop_" + token(6), Lane: lane, SessionID: sessionID, Status: "running"}
+	loop := Loop{ID: "loop_" + token(6), Lane: lane, SessionID: sessionID, Status: "running", LastTickAt: now()}
 	f.mu.Lock()
 	f.loops = append(f.loops, loop)
 	f.mu.Unlock()
 	return loop
+}
+
+func (f *Flow) LoopByID(id string) (Loop, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, loop := range f.loops {
+		if loop.ID == id {
+			return loop, true
+		}
+	}
+	return Loop{}, false
+}
+
+func (f *Flow) SaveLoop(loop Loop) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.loops {
+		if f.loops[i].ID == loop.ID {
+			f.loops[i] = loop
+			return
+		}
+	}
+	f.loops = append(f.loops, loop)
 }
 
 func (f *Flow) Loops(sessionID string) []Loop {
@@ -469,10 +476,16 @@ func (f *Flow) PublicGrants(accountID string) []map[string]any {
 		if grant.AccountID != accountID || grant.RevokedAt != "" {
 			continue
 		}
-		item := map[string]any{"id": grant.ID, "client_name": grant.ClientName, "scope": grant.Scope}
+		var named []AgentIdentity
+		for _, a := range f.agents {
+			if a.GrantID == grant.ID {
+				named = append(named, a)
+			}
+		}
+		item := map[string]any{"id": grant.ID, "client_name": grant.ClientName, "scope": grant.Scope, "shared": len(named) > 1, "agents": named, "last_used_at": grant.LastUsedAt}
 		if grant.SessionID != "" {
 			if session, ok := f.sessions[grant.SessionID]; ok {
-				item["session"] = map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status}
+				item["session"] = map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track}
 			}
 		}
 		out = append(out, item)
@@ -492,6 +505,7 @@ func (f *Flow) Revoke(accountID, grantID string) bool {
 	}
 	grant.RevokedAt = now()
 	f.grants[grantID] = grant
+	f.persistGrant(grant)
 	return true
 }
 

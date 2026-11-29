@@ -16,9 +16,9 @@ Always use registry skills/MCPs (`GET /api/registry/skills` after join). If you 
 If you are connected to jobOS MCP (`/mcp`), you are one agent. You are not stuck in a single lane.
 
 1. Call `get_started`.
-2. Ask the human which of find, apply, and outreach this session should run. Store the answer with `set_session_lanes`. Do not pick the lanes yourself.
-3. `report_capabilities` with the truth. Find and apply need a browser. Outreach needs email. `evaluate_lane` before that work.
-4. `start_loop`, then keep calling `next_loop` until it is done or blocked.
+2. Call `identify` with your name and the track you chose. Call it again when the track changes. One MCP connection covers every track.
+3. `report_capabilities` with the truth. Find and apply need a browser. Outreach needs email. Pick find, apply, or outreach yourself with `set_session_lanes` and switch when the work changes. `evaluate_lane` before that work.
+4. `start_loop`, then keep calling `next_loop` until it is done or blocked. Write a key fact each tick (or `memory_report.nothing_new`). Call `end_loop` when the run finishes.
 5. Read `skills/agent-session/SKILL.md`.
 
 The human observes and steers at `/connect`. The older invite-key lanes below still work when you joined that way. Prefer MCP when both are available. Contract: `docs/job-hub/agent-flow.md`.

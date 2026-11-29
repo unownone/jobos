@@ -76,7 +76,7 @@ This is the first operator action after admin signup. The Hub does not proceed w
 
 `HUB_DATA_KEY` in `.env.example` is unused until encrypted connector blobs exist. Do not put Gmail/Indeed secrets in ledger YAML or in invite URLs.
 
-## Mint track invites
+## Mint an MCP invite
 
 Tracks (API names): `discovery` | `application` | `outreach` | `maintenance`.
 
@@ -92,26 +92,20 @@ export HUB_URL="${HUB_URL:-http://127.0.0.1:8080}"
 curl -sS -X POST "$HUB_URL/api/invites" \
   -H "Authorization: Bearer $HUB_KEY" \
   -H "Content-Type: application/json" \
-  -d '{
-    "track": "discovery",
-    "mode": "owner_then_agents",
-    "max_redemptions": 8,
-    "ttl_hours": 72,
-    "allow_multiple_owners": false
-  }'
+  -d '{}'
 ```
 
-Create one invite per track you actually staff. Response (secret **once**):
+The Invites page copies a short prompt: use `{HUB_PUBLIC_URL}/mcp`, sign in if asked, name yourself, pick a track. Client snippets are URL-only (OAuth). One signed-in admin connects every agent; agents choose and switch tracks. The board shows live MCP connections, working agents, and a shared-token line when two names use one grant.
 
-- `join_url` — `$HUB_PUBLIC_URL/join/{invite_id}?s={secret}` (share this)
-- `token` — `jh_inv_{id}.{secret}` (optional; agents can POST that as Bearer on join only)
-- `secret` — query `s=`
+Response:
 
-`GET /api/invites` lists invites **without** secrets. `POST /api/invites/{id}/revoke` → later joins 403.
+- `prompt` — paste this into the AI
+- `mcp_url` / `mcp_clients` — URL-only configs
+- `join_url` / `token` / `secret` — HTTP join fallback only (`jh_inv_{id}.{secret}` on `/api/auth/join`)
 
-Modes: `owner_then_agents` (default; first redemption is the track owner, later ones are agents), `owner_only`, `agents_only`. Expired or exhausted invites → 410.
+`GET /api/invites` lists invites **without** secrets. `POST /api/invites/{id}/revoke` → later joins 403. Expired or exhausted invites → 410.
 
-Paste join URLs to agents out of band. Do not put `s=` in git.
+Do not put invite secrets in git. Do not paste Hub API keys into MCP.
 
 ## Directory and presence
 
