@@ -21,8 +21,8 @@ func (s *Server) toolMeta(c *gin.Context, grant agentflow.Grant) (gin.H, error) 
 	}
 	return gin.H{
 		"statuses": statuses, "apply_kinds": applyKinds,
-		"roles":  []string{"discovery", "apply", "outreach", "admin", "maintenance"},
-		"tracks": []string{"discovery", "application", "outreach", "maintenance"},
+		"roles":        []string{"discovery", "apply", "outreach", "admin", "maintenance"},
+		"tracks":       []string{"discovery", "application", "outreach", "maintenance"},
 		"capabilities": capabilities(p.Role), "queue_kinds": queueKinds, "queue_lease_m": 15,
 		"heartbeat_s": 10, "store": s.DB.Name(), "cache": s.Cache.Name(), "blob": s.Blobs.Name(),
 		"candidate_onboarded": s.onboarded(c, p.AccountID),
@@ -269,8 +269,11 @@ func (s *Server) toolPutResume(c *gin.Context, grant agentflow.Grant, args map[s
 		return nil, errString("resume base64 is required")
 	}
 	body, err := base64.StdEncoding.DecodeString(raw)
-	if err != nil || len(body) < 5 {
+	if err != nil {
 		return nil, errString("invalid resume base64")
+	}
+	if msg := resumePDF(body); msg != "" {
+		return nil, errString(msg)
 	}
 	if err := s.Blobs.Put(c.Request.Context(), p.AccountID, resumeKey, body, "application/pdf", resumeKey); err != nil {
 		return nil, err

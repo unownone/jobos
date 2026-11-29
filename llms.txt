@@ -16,7 +16,7 @@ The human says: get started, find jobs, apply jobs, or outreach jobs.
 
 The agent asks which lanes this session runs, stores them, and checks that it can actually do the work. Find and apply need a browser. Outreach needs email. Then it loops without waiting for another prompt.
 
-Humans watch /connect and leave steers. There is one admin. No team directory is required for this path.
+Humans watch /connect and leave steers. Signup creates the first admin and then closes. No team directory is required for this path. Logged-out /connect redirects to /login.
 
 The invite-key API below still works.
 
@@ -48,8 +48,8 @@ curl -sS "$HUB_URL/health"
 # Public JSON: ok, admin_bootstrapped, candidate_onboarded, resume_present,
 # ready_for_agents, next_step (signup | onboarding | resume | ready).
 
-# Public catalog (no auth): approved shared skills + hosted MCP names.
-# Live list is the Hub SQLite DB, seeded from git on boot / pack rebuild.
+# Public catalog (no auth): approved shared skills and adopted MCPs.
+# Live list is Postgres, seeded from git on boot / pack rebuild.
 curl -sS "$HUB_URL/api/registry/catalog"
 curl -sS "$HUB_URL/api/registry/catalog?tag=source"
 

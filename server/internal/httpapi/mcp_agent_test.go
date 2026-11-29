@@ -146,6 +146,28 @@ func oauthAuthorizeCode(t *testing.T, client *http.Client, base, clientID, chall
 	if err != nil {
 		t.Fatal(err)
 	}
+	if res.StatusCode == http.StatusOK {
+		page := readBody(res)
+		csrf := csrfFromHTML(page)
+		if csrf == "" || !strings.Contains(page, "unverified") {
+			t.Fatalf("consent page %s", page)
+		}
+		form := url.Values{
+			"_csrf": {csrf}, "client_id": {clientID}, "redirect_uri": {"http://127.0.0.1:9/cb"},
+			"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "state": {"st"},
+			"scope": {"jobos"}, "decision": {"approve"},
+		}
+		req, err := http.NewRequest(http.MethodPost, base+"/oauth/authorize", strings.NewReader(form.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-CSRF", csrf)
+		res, err = hop.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusFound {
 		t.Fatalf("authorize %d %s", res.StatusCode, readBody(res))
@@ -159,6 +181,20 @@ func oauthAuthorizeCode(t *testing.T, client *http.Client, base, clientID, chall
 		t.Fatalf("missing code in %s", res.Header.Get("Location"))
 	}
 	return code
+}
+
+func csrfFromHTML(page string) string {
+	const needle = `name="_csrf" value="`
+	i := strings.Index(page, needle)
+	if i < 0 {
+		return ""
+	}
+	rest := page[i+len(needle):]
+	j := strings.Index(rest, `"`)
+	if j < 0 {
+		return ""
+	}
+	return rest[:j]
 }
 
 func mcpCall(t *testing.T, base, token, session, payload string) *http.Response {

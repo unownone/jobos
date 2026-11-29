@@ -427,7 +427,7 @@ func (m *Memory) FindDuplicate(_ context.Context, accountID, applyURL, company, 
 		if j.AccountID != accountID {
 			continue
 		}
-		if applyURL != "" && j.ApplyURL == applyURL {
+		if applyURL != "" && (j.ApplyURL == applyURL || j.URL == applyURL) {
 			return j, true, nil
 		}
 		if strings.EqualFold(j.Company, company) && strings.EqualFold(j.Title, title) && strings.EqualFold(j.Location, location) {

@@ -9,6 +9,7 @@ Companion: {{HUB_URL}}/llms.txt
 ## What jobOS is
 
 Distributed job search. The path to use is one MCP agent, not a bot locked to one lane.
+Lanes are find, apply, and outreach. Tracks are discovery, application, outreach, and maintenance. A lane is what this session is doing; a track is the Hub role.
 Catalog + research + discovery, then apply, then outreach still describes the work.
 Maintainer is a fourth owner and is seldom used (registry, lists, board). Never
 Easy Apply during discovery. Never invent a candidate.
@@ -19,7 +20,7 @@ Hub MCP: {{HUB_URL}}/mcp
 
 1. The admin adds that URL in their AI. OAuth runs. Approve it. Refresh keeps the session.
 2. Human: get started / find jobs / apply jobs / outreach jobs.
-3. Ask which lanes this session should run. Call set_session_lanes. Do not pick them.
+3. Pick find, apply, or outreach yourself. Call set_session_lanes. Switch on this same connection when the work changes.
 4. report_capabilities. evaluate_lane before work.
    Find and apply need a browser. Outreach needs a connected mailbox.
 5. start_loop, then next_loop until done or blocked.
@@ -43,7 +44,7 @@ If candidate.present is false, stop. Tell the human to finish /onboarding.
 
 ## Always use the registry
 
-Live skills/MCPs are Hub SQLite, seeded from git on boot. Public approved
+Live skills/MCPs are Hub Postgres, seeded from git on boot. Public approved
 catalog (no auth): GET /api/registry/catalog. Full rows + your locals need Bearer.
 
 curl -sS "$HUB_URL/api/registry/catalog"

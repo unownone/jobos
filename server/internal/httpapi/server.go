@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -34,16 +35,17 @@ const (
 	cookieCSRF    = "hub_csrf"
 	candidateKey  = "candidate.yaml"
 	resumeKey     = "candidate-resume.pdf"
-	sessionTTL    = 30 * 24 * time.Hour
 )
 
 type Server struct {
-	Cfg   config.Config
-	DB    store.Store
-	Blobs blob.Store
-	Cache cache.Cache
-	RT    *realtime.Hub
-	Flow  *agentflow.Flow
+	Cfg       config.Config
+	DB        store.Store
+	Blobs     blob.Store
+	Cache     cache.Cache
+	RT        *realtime.Hub
+	Flow      *agentflow.Flow
+	authMu    sync.Mutex
+	authFails map[string]*authBucket
 }
 
 func New(cfg config.Config, db store.Store, blobs blob.Store, c cache.Cache, rt *realtime.Hub) *Server {
@@ -68,22 +70,14 @@ func (s *Server) Router() *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(telemetry.GinRecovery(), telemetry.GinRequest())
-	r.Use(func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", c.GetHeader("Origin"))
-		c.Header("Access-Control-Allow-Credentials", "true")
-		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF, X-Role, X-Token, X-Actor, X-Hub-Key, Mcp-Session-Id, MCP-Protocol-Version")
-		c.Header("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate")
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		if c.Request.Method == http.MethodOptions {
-			c.Status(http.StatusNoContent)
-			c.Abort()
-			return
-		}
-		c.Next()
-	})
+	r.Use(s.securityMiddleware)
 
 	r.GET("/health", s.health)
+	r.GET("/healthz", s.health)
 	r.GET("/ready", s.ready)
+	r.GET("/robots.txt", func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte("User-agent: *\nDisallow: /api/\nDisallow: /oauth/\nDisallow: /mcp\n"))
+	})
 	r.GET("/llms.txt", s.briefing("llms.txt"))
 	r.GET("/.well-known/llms.txt", s.briefing("llms.txt"))
 	r.GET("/agents.txt", s.briefing("agents.txt"))
@@ -97,6 +91,7 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/api/candidate/status", s.candidateStatus)
 	r.GET("/api/candidate/template", s.candidateTemplate)
 	r.GET("/api/registry/catalog", s.catalog)
+	r.GET("/api/auth/setup", s.authSetup)
 	r.POST("/api/auth/bootstrap", s.bootstrap)
 	r.POST("/api/auth/signup", s.signup)
 	r.POST("/api/auth/login", s.login)
@@ -111,6 +106,7 @@ func (s *Server) Router() *gin.Engine {
 	authed.Use(s.requireAuth, s.candidateGate)
 	authed.POST("/api/auth/logout", s.logout)
 	authed.GET("/api/auth/me", s.me)
+	authed.GET("/api/auth/readiness", s.readiness)
 	authed.GET("/api/whoami", s.me)
 	authed.GET("/api/meta", s.meta)
 	authed.GET("/api/jobs", s.listJobs)
@@ -152,6 +148,7 @@ func (s *Server) Router() *gin.Engine {
 	authed.GET("/api/memory/pods", s.memoryPods)
 	authed.GET("/api/memory/recall", s.memoryRecall)
 	authed.GET("/api/memory/items", s.listMemory)
+	authed.GET("/api/memory/items/:id", s.getMemory)
 	authed.POST("/api/memory/items", s.createMemory)
 	authed.PATCH("/api/memory/items/:id", s.patchMemory)
 	authed.DELETE("/api/memory/items/:id", s.deleteMemory)
@@ -165,6 +162,7 @@ func (s *Server) Router() *gin.Engine {
 	authed.GET("/api/presence/:id", s.getPresence)
 	authed.GET("/api/users", s.listUsers)
 	authed.GET("/api/loops/recipes", s.listLoopRecipes)
+	authed.PUT("/api/loops/recipes/:lane", s.putLoopRecipe)
 	authed.GET("/api/registry/skills", s.listSkills)
 	authed.GET("/api/registry/skills/:id", s.getSkill)
 	authed.PATCH("/api/registry/skills/:id", s.patchSkill)
@@ -204,26 +202,44 @@ func (s *Server) Router() *gin.Engine {
 
 func (s *Server) serveSPA(r *gin.Engine) {
 	root := strings.TrimSpace(s.Cfg.WebRoot)
-	if root == "" {
-		return
-	}
 	r.NoRoute(func(c *gin.Context) {
-		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
-			c.Status(http.StatusNotFound)
+		path := c.Request.URL.Path
+		if strings.HasPrefix(path, "/api/") || path == "/api" || strings.HasPrefix(path, "/oauth/") || strings.HasPrefix(path, "/mcp") || strings.HasPrefix(path, "/a2a") || strings.HasPrefix(path, "/ws") || strings.HasPrefix(path, "/.well-known/") {
+			if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.Request.Method != http.MethodOptions {
+				c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+				return
+			}
+			c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
 			return
 		}
-		path := c.Request.URL.Path
-		if strings.HasPrefix(path, "/api/") || path == "/api" || strings.HasPrefix(path, "/a2a") || strings.HasPrefix(path, "/ws") || strings.HasPrefix(path, "/.well-known/") {
-			c.Status(http.StatusNotFound)
+		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+			c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+			return
+		}
+		if root == "" {
+			c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
 			return
 		}
 		file, ok := spaFile(root, path)
 		if !ok {
+			c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+			return
+		}
+		if !spaRoute(path) && filepath.Base(file) == "index.html" {
 			c.Status(http.StatusNotFound)
+			c.File(file)
 			return
 		}
 		c.File(file)
 	})
+}
+
+func spaRoute(path string) bool {
+	switch path {
+	case "/", "/start", "/login", "/home", "/board", "/onboarding", "/loops":
+		return true
+	}
+	return strings.HasPrefix(path, "/admin") || strings.HasPrefix(path, "/join/") || strings.HasPrefix(path, "/assets/")
 }
 
 func spaFile(root, urlPath string) (string, bool) {
@@ -271,6 +287,9 @@ type httpError struct {
 func (e *httpError) Error() string { return e.msg }
 
 func fail(c *gin.Context, code int, msg string) {
+	if code >= 500 {
+		msg = scrubPublic(msg)
+	}
 	telemetry.NoteFail(c, msg)
 	c.JSON(code, gin.H{"detail": msg})
 }
@@ -327,7 +346,7 @@ func (s *Server) authenticate(c *gin.Context) (principal, error) {
 	if err != nil {
 		return principal{}, &httpError{http.StatusUnauthorized, "invalid session"}
 	}
-	if sess.ExpiresAt < now() {
+	if sess.ExpiresAt < now() || sessionIdleExpired(sess.LastSeen) {
 		_ = s.DB.DeleteSession(c.Request.Context(), sess.ID)
 		return principal{}, &httpError{http.StatusUnauthorized, "session expired"}
 	}
@@ -342,12 +361,16 @@ func (s *Server) authenticate(c *gin.Context) (principal, error) {
 	if err != nil || user.DisabledAt != "" {
 		return principal{}, &httpError{http.StatusUnauthorized, "invalid session"}
 	}
-	sess.ExpiresAt = time.Now().UTC().Add(sessionTTL).Format(time.RFC3339)
 	sess.LastSeen = now()
 	_ = s.DB.SaveSession(c.Request.Context(), sess)
 	s.storeSession(c, raw, sess, user)
-	secure := cookieSecure(c, s.Cfg.PublicURL)
-	c.SetCookie(cookieSession, raw, int(sessionTTL.Seconds()), "/", "", secure, true)
+	csrfCookie, _ := c.Cookie(cookieCSRF)
+	if csrfCookie != "" {
+		s.writeSessionCookies(c, raw, csrfCookie)
+	} else {
+		secure := cookieSecure(c, s.Cfg.PublicURL)
+		setCookie(c, cookieSession, raw, int(sessionIdle.Seconds()), true, http.SameSiteLaxMode, secure)
+	}
 	p := principalFromUser(user, "session", "")
 	p.SessionID = sess.ID
 	return p, nil
@@ -455,13 +478,10 @@ func (s *Server) setSession(c *gin.Context, user store.User) {
 	_ = s.DB.CreateSession(c.Request.Context(), store.Session{
 		ID: newID("ses_"), AccountID: user.AccountID, UserID: user.ID,
 		TokenHash: hash(token), CSRFHash: hash(csrf),
-		ExpiresAt: time.Now().UTC().Add(sessionTTL).Format(time.RFC3339),
+		ExpiresAt: time.Now().UTC().Add(sessionAbsolute).Format(time.RFC3339),
 		LastSeen:  now(),
 	})
-	secure := cookieSecure(c, s.Cfg.PublicURL)
-	c.SetCookie(cookieSession, token, int(sessionTTL.Seconds()), "/", "", secure, true)
-	c.SetCookie(cookieCSRF, csrf, int(sessionTTL.Seconds()), "/", "", secure, false)
-	c.Header("X-CSRF", csrf)
+	s.writeSessionCookies(c, token, csrf)
 }
 
 // cookieSecure prefers the live hop, then falls back to HUB_PUBLIC_URL.
@@ -508,16 +528,40 @@ func constEq(a, b string) bool {
 }
 
 func (s *Server) health(c *gin.Context) {
-	c.JSON(http.StatusOK, s.healthBody(c, false))
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 func (s *Server) ready(c *gin.Context) {
-	body := s.healthBody(c, true)
+	dbOK := s.DB.Ping(c.Request.Context()) == nil
 	code := http.StatusOK
-	if body["db"] != true {
+	body := gin.H{"ok": dbOK, "ready": dbOK}
+	if !dbOK {
 		code = http.StatusServiceUnavailable
+		body["ok"] = false
 	}
 	c.JSON(code, body)
+}
+
+func (s *Server) authSetup(c *gin.Context) {
+	_, err := s.DB.FirstAdmin(c.Request.Context())
+	boot := err == nil
+	next := "login"
+	if !boot {
+		next = "signup"
+	}
+	c.JSON(http.StatusOK, gin.H{"admin_bootstrapped": boot, "next_step": next, "signup_open": !boot || s.Cfg.OpenSignup})
+}
+
+func (s *Server) readiness(c *gin.Context) {
+	p := principalFrom(c)
+	body := s.healthBody(c, false)
+	state := s.candidateState(c, p.AccountID)
+	body["candidate_onboarded"] = state["onboarded"]
+	body["resume_present"] = state["resume_present"]
+	body["ready_for_agents"] = state["ready_for_agents"]
+	body["next_step"] = state["next_step"]
+	body["account_id"] = p.AccountID
+	c.JSON(http.StatusOK, body)
 }
 
 func (s *Server) healthBody(c *gin.Context, ready bool) gin.H {
@@ -685,8 +729,12 @@ func (s *Server) bootstrap(c *gin.Context) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(body.Email))
-	if !strings.Contains(email, "@") || len(body.Password) < 8 {
-		fail(c, 422, "email and password are required")
+	if !strings.Contains(email, "@") {
+		fail(c, 422, "email is required")
+		return
+	}
+	if msg := passwordProblem(body.Password); msg != "" {
+		fail(c, 422, msg)
 		return
 	}
 	username := strings.Map(func(r rune) rune {
@@ -726,9 +774,26 @@ func (s *Server) signup(c *gin.Context) {
 	if err := c.BindJSON(&body); err != nil {
 		return
 	}
-	body.Username = strings.TrimSpace(body.Username)
-	if len(body.Username) < 3 || len(body.Password) < 8 {
-		fail(c, 422, "username and password are required")
+	username, uerr := normalizeUsername(body.Username)
+	if uerr != "" {
+		fail(c, 422, uerr)
+		return
+	}
+	if msg := passwordProblem(body.Password); msg != "" {
+		fail(c, 422, msg)
+		return
+	}
+	if s.authLocked(c, "signup", username) {
+		failAuthLimited(c)
+		return
+	}
+	if _, _, err := s.DB.AccountByUsername(c.Request.Context(), username); err == nil {
+		fail(c, 409, "username already exists")
+		return
+	}
+	if !s.signupOpen(c) {
+		s.noteAuthFailure(c, "signup", username)
+		fail(c, 403, "signup is closed")
 		return
 	}
 	pw, err := hashPassword(body.Password)
@@ -736,8 +801,8 @@ func (s *Server) signup(c *gin.Context) {
 		fail(c, 500, "could not hash password")
 		return
 	}
-	acc := store.Account{ID: newID("acc_"), Username: body.Username, PasswordHash: pw, CreatedAt: now()}
-	user := store.User{ID: newID("usr_"), AccountID: acc.ID, Kind: "admin", DisplayName: body.Username, PasswordHash: pw, Metadata: []byte("{}"), CreatedAt: now()}
+	acc := store.Account{ID: newID("acc_"), Username: username, PasswordHash: pw, CreatedAt: now()}
+	user := store.User{ID: newID("usr_"), AccountID: acc.ID, Kind: "admin", DisplayName: username, PasswordHash: pw, Metadata: []byte("{}"), CreatedAt: now()}
 	if err := s.DB.CreateAccount(c.Request.Context(), acc, user); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			fail(c, 409, "username already exists")
@@ -747,8 +812,16 @@ func (s *Server) signup(c *gin.Context) {
 		return
 	}
 	s.setSession(c, user)
-	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: acc.ID, TS: now(), ActorRole: "admin", Actor: body.Username, Action: "signup"})
-	c.JSON(http.StatusOK, gin.H{"ok": true, "account": gin.H{"id": acc.ID, "username": acc.Username}, "user": publicUser(user)})
+	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: acc.ID, TS: now(), ActorRole: "admin", Actor: username, Action: "signup"})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "csrf": c.GetHeader("X-CSRF"), "account": gin.H{"id": acc.ID, "username": acc.Username}, "user": publicUser(user)})
+}
+
+func (s *Server) signupOpen(c *gin.Context) bool {
+	if s.Cfg.OpenSignup {
+		return true
+	}
+	_, err := s.DB.FirstAdmin(c.Request.Context())
+	return err != nil
 }
 
 func publicUser(u store.User) gin.H {
@@ -772,20 +845,30 @@ func (s *Server) login(c *gin.Context) {
 		fail(c, 422, "username or email is required")
 		return
 	}
+	ident = normalizeLogin(ident)
+	if s.authLocked(c, "login", ident) {
+		failAuthLimited(c)
+		return
+	}
 	// Password hashes stay on store structs (json:"-" only affects JSON). Login
 	// reads them straight from the DB/memory store — never via Redis/JSON cache.
 	acc, user, pwHash, err := s.credentialsForLogin(c.Request.Context(), ident)
 	if err != nil || user.DisabledAt != "" || !checkPassword(pwHash, body.Password) {
+		if s.noteAuthFailure(c, "login", ident) {
+			failAuthLimited(c)
+			return
+		}
 		fail(c, 401, "invalid username or password")
 		return
 	}
+	s.clearAuthFailures(c, "login", ident)
 	s.setSession(c, user)
 	actor := user.DisplayName
 	if actor == "" {
 		actor = user.Email
 	}
 	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: acc.ID, TS: now(), ActorRole: "admin", Actor: actor, Action: "login"})
-	c.JSON(http.StatusOK, gin.H{"ok": true, "user": publicUser(user), "account": gin.H{"id": acc.ID, "username": acc.Username}})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "csrf": c.GetHeader("X-CSRF"), "user": publicUser(user), "account": gin.H{"id": acc.ID, "username": acc.Username}})
 }
 
 // credentialsForLogin returns account + admin/user and the password hash to
@@ -826,8 +909,7 @@ func (s *Server) logout(c *gin.Context) {
 	if p.SessionID != "" {
 		_ = s.DB.DeleteSession(c.Request.Context(), p.SessionID)
 	}
-	c.SetCookie(cookieSession, "", -1, "/", "", false, true)
-	c.SetCookie(cookieCSRF, "", -1, "/", "", false, false)
+	s.clearSessionCookies(c)
 	c.JSON(http.StatusOK, gin.H{"ok": true, "role": p.Role})
 }
 
@@ -844,6 +926,9 @@ func (s *Server) me(c *gin.Context) {
 		if u, err := s.DB.User(c.Request.Context(), p.UserID); err == nil {
 			out["user"] = publicUser(u)
 		}
+	}
+	if raw, err := c.Cookie(cookieCSRF); err == nil && raw != "" {
+		out["csrf"] = raw
 	}
 	c.JSON(http.StatusOK, out)
 }

@@ -41,16 +41,18 @@ func (s *Server) mountAgent(r *gin.Engine) {
 	r.GET("/.well-known/oauth-protected-resource", s.oauthProtected)
 	r.GET("/.well-known/oauth-protected-resource/mcp", s.oauthProtected)
 	r.POST("/oauth/register", s.oauthRegister)
+	r.GET("/oauth/register", methodNotAllowed("POST"))
 	r.GET("/oauth/authorize", s.oauthAuthorizeGet)
 	r.POST("/oauth/token", s.oauthToken)
+	r.GET("/oauth/token", methodNotAllowed("POST"))
 	r.POST("/mcp", s.mcpPost)
 	r.GET("/mcp", s.mcpGet)
 	r.DELETE("/mcp", s.mcpDelete)
 
+	r.GET("/connect", s.connectPage)
 	admin := r.Group("/")
 	admin.Use(s.requireAuth)
 	admin.POST("/oauth/authorize", s.oauthAuthorizePost)
-	admin.GET("/connect", s.connectPage)
 	admin.GET("/api/agent/status", s.agentStatus)
 	admin.POST("/api/agent/steers", s.agentSteer)
 	admin.POST("/api/agent/grants/:id/revoke", s.agentRevoke)
@@ -115,18 +117,33 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", []byte("<p>PKCE S256, a code challenge, and state are required.</p>"))
 		return
 	}
+	scope, scopeErr := normalizeOAuthScope(c.Query("scope"))
+	if scopeErr != "" {
+		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", []byte("<p>"+htmlEscape(scopeErr)+"</p>"))
+		return
+	}
 	resource := strings.TrimRight(c.Query("resource"), "/")
 	if resource != "" && resource != strings.TrimRight(s.publicURL(c), "/")+"/mcp" {
 		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", []byte("<p>This authorization is only for /mcp.</p>"))
 		return
 	}
-	if agentflow.AutoApproveRedirect(redirectURI) {
+	if s.flow().Consented(p.UserID, client.ID, scope) {
 		code := s.flow().IssueCode(c.Query("client_id"), p.AccountID, p.UserID, redirectURI, c.Query("code_challenge"))
 		c.Redirect(http.StatusFound, agentflow.WithQuery(redirectURI, map[string]string{"code": code, "state": c.Query("state")}))
 		return
 	}
 	csrf, _ := c.Cookie(cookieCSRF)
-	page := "<!doctype html><title>Connect agent</title><h1>Connect " + htmlEscape(client.Name) + "</h1>" +
+	host := redirectHost(redirectURI)
+	warn := ""
+	if agentflow.ImpersonatesClient(client.Name) {
+		warn = "<p><strong>This name is not verified and may be impersonating a known app.</strong></p>"
+	}
+	page := "<!doctype html><title>Connect agent</title><h1>Connect an unverified app</h1>" +
+		"<p>jobOS has not verified this client.</p>" +
+		warn +
+		"<p>Name: " + htmlEscape(client.Name) + "</p>" +
+		"<p>Redirect host: <strong>" + htmlEscape(host) + "</strong></p>" +
+		"<p>Scope: <strong>" + htmlEscape(scope) + "</strong> — read and write this jobOS workspace.</p>" +
 		"<form method=\"post\" action=\"/oauth/authorize\">" +
 		"<input type=\"hidden\" name=\"_csrf\" value=\"" + htmlEscape(csrf) + "\">" +
 		"<input type=\"hidden\" name=\"client_id\" value=\"" + htmlEscape(c.Query("client_id")) + "\">" +
@@ -134,9 +151,31 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 		"<input type=\"hidden\" name=\"code_challenge\" value=\"" + htmlEscape(c.Query("code_challenge")) + "\">" +
 		"<input type=\"hidden\" name=\"code_challenge_method\" value=\"S256\">" +
 		"<input type=\"hidden\" name=\"state\" value=\"" + htmlEscape(c.Query("state")) + "\">" +
+		"<input type=\"hidden\" name=\"scope\" value=\"" + htmlEscape(scope) + "\">" +
 		"<button name=\"decision\" value=\"approve\">Approve</button>" +
 		"<button name=\"decision\" value=\"deny\">Deny</button></form>"
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(page))
+}
+
+func normalizeOAuthScope(raw string) (string, string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "jobos", ""
+	}
+	for _, part := range strings.Fields(raw) {
+		if part != "jobos" {
+			return "", "invalid_scope"
+		}
+	}
+	return "jobos", ""
+}
+
+func redirectHost(uri string) string {
+	parsed, err := url.Parse(uri)
+	if err != nil || parsed.Host == "" {
+		return uri
+	}
+	return parsed.Host
 }
 
 func (s *Server) oauthAuthorizePost(c *gin.Context) {
@@ -177,6 +216,12 @@ func (s *Server) oauthAuthorizePost(c *gin.Context) {
 		oauthFail(c, 400, "invalid_request", "decision must be approve or deny")
 		return
 	}
+	scope, scopeErr := normalizeOAuthScope(body["scope"])
+	if scopeErr != "" {
+		oauthFail(c, 400, "invalid_scope", scopeErr)
+		return
+	}
+	s.flow().RememberConsent(p.UserID, client.ID, scope)
 	code := s.flow().IssueCode(body["client_id"], p.AccountID, p.UserID, body["redirect_uri"], body["code_challenge"])
 	c.Redirect(http.StatusFound, agentflow.WithQuery(body["redirect_uri"], map[string]string{"code": code, "state": body["state"]}))
 }
@@ -192,8 +237,15 @@ func (s *Server) oauthToken(c *gin.Context) {
 			form[key] = values[0]
 		}
 	}
-	client, ok := s.flow().Client(strings.TrimSpace(form["client_id"]))
+	clientID := strings.TrimSpace(form["client_id"])
+	if s.authLocked(c, "token", clientID) {
+		c.Header("Retry-After", "60")
+		oauthFail(c, 429, "temporarily_unavailable", "too many attempts")
+		return
+	}
+	client, ok := s.flow().Client(clientID)
 	if !ok || !s.flow().SecretOK(client, form["client_secret"]) {
+		s.noteAuthFailure(c, "token", clientID)
 		oauthFail(c, 401, "invalid_client", "unknown client")
 		return
 	}
@@ -209,9 +261,11 @@ func (s *Server) oauthToken(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		s.noteAuthFailure(c, "token", clientID)
 		oauthFail(c, 400, "invalid_grant", "code or refresh token was rejected")
 		return
 	}
+	s.clearAuthFailures(c, "token", clientID)
 	delete(issued, "grant_id")
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, issued)
@@ -250,7 +304,11 @@ func (s *Server) mcpPost(c *gin.Context) {
 			needsSession = true
 		}
 	}
-	if needsSession && (headerSession == "" || (grant.SessionID != "" && headerSession != grant.SessionID)) {
+	if needsSession && headerSession == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Mcp-Session-Id is required"})
+		return
+	}
+	if needsSession && grant.SessionID != "" && headerSession != grant.SessionID {
 		c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
 		return
 	}
@@ -305,10 +363,20 @@ func (s *Server) mcpDelete(c *gin.Context) {
 }
 
 func (s *Server) connectPage(c *gin.Context) {
-	if principalFrom(c).Role != "admin" {
+	p, err := s.authenticate(c)
+	if err != nil {
+		if wantsHTML(c) {
+			c.Redirect(http.StatusFound, "/login?next="+url.QueryEscape("/connect"))
+			return
+		}
+		fail(c, 401, "missing credentials")
+		return
+	}
+	if p.Role != "admin" {
 		fail(c, 403, "admin only")
 		return
 	}
+	c.Set("principal", p)
 	origin := strings.TrimRight(s.publicURL(c), "/")
 	page := "<!doctype html><title>Connect</title><h1>Connect an agent</h1><p>MCP URL</p><code>" + htmlEscape(origin+"/mcp") + "</code>" +
 		"<p>Register at " + htmlEscape(origin+"/oauth/register") + ", then approve the client on this Hub.</p>"
@@ -394,12 +462,12 @@ func (s *Server) handleRPC(c *gin.Context, grant agentflow.Grant, session *agent
 			}
 		}
 		if name != "" {
-			ident := s.flow().Identify(grant.ID, name, track, nil)
-			s.flow().SetLabel(session.ID, ident.Name)
-			session.Label = ident.Name
-			session.AgentName = ident.Name
-			if ident.Track != "" {
-				session.Track = ident.Track
+			// Provisional label only. identify replaces the working agent so
+			// clientInfo.name is not a second presence row.
+			s.flow().SetLabel(session.ID, name)
+			session.Label = name
+			if track != "" {
+				session.Track = track
 			}
 			s.flow().UpdateSession(*session)
 		}
@@ -414,10 +482,13 @@ func (s *Server) handleRPC(c *gin.Context, grant agentflow.Grant, session *agent
 	case "ping":
 		return gin.H{"jsonrpc": "2.0", "id": id, "result": gin.H{}}
 	case "tools/list":
-		return gin.H{"jsonrpc": "2.0", "id": id, "result": gin.H{"tools": toolCatalog()}}
+		return gin.H{"jsonrpc": "2.0", "id": id, "result": gin.H{"tools": annotateTools(toolCatalog())}}
 	case "tools/call":
 		name := strAny(params["name"])
 		args, _ := params["arguments"].(map[string]any)
+		if msg := validateToolArgs(name, args); msg != "" {
+			return gin.H{"jsonrpc": "2.0", "id": id, "error": gin.H{"code": -32602, "message": msg}}
+		}
 		return gin.H{"jsonrpc": "2.0", "id": id, "result": s.callTool(c, grant, session, name, args)}
 	default:
 		return gin.H{"jsonrpc": "2.0", "id": id, "error": gin.H{"code": -32601, "message": "method not found: " + method}}
@@ -619,7 +690,7 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		return toolResult(gin.H{"error": "unknown tool " + name}, true)
 	}
 	if err != nil {
-		return toolResult(gin.H{"error": err.Error()}, true)
+		return toolResult(gin.H{"error": scrubPublic(err.Error())}, true)
 	}
 	work := name != "identify" && name != "whoami" && name != "get_started" && name != "ask_session_lanes" && name != "ping"
 	if session.AgentName != "" {
@@ -689,7 +760,7 @@ func (s *Server) toolSetLanes(session *agentflow.AgentSession, args map[string]a
 }
 
 func (s *Server) toolCaps(session *agentflow.AgentSession, args map[string]any) gin.H {
-	session.Capabilities = agentflow.Capabilities{Browser: truthy(args["browser"]), Email: truthy(args["email"]), Reported: true}
+	session.Capabilities = agentflow.Capabilities{Browser: truthy(args["browser"]), Email: truthy(args["email"]), WebSearch: truthy(args["web_search"]), Reported: true}
 	s.flow().UpdateSession(*session)
 	return gin.H{"capabilities": session.Capabilities}
 }
@@ -702,7 +773,11 @@ func (s *Server) toolStartLoop(c *gin.Context, grant agentflow.Grant, session ag
 	if err := s.requireOnboarded(c, grant.AccountID); err != nil {
 		return nil, err
 	}
-	loop := s.flow().StartLoop(session.ID, strAny(check["lane"]))
+	laneName := strAny(check["lane"])
+	if existing, ok := s.flow().RunningLoop(session.ID, laneName); ok {
+		return s.loopTick(c, grant, session, existing, false, false)
+	}
+	loop := s.flow().StartLoop(session.ID, laneName)
 	return s.loopTick(c, grant, session, loop, false, false)
 }
 
@@ -746,11 +821,19 @@ func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session ag
 	if err != nil {
 		return nil, err
 	}
+	var best store.Skill
+	found := false
 	for _, skill := range skills {
 		if skill.Slug == name || skill.Name == name || skill.ID == name {
-			s.noteSkillLoad(c, grant, skill, session.Label)
-			return gin.H{"id": skill.ID, "slug": skill.Slug, "name": skill.Name, "body": skill.Body, "role": skill.Role}, nil
+			if !found || preferSkill(skill, best) {
+				best = skill
+				found = true
+			}
 		}
+	}
+	if found {
+		s.noteSkillLoad(c, grant, best, session.Label)
+		return gin.H{"id": best.ID, "slug": best.Slug, "name": best.Name, "body": best.Body, "role": best.Role}, nil
 	}
 	recs, err := s.DB.ListRecordings(c.Request.Context(), grant.AccountID, "")
 	if err != nil {
@@ -801,7 +884,11 @@ func (s *Server) toolWriteMemory(c *gin.Context, grant agentflow.Grant, session 
 	if kind == "" || body == "" {
 		return nil, errString("kind and body are required")
 	}
-	pod, msg := resolveWritePod(p, strAny(args["pod"]))
+	podRaw := strAny(args["pod"])
+	if strings.TrimSpace(podRaw) == "" && session.Track != "" {
+		podRaw = "track:" + session.Track
+	}
+	pod, msg := resolveWritePod(p, podRaw)
 	if msg != "" {
 		return nil, errString(msg)
 	}
@@ -865,7 +952,7 @@ func (s *Server) toolGetJob(c *gin.Context, grant agentflow.Grant, id string) (g
 }
 
 func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) (gin.H, error) {
-	if err := gateLane(session, "find"); err != nil {
+	if err := gateCreateJob(session); err != nil {
 		return nil, err
 	}
 	if err := s.requireOnboarded(c, grant.AccountID); err != nil {
@@ -875,6 +962,16 @@ func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session ag
 	title := strings.TrimSpace(strAny(args["title"]))
 	if company == "" || title == "" {
 		return nil, errString("company and title are required")
+	}
+	location := strAny(args["location"])
+	matchURL := strAny(args["apply_url"])
+	if matchURL == "" {
+		matchURL = strAny(args["url"])
+	}
+	if dup, ok, err := s.DB.FindDuplicate(c.Request.Context(), grant.AccountID, matchURL, company, title, location); err != nil {
+		return nil, err
+	} else if ok {
+		return gin.H{"job": dup, "status": "exists"}, nil
 	}
 	id := strAny(args["id"])
 	if id == "" {
@@ -900,6 +997,16 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 		return nil, errString("job not found")
 	}
 	if status := strAny(args["status"]); status != "" {
+		if !knownStatus(status) {
+			return nil, errString("unknown status")
+		}
+		if !transitionOK(job.Status, status) {
+			return nil, errString("status transition is not allowed")
+		}
+		role := map[string]string{"find": "discovery", "apply": "apply", "outreach": "outreach"}[lane]
+		if !laneFor(role)[status] && status != "rejected" {
+			return nil, errString("status is outside this lane")
+		}
 		job.Status = status
 	}
 	applyJobToolPatch(&job, args)
@@ -944,6 +1051,19 @@ func (s *Server) requireOnboarded(c *gin.Context, accountID string) error {
 	return nil
 }
 
+func gateCreateJob(session agentflow.AgentSession) error {
+	if !containsStr(session.Lanes, "find") {
+		return errString("create_job is on the find lane. Call set_session_lanes first.")
+	}
+	if !session.Capabilities.Reported {
+		return errString("report_capabilities before create_job")
+	}
+	if !session.Capabilities.Browser && !session.Capabilities.WebSearch {
+		return errString("Logging a job needs a browser or web_search. Report one with report_capabilities.")
+	}
+	return nil
+}
+
 func gateLane(session agentflow.AgentSession, lane string) error {
 	check := agentflow.EvaluateLane(viewOf(session), lane)
 	if check["can"] != true {
@@ -975,7 +1095,7 @@ func toolCatalog() []gin.H {
 		{"name": "identify", "description": "Name this agent and the track it is on. Call again when the track changes.", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}, "meta": gin.H{"type": "object"}}, "name")},
 		{"name": "ask_session_lanes", "description": "Ask which lanes this session runs.", "inputSchema": obj(gin.H{})},
 		{"name": "set_session_lanes", "description": "Switch find, apply, and/or outreach on this connection.", "inputSchema": obj(gin.H{"lanes": gin.H{"type": "array", "items": lane}}, "lanes")},
-		{"name": "report_capabilities", "description": "Report browser and email for this client.", "inputSchema": obj(gin.H{"browser": gin.H{"type": "boolean"}, "email": gin.H{"type": "boolean"}}, "browser", "email")},
+		{"name": "report_capabilities", "description": "Report browser, web_search, and email for this client.", "inputSchema": obj(gin.H{"browser": gin.H{"type": "boolean"}, "web_search": gin.H{"type": "boolean"}, "email": gin.H{"type": "boolean"}}, "browser", "email")},
 		{"name": "evaluate_lane", "description": "Check whether this session can run a lane.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
 		{"name": "start_loop", "description": "Start a track run and return the recipe for that lane. The agent executes the recipe.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},
 		{"name": "next_loop", "description": "Report progress on a recipe. status is required: running, done, or blocked. A blocked report needs note. Write a key fact or pass memory_report.nothing_new first.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": []string{"running", "done", "blocked"}}, "note": gin.H{"type": "string"}, "memory_report": gin.H{"type": "object", "properties": gin.H{"nothing_new": gin.H{"type": "boolean"}, "reason": gin.H{"type": "string"}}}}, "loop_id", "status")},
@@ -989,13 +1109,13 @@ func toolCatalog() []gin.H {
 		{"name": "get_candidate", "description": "Read candidate YAML if present.", "inputSchema": obj(gin.H{})},
 		{"name": "recall_memory", "description": "Recall memory for this account.", "inputSchema": obj(gin.H{"q": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}})},
 		{"name": "list_memory", "description": "List/recall memory items (alias of recall_memory).", "inputSchema": obj(gin.H{"q": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}})},
-		{"name": "write_memory", "description": "Write a key fact immediately. Importance 2–3 skips the write cap.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "body": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}, "company": gin.H{"type": "string"}, "person_id": gin.H{"type": "string"}, "importance": gin.H{"type": "integer"}, "tags": gin.H{"type": "array", "items": gin.H{"type": "string"}}}, "kind", "body")},
+		{"name": "write_memory", "description": "Write a key fact immediately. Importance 2–3 skips the write cap. title is 8–120 characters. pod defaults to this session's track.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string", "enum": []string{"working_note", "reminder", "fact", "portal_quirk", "blocker", "tool_failure", "company_note", "process_note", "person_hint", "search_coverage", "catalog_note", "candidate_constraint", "hub_note"}}, "body": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}, "title": gin.H{"type": "string", "minLength": 8, "maxLength": 120}, "job_id": gin.H{"type": "string"}, "company": gin.H{"type": "string"}, "person_id": gin.H{"type": "string"}, "importance": gin.H{"type": "integer"}, "tags": gin.H{"type": "array", "items": gin.H{"type": "string"}}}, "kind", "body", "title")},
 		{"name": "delete_memory", "description": "Delete a memory item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "solidify_memory", "description": "Mark a memory item for solidify/playbook promotion.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
-		{"name": "list_jobs", "description": "List jobs.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string"}})},
+		{"name": "list_jobs", "description": "List jobs.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "create_job", "description": "Create a discovered job. Find lane only.", "inputSchema": obj(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}, "company", "title")},
-		{"name": "update_job", "description": "Patch a job (status/notes/packets) from the owning lane.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string"}, "notes": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "apply_kind": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "description": gin.H{"type": "string"}, "proof": gin.H{"type": "object"}, "apply_packet": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}, "id")},
+		{"name": "update_job", "description": "Patch a job (status/notes/packets) from the owning lane.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "notes": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "apply_kind": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "description": gin.H{"type": "string"}, "proof": gin.H{"type": "object"}, "apply_packet": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}, "id")},
 		{"name": "delete_job", "description": "Delete a job (admin).", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "stop_job", "description": "Stop a job with a reason.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "reason": gin.H{"type": "string"}}, "id")},
 		{"name": "pause_job", "description": "Pause (stop) a job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},

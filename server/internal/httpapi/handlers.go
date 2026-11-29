@@ -254,6 +254,10 @@ func (s *Server) patchJob(c *gin.Context) {
 			fail(c, 422, "unknown status")
 			return
 		}
+		if !transitionOK(from, st) {
+			fail(c, 422, "status transition is not allowed")
+			return
+		}
 		if st == "rejected" {
 			rej, _ := body["rejection"].(map[string]any)
 			by, _ := rej["by"].(string)
@@ -846,16 +850,20 @@ func (s *Server) disableAgent(c *gin.Context) {
 }
 
 func (s *Server) candidatePublic(c *gin.Context) {
-	account := c.Query("account_id")
-	if account == "" {
-		if p, err := s.authenticate(c); err == nil {
-			account = p.AccountID
-		}
+	// Ignore client account_id. Unauthenticated callers get a constant shape
+	// so this route is not an account-existence or readiness oracle.
+	_ = c.Query("account_id")
+	account := ""
+	if p, err := s.authenticate(c); err == nil && p.AccountID != "" && p.AccountID != "acc_compat" {
+		account = p.AccountID
 	}
 	if account == "" {
-		if admin, err := s.DB.FirstAdmin(c.Request.Context()); err == nil {
-			account = admin.AccountID
-		}
+		c.JSON(http.StatusOK, gin.H{
+			"present": false, "onboarded": false, "resume_present": false,
+			"ready_for_agents": false, "missing": []string{},
+			"onboarding_url": "/onboarding", "next_step": "login", "source": "private",
+		})
+		return
 	}
 	c.JSON(http.StatusOK, s.candidateState(c, account))
 }
@@ -891,6 +899,10 @@ func (s *Server) putCandidate(c *gin.Context) {
 		fail(c, 422, "profile is incomplete: "+missing)
 		return
 	}
+	if bad := profileProblems(string(body)); bad != "" {
+		fail(c, 422, bad)
+		return
+	}
 	if err := s.Blobs.Put(c.Request.Context(), p.AccountID, candidateKey, body, "text/yaml", "candidate.yaml"); err != nil {
 		fail(c, 500, err.Error())
 		return
@@ -910,6 +922,7 @@ func (s *Server) getResume(c *gin.Context) {
 		fail(c, 404, "resume not found")
 		return
 	}
+	c.Header("Content-Disposition", `attachment; filename="candidate-resume.pdf"`)
 	c.Data(http.StatusOK, "application/pdf", obj.Content)
 }
 
@@ -919,9 +932,17 @@ func (s *Server) putResume(c *gin.Context) {
 		fail(c, 403, "admin only")
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 8<<20))
-	if err != nil || len(body) < 5 {
+	if c.Request.ContentLength > 8<<20 {
+		fail(c, 422, "resume must be a PDF under 8MB")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 8<<20+1))
+	if err != nil {
 		fail(c, 422, "resume bytes are required")
+		return
+	}
+	if msg := resumePDF(body); msg != "" {
+		fail(c, 422, msg)
 		return
 	}
 	if err := s.Blobs.Put(c.Request.Context(), p.AccountID, resumeKey, body, "application/pdf", resumeKey); err != nil {
@@ -1431,10 +1452,10 @@ func queryLimit(c *gin.Context, fallback, max int) int {
 func (s *Server) createMemory(c *gin.Context) {
 	p := principalFrom(c)
 	var body struct {
-		Pod        string `json:"pod"`
-		Kind       string `json:"kind"`
-		Title      string `json:"title"`
-		Body       string `json:"body"`
+		Pod        string   `json:"pod"`
+		Kind       string   `json:"kind"`
+		Title      string   `json:"title"`
+		Body       string   `json:"body"`
 		JobID      string   `json:"job_id"`
 		Company    string   `json:"company"`
 		PersonID   string   `json:"person_id"`
@@ -1500,6 +1521,16 @@ func (s *Server) createMemory(c *gin.Context) {
 	}
 	s.invalidateRecall(c, p.AccountID)
 	c.JSON(http.StatusCreated, gin.H{"item": item, "status": "stored"})
+}
+
+func (s *Server) getMemory(c *gin.Context) {
+	p := principalFrom(c)
+	item, err := s.DB.Memory(c.Request.Context(), p.AccountID, c.Param("id"))
+	if err != nil || !canReadPod(p, item.Pod) {
+		fail(c, 404, "memory item not found")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"item": item})
 }
 
 func (s *Server) patchMemory(c *gin.Context) {
@@ -1764,7 +1795,16 @@ func (s *Server) catalog(c *gin.Context) {
 	if skills == nil {
 		skills = []store.Skill{}
 	}
-	c.JSON(http.StatusOK, gin.H{"skills": skills})
+	skills = dedupeSkills(skills)
+	mcps, err := s.DB.ListMCPs(c.Request.Context(), "shared")
+	if err != nil {
+		fail(c, 500, err.Error())
+		return
+	}
+	if mcps == nil {
+		mcps = []store.MCP{}
+	}
+	c.JSON(http.StatusOK, gin.H{"skills": skills, "mcps": mcps})
 }
 
 func (s *Server) listSkills(c *gin.Context) {
@@ -2274,7 +2314,7 @@ func (s *Server) a2aDirectory(c *gin.Context) {
 	}
 	peers, err := s.DB.ListPeers(c.Request.Context(), p.AccountID)
 	if err != nil {
-		fail(c, 500, err.Error())
+		fail(c, 500, scrubPublic(err.Error()))
 		return
 	}
 	if peers == nil {
@@ -2287,7 +2327,7 @@ func (s *Server) listPeers(c *gin.Context) {
 	p := principalFrom(c)
 	rows, err := s.DB.ListPeers(c.Request.Context(), p.AccountID)
 	if err != nil {
-		fail(c, 500, err.Error())
+		fail(c, 500, scrubPublic(err.Error()))
 		return
 	}
 	if rows == nil {

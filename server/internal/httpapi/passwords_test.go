@@ -23,20 +23,28 @@ const legacyArgon2 = "$argon2id$v=19$m=65536,t=3,p=4$iDStID8zd9immTbvsyDNlQ$Shyj
 func TestHealthNextStepBeforeSignup(t *testing.T) {
 	ts := testServer(t)
 	defer ts.Close()
-	res, err := http.Get(ts.URL + "/health")
+	res, err := http.Get(ts.URL + "/api/auth/setup")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := readBody(res)
 	if res.StatusCode != 200 || !strings.Contains(body, `"next_step":"signup"`) || !strings.Contains(body, `"admin_bootstrapped":false`) {
-		t.Fatalf("fresh health %s", body)
+		t.Fatalf("fresh setup %s", body)
+	}
+	res, err = http.Get(ts.URL + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = readBody(res)
+	if !strings.Contains(body, `"ok":true`) || strings.Contains(body, "ready_for_agents") {
+		t.Fatalf("health %s", body)
 	}
 	res, err = http.Get(ts.URL + "/api/candidate/status")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body = readBody(res)
-	if !strings.Contains(body, `"onboarding_url":"/onboarding"`) || !strings.Contains(body, `"source":"missing"`) {
+	if !strings.Contains(body, `"onboarding_url":"/onboarding"`) || !strings.Contains(body, `"source":"private"`) {
 		t.Fatalf("status %s", body)
 	}
 }

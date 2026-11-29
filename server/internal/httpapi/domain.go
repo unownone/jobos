@@ -70,6 +70,46 @@ func consumeKinds(role string) []string {
 	}
 }
 
+var statusNext = map[string][]string{
+	"discovered":       {"enriching", "shortlisted", "skipped", "apply_ready", "rejected"},
+	"enriching":        {"discovered", "shortlisted", "skipped", "apply_ready", "rejected"},
+	"shortlisted":      {"enriching", "apply_ready", "skipped", "rejected"},
+	"skipped":          {"discovered", "shortlisted", "rejected"},
+	"apply_ready":      {"applying", "applied", "apply_blocked", "outreach_ready", "shortlisted", "rejected"},
+	"applying":         {"applied", "apply_blocked", "apply_ready", "rejected"},
+	"apply_blocked":    {"applying", "apply_ready", "rejected"},
+	"applied":          {"outreach_ready", "outreaching", "waiting", "rejected", "closed_expired"},
+	"outreach_ready":   {"outreaching", "waiting", "applied", "rejected"},
+	"outreaching":      {"waiting", "chatting", "outreach_ready", "rejected"},
+	"waiting":          {"chatting", "interview", "outreaching", "rejected", "closed_rejected", "closed_withdrawn"},
+	"chatting":         {"interview", "waiting", "offer", "rejected"},
+	"interview":        {"offer", "chatting", "rejected", "closed_rejected", "closed_withdrawn"},
+	"offer":            {"closed_rejected", "closed_withdrawn", "interview"},
+	"rejected":         {},
+	"closed_rejected":  {},
+	"closed_withdrawn": {},
+	"closed_expired":   {"discovered"},
+}
+
+func transitionOK(from, to string) bool {
+	if from == to {
+		return true
+	}
+	if !knownStatus(to) {
+		return false
+	}
+	next, ok := statusNext[from]
+	if !ok {
+		return true
+	}
+	for _, item := range next {
+		if item == to {
+			return true
+		}
+	}
+	return false
+}
+
 func knownStatus(s string) bool {
 	for _, item := range statuses {
 		if item == s {
