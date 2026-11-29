@@ -513,6 +513,12 @@ textarea.mcp-config {
 .job-modal-subtitle { margin: 0; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
 .job-modal-pills, .job-modal-tools { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .job-modal-tools { flex: none; }
+.job-modal-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
 .job-modal-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -1176,4 +1182,51 @@ a.button.quiet, .button.quiet {
   .public-top { flex-direction: column; align-items: flex-start; }
   .public-nav { width: 100%; justify-content: flex-start; }
   :root { --wrap: min(72rem, calc(100% - 1.5rem)); }
+}
+
+button:disabled,
+button.is-pending,
+.button.is-pending {
+  opacity: 0.45;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}
+
+.button.is-pending {
+  display: inline-flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.scaffold {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.35rem 0;
+}
+
+.scaffold-line {
+  display: block;
+  height: 0.85rem;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--panel-2) 82%, var(--line)) 0%,
+    color-mix(in srgb, var(--accent) 28%, var(--panel)) 50%,
+    color-mix(in srgb, var(--panel-2) 82%, var(--line)) 100%
+  );
+  background-size: 200% 100%;
+  animation: scaffold-shimmer 1.15s ease-in-out infinite;
+}
+
+.scaffold-line:nth-child(3n) { width: 72%; }
+.scaffold-line:nth-child(3n + 1) { width: 100%; }
+.scaffold-line:nth-child(3n + 2) { width: 84%; }
+
+@keyframes scaffold-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scaffold-line { animation: none; }
 }

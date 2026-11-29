@@ -17,6 +17,7 @@ import {
   type ProfileKey,
   type ProfileValues,
 } from "./profile";
+import { PendingButton, Scaffold, useKeyedPending } from "./pending";
 import { useSession, type SessionMe } from "./session";
 
 /** Writable statuses offered in the job editor (common lane transitions). */
@@ -360,7 +361,13 @@ function isCandidateRequired(err: unknown): boolean {
 export function Gate({ children }: { children: (me: SessionMe) => ReactNode }) {
   const session = useSession();
   const location = useLocation();
-  if (session.status === "loading") return <p className="page-loading">Checking session…</p>;
+  if (session.status === "loading") {
+    return (
+      <div className="page-loading">
+        <Scaffold rows={4} label="Checking session…" />
+      </div>
+    );
+  }
   if (session.status === "out") {
     const next = `${location.pathname}${location.search || ""}`;
     return <Navigate to={loginPath(next)} replace />;
@@ -370,15 +377,22 @@ export function Gate({ children }: { children: (me: SessionMe) => ReactNode }) {
 
 function Logout() {
   const navigate = useNavigate();
+  const busy = useKeyedPending();
   async function out() {
-    try {
-      await api("/api/auth/logout", { method: "POST" });
-    } catch {
-      // A missing session still leaves the login page.
-    }
-    navigate("/login");
+    await busy.run("logout", async () => {
+      try {
+        await api("/api/auth/logout", { method: "POST" });
+      } catch {
+        // A missing session still leaves the login page.
+      }
+      navigate("/login");
+    });
   }
-  return <button id="logoutBtn" type="button" data-hub-logout onClick={out}>Log out</button>;
+  return (
+    <PendingButton id="logoutBtn" data-hub-logout pending={busy.pending("logout")} pendingLabel="Signing out…" onClick={out}>
+      Log out
+    </PendingButton>
+  );
 }
 
 function Who({ me, id }: { me: SessionMe; id: string }) {
@@ -443,25 +457,28 @@ export function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const busy = useKeyedPending();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     const signup = (event.nativeEvent as SubmitEvent).submitter instanceof HTMLElement
       && (event.nativeEvent as SubmitEvent).submitter?.id === "signupBtn";
-    try {
-      const path = signup ? "/api/auth/signup" : "/api/auth/login";
-      await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
-      const next = params.get("next") || "/board";
-      const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/board";
-      if (!signup && safe.startsWith("/oauth/")) {
-        window.location.assign(safe);
-        return;
+    await busy.run(signup ? "signup" : "login", async () => {
+      try {
+        const path = signup ? "/api/auth/signup" : "/api/auth/login";
+        await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
+        const next = params.get("next") || "/board";
+        const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/board";
+        if (!signup && safe.startsWith("/oauth/")) {
+          window.location.assign(safe);
+          return;
+        }
+        navigate(signup ? "/onboarding" : safe);
+      } catch (err) {
+        setError(errMessage(err));
       }
-      navigate(signup ? "/onboarding" : safe);
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    });
   }
 
   return (
@@ -471,16 +488,20 @@ export function Login() {
         <p className="muted">Same account for the board, invites, and agent keys.</p>
         <label>
           Username or email
-          <input id="username" placeholder="you@company.com" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+          <input id="username" placeholder="you@company.com" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" disabled={busy.any} />
         </label>
         <label>
           Password
-          <input id="password" placeholder="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <input id="password" placeholder="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={busy.any} />
         </label>
         <p id="err" className="error">{error}</p>
         <div className="row">
-          <button id="loginBtn" type="submit">Log in</button>
-          <button id="signupBtn" type="submit">Create account</button>
+          <PendingButton id="loginBtn" type="submit" pending={busy.pending("login")} disabled={busy.any} pendingLabel="Logging in…">
+            Log in
+          </PendingButton>
+          <PendingButton id="signupBtn" type="submit" pending={busy.pending("signup")} disabled={busy.any} pendingLabel="Creating account…">
+            Create account
+          </PendingButton>
         </div>
       </form>
     </Shell>
@@ -493,7 +514,13 @@ export function AdminSignup() {
   useEffect(() => {
     api<{ admin_bootstrapped?: boolean }>("/health").then((health) => setBoot(Boolean(health.admin_bootstrapped))).catch(() => setBoot(true));
   }, []);
-  if (session.status === "loading" || boot === null) return <p className="page-loading">Checking session…</p>;
+  if (session.status === "loading" || boot === null) {
+    return (
+      <div className="page-loading">
+        <Scaffold rows={4} label="Checking session…" />
+      </div>
+    );
+  }
   if (session.status === "in") return <Navigate to="/onboarding" replace />;
   if (boot) return <Navigate to="/login" replace />;
   return <Login />;
@@ -573,6 +600,7 @@ function TimezoneField({ value, onChange }: { value: string; onChange: (value: s
 
 export function Onboarding({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
+  const busy = useKeyedPending();
   const [values, setValues] = useState<ProfileValues>(() => {
     const base = emptyProfile();
     base.timezone = systemTimezone();
@@ -643,22 +671,24 @@ export function Onboarding({ me }: { me: SessionMe }) {
       setError("Name, email, a title, and a target location are required");
       return;
     }
-    const nextValues = {
-      ...values,
-      timezone: values.timezone || systemTimezone(),
-      revision: String(Number(values.revision || "0") + 1),
-    };
-    try {
-      await api("/api/candidate", { method: "PUT", body: toYaml(nextValues), headers: { "Content-Type": "text/yaml" } });
-      setValues(nextValues);
-      setSavedSnapshot(JSON.stringify(nextValues));
-      setNote("Profile saved. Upload a resume PDF so outreach can attach it.");
-      setOfferResume(true);
-      setStep(4);
-      setEditAll(false);
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("save", async () => {
+      const nextValues = {
+        ...values,
+        timezone: values.timezone || systemTimezone(),
+        revision: String(Number(values.revision || "0") + 1),
+      };
+      try {
+        await api("/api/candidate", { method: "PUT", body: toYaml(nextValues), headers: { "Content-Type": "text/yaml" } });
+        setValues(nextValues);
+        setSavedSnapshot(JSON.stringify(nextValues));
+        setNote("Profile saved. Upload a resume PDF so outreach can attach it.");
+        setOfferResume(true);
+        setStep(4);
+        setEditAll(false);
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   async function upload() {
@@ -668,13 +698,15 @@ export function Onboarding({ me }: { me: SessionMe }) {
       setError("Choose a resume PDF");
       return;
     }
-    try {
-      const bytes = await file.arrayBuffer();
-      await api("/api/candidate/resume", { method: "PUT", body: bytes, headers: { "Content-Type": "application/pdf" } });
-      navigate("/board");
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("upload", async () => {
+      try {
+        const bytes = await file.arrayBuffer();
+        await api("/api/candidate/resume", { method: "PUT", body: bytes, headers: { "Content-Type": "application/pdf" } });
+        navigate("/board");
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   function renderStepFields(which: number, ids: readonly ProfileKey[]) {
@@ -720,64 +752,117 @@ export function Onboarding({ me }: { me: SessionMe }) {
         <ol className="stepper" aria-label="Onboarding steps">
           {STEP_META.map((item) => (
             <li key={item.n} className={step === item.n ? "active" : step > item.n ? "done" : ""}>
-              <button type="button" onClick={() => goStep(item.n)}>
+              <PendingButton type="button" disabled={busy.any} onClick={() => goStep(item.n)}>
                 <span className="step-n">{item.n}</span>
                 <span>
                   <strong>{item.title}</strong>
                   <em>{item.blurb}</em>
                 </span>
-              </button>
+              </PendingButton>
             </li>
           ))}
         </ol>
 
-        {!loaded ? <p className="muted">Loading profile…</p> : null}
+        <div
+          data-pending-region="profile"
+          aria-busy={!loaded ? true : busy.any ? true : undefined}
+        >
+          {!loaded ? (
+            <Scaffold rows={5} label="Loading profile…" />
+          ) : (
+            <>
+              {editAll && !reviewing ? (
+                <p className="banner info">
+                  Existing profile loaded. Edit any step, then save on Proof.
+                  {" "}
+                  <PendingButton type="button" className="quiet" disabled={busy.any} onClick={() => { setEditAll(false); setStep(1); }}>
+                    Restart guided flow
+                  </PendingButton>
+                </p>
+              ) : null}
 
-        {editAll && !reviewing ? (
-          <p className="banner info">
-            Existing profile loaded. Edit any step, then save on Proof.
-            {" "}
-            <button type="button" className="quiet" onClick={() => { setEditAll(false); setStep(1); }}>
-              Restart guided flow
-            </button>
-          </p>
-        ) : null}
+              {(editAll || step === 1) && !reviewing ? renderStepFields(1, STEP1) : null}
+              {(editAll || step === 2) && !reviewing ? renderStepFields(2, STEP2) : null}
+              {(editAll || step === 3) && !reviewing ? renderStepFields(3, STEP3) : null}
 
-        {(editAll || step === 1) && !reviewing ? renderStepFields(1, STEP1) : null}
-        {(editAll || step === 2) && !reviewing ? renderStepFields(2, STEP2) : null}
-        {(editAll || step === 3) && !reviewing ? renderStepFields(3, STEP3) : null}
+              {(reviewing || offerResume) && !dirty ? (
+                <div id="step4" className="step-panel">
+                  <p>Profile is saved. Add a resume PDF (stored in Hub object storage / S3 when configured) or open the board.</p>
+                  <label className="field">
+                    <span className="field-label">Resume PDF</span>
+                    <input id="resume" type="file" accept="application/pdf" />
+                    <span className="field-hint">Outreach emails attach this file. LinkedIn DMs cannot.</span>
+                  </label>
+                  <div className="row">
+                    <PendingButton
+                      id="uploadResume"
+                      type="button"
+                      pending={busy.pending("upload")}
+                      disabled={busy.any}
+                      pendingLabel="Uploading…"
+                      onClick={upload}
+                    >
+                      Upload resume
+                    </PendingButton>
+                    <PendingButton id="skipResume" type="button" className="quiet" disabled={busy.any} onClick={() => navigate("/board")}>
+                      Skip for now
+                    </PendingButton>
+                  </div>
+                </div>
+              ) : null}
+              {reviewing && dirty ? (
+                <div className="banner warn">
+                  <p>You have unsaved edits. Save the profile before uploading a resume or opening the board.</p>
+                  <PendingButton
+                    id="save"
+                    type="submit"
+                    pending={busy.pending("save")}
+                    disabled={busy.any}
+                    pendingLabel="Saving…"
+                  >
+                    Save profile
+                  </PendingButton>
+                </div>
+              ) : null}
 
-        {(reviewing || offerResume) && !dirty ? (
-          <div id="step4" className="step-panel">
-            <p>Profile is saved. Add a resume PDF (stored in Hub object storage / S3 when configured) or open the board.</p>
-            <label className="field">
-              <span className="field-label">Resume PDF</span>
-              <input id="resume" type="file" accept="application/pdf" />
-              <span className="field-hint">Outreach emails attach this file. LinkedIn DMs cannot.</span>
-            </label>
-            <div className="row">
-              <button id="uploadResume" type="button" onClick={upload}>Upload resume</button>
-              <button id="skipResume" type="button" className="quiet" onClick={() => navigate("/board")}>Skip for now</button>
-            </div>
-          </div>
-        ) : null}
-        {reviewing && dirty ? (
-          <div className="banner warn">
-            <p>You have unsaved edits. Save the profile before uploading a resume or opening the board.</p>
-            <button id="save" type="submit">Save profile</button>
-          </div>
-        ) : null}
+              <p id="ok" className="live">{note}</p>
+              <p id="err" className="error">{error}</p>
 
-        <p id="ok" className="live">{note}</p>
-        <p id="err" className="error">{error}</p>
-
-        <div className="row actions">
-          {!reviewing && step > 1 && !editAll ? (
-            <button type="button" className="quiet" id={`back${step - 1}`} onClick={() => setStep(step - 1)}>Back</button>
-          ) : null}
-          {!reviewing && !editAll && step === 1 ? <button id="to2" type="button" onClick={() => advance(1)}>Continue</button> : null}
-          {!reviewing && !editAll && step === 2 ? <button id="to3" type="button" onClick={() => advance(2)}>Continue</button> : null}
-          {!reviewing && (editAll || step === 3) ? <button id="save" type="submit">Save profile</button> : null}
+              <div className="row actions">
+                {!reviewing && step > 1 && !editAll ? (
+                  <PendingButton type="button" className="quiet" disabled={busy.any} id={`back${step - 1}`} onClick={() => setStep(step - 1)}>Back</PendingButton>
+                ) : null}
+                {!reviewing && !editAll && step === 1 ? (
+                  <PendingButton id="to2" type="button" disabled={busy.any} onClick={() => advance(1)}>Continue</PendingButton>
+                ) : null}
+                {!reviewing && !editAll && step === 3 ? (
+                  <PendingButton
+                    id="save"
+                    type="submit"
+                    pending={busy.pending("save")}
+                    disabled={busy.any}
+                    pendingLabel="Saving…"
+                  >
+                    Save profile
+                  </PendingButton>
+                ) : null}
+                {!reviewing && !editAll && step === 2 ? (
+                  <PendingButton id="to3" type="button" disabled={busy.any} onClick={() => advance(2)}>Continue</PendingButton>
+                ) : null}
+                {!reviewing && editAll ? (
+                  <PendingButton
+                    id="save"
+                    type="submit"
+                    pending={busy.pending("save")}
+                    disabled={busy.any}
+                    pendingLabel="Saving…"
+                  >
+                    Save profile
+                  </PendingButton>
+                ) : null}
+              </div>
+            </>
+          )}
         </div>
       </form>
     </Shell>
@@ -848,6 +933,9 @@ function JobDetailDialog({
   onCancelPause,
   onResume,
   onAnimationEnd,
+  pendingSave,
+  pendingPause,
+  pendingResume,
 }: {
   job: JobRow | null;
   draft: JobDraft;
@@ -868,7 +956,11 @@ function JobDetailDialog({
   onCancelPause: () => void;
   onResume: () => void;
   onAnimationEnd: (event: AnimationEvent<HTMLFormElement>) => void;
+  pendingSave: boolean;
+  pendingPause: boolean;
+  pendingResume: boolean;
 }) {
+  const mutating = pendingSave || pendingPause || pendingResume;
   const displayStatus = job?.stopped ? "stopped" : (draft.status || "discovered");
   const place = [job?.location, job?.remote].filter(Boolean).join(" · ");
   const subtitle = editing
@@ -886,6 +978,7 @@ function JobDetailDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="jobDetailTitle"
+        aria-busy={mutating ? true : undefined}
         tabIndex={-1}
         autoComplete="off"
         onSubmit={onSave}
@@ -902,7 +995,7 @@ function JobDetailDialog({
           </div>
           <div className="job-modal-tools">
             {editing ? null : (
-              <button type="button" className="icon-btn" aria-label="Edit job" onClick={onEdit}>
+              <button type="button" className="icon-btn" aria-label="Edit job" disabled={mutating} onClick={onEdit}>
                 <PencilIcon />
               </button>
             )}
@@ -912,6 +1005,7 @@ function JobDetailDialog({
           </div>
         </header>
         <div className="job-modal-body">
+          <fieldset className="job-modal-fields" disabled={mutating}>
           {editing ? (
             <div className="job-fields">
               <label htmlFor="f_company">
@@ -1003,6 +1097,7 @@ function JobDetailDialog({
               ) : null}
             </dl>
           )}
+          </fieldset>
         </div>
         <footer className="job-modal-foot">
           {side ? <p id="sideErr" className={side === "Saved" ? "job-modal-note ok" : "job-modal-note error"}>{side}</p> : <p id="sideErr" className="job-modal-note sr-only" />}
@@ -1012,6 +1107,7 @@ function JobDetailDialog({
                 id="laneReason"
                 value={pauseReason}
                 placeholder="Why pause"
+                disabled={mutating}
                 onChange={(e) => onPauseReason(e.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -1020,19 +1116,19 @@ function JobDetailDialog({
                   }
                 }}
               />
-              <button id="laneConfirm" type="button" onClick={onConfirmPause}>Confirm pause</button>
-              <button type="button" className="quiet" onClick={onCancelPause}>Cancel</button>
+              <PendingButton id="laneConfirm" type="button" pending={pendingPause} disabled={pendingSave || pendingResume} pendingLabel="Pausing…" onClick={onConfirmPause}>Confirm pause</PendingButton>
+              <button type="button" className="quiet" disabled={mutating} onClick={onCancelPause}>Cancel</button>
             </div>
           ) : null}
           <div className="row">
             {editing ? (
               <>
-                <button id="saveBtn" type="submit">Save</button>
-                <button type="button" className="quiet" onClick={onCancelEdit}>Cancel</button>
+                <PendingButton id="saveBtn" type="submit" pending={pendingSave} disabled={pendingPause || pendingResume} pendingLabel="Saving…">Save</PendingButton>
+                <button type="button" className="quiet" disabled={mutating} onClick={onCancelEdit}>Cancel</button>
               </>
             ) : null}
-            <button id="pauseBtn" type="button" className="quiet" onClick={onPause}>Pause</button>
-            <button id="resumeBtn" type="button" className="quiet" onClick={onResume}>Resume</button>
+            <PendingButton id="pauseBtn" type="button" className="quiet" disabled={mutating} onClick={onPause}>Pause</PendingButton>
+            <PendingButton id="resumeBtn" type="button" className="quiet" pending={pendingResume} disabled={pendingSave || pendingPause} pendingLabel="Resuming…" onClick={onResume}>Resume</PendingButton>
           </div>
         </footer>
       </form>
@@ -1071,6 +1167,10 @@ export function Board({ me }: { me: SessionMe }) {
   const [connections, setConnections] = useState(0);
   const [working, setWorking] = useState(0);
   const [sharedToken, setSharedToken] = useState(false);
+  const [booted, setBooted] = useState(false);
+  const busy = useKeyedPending();
+
+  const jobsRegionBusy = busy.pending("jobs") || busy.pending("save") || busy.pending("pause") || busy.pending("resume");
 
   const statusCounts = useMemo(() => countByStatus(jobs), [jobs]);
   const stoppedCount = useMemo(() => jobs.filter((job) => job.stopped).length, [jobs]);
@@ -1166,14 +1266,20 @@ export function Board({ me }: { me: SessionMe }) {
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
-    load().catch((err) => {
-      setLoaded(true);
-      if (isCandidateRequired(err)) {
-        setNeedsCandidate(true);
-        setError("Onboard the candidate profile before the board can load jobs.");
-        return;
+    void busy.run("jobs", async () => {
+      try {
+        await load();
+      } catch (err) {
+        setLoaded(true);
+        if (isCandidateRequired(err)) {
+          setNeedsCandidate(true);
+          setError("Onboard the candidate profile before the board can load jobs.");
+          return;
+        }
+        setError(errMessage(err));
+      } finally {
+        setBooted(true);
       }
-      setError(errMessage(err));
     });
     const source = new EventSource("/api/stream", { withCredentials: true });
     source.onopen = () => setLive(true);
@@ -1272,51 +1378,57 @@ export function Board({ me }: { me: SessionMe }) {
     if (draft.status === "rejected") {
       body.rejection = { by: draft.rejection_by, company_remarks: draft.company_remarks, user_remarks: draft.user_remarks };
     }
-    try {
-      const data = await api<{ job: JobRow }>(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify(body) });
-      const rows = await load();
-      if (!dialogStillShowing(jobId, session)) return;
-      const fresh = rows.find((job) => job.id === data.job.id) || data.job;
-      open(fresh, true);
-      setSide("Saved");
-    } catch (err) {
-      if (!dialogStillShowing(jobId, session)) return;
-      setSide(errMessage(err));
-    }
+    await busy.run("save", async () => {
+      try {
+        const data = await api<{ job: JobRow }>(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify(body) });
+        const rows = await load();
+        if (!dialogStillShowing(jobId, session)) return;
+        const fresh = rows.find((job) => job.id === data.job.id) || data.job;
+        open(fresh, true);
+        setSide("Saved");
+      } catch (err) {
+        if (!dialogStillShowing(jobId, session)) return;
+        setSide(errMessage(err));
+      }
+    });
   }
 
   async function confirmPause() {
     const jobId = selected;
     if (!jobId) return;
     const session = sessionRef.current;
-    try {
-      await api(`/api/jobs/${jobId}/pause`, { method: "POST", body: JSON.stringify({ reason: pauseReason }) });
-      const rows = await load();
-      if (!dialogStillShowing(jobId, session)) return;
-      setPauseReason("");
-      setPausing(false);
-      const fresh = rows.find((job) => job.id === jobId);
-      if (fresh) open(fresh, true);
-    } catch (err) {
-      if (!dialogStillShowing(jobId, session)) return;
-      setSide(errMessage(err));
-    }
+    await busy.run("pause", async () => {
+      try {
+        await api(`/api/jobs/${jobId}/pause`, { method: "POST", body: JSON.stringify({ reason: pauseReason }) });
+        const rows = await load();
+        if (!dialogStillShowing(jobId, session)) return;
+        setPauseReason("");
+        setPausing(false);
+        const fresh = rows.find((job) => job.id === jobId);
+        if (fresh) open(fresh, true);
+      } catch (err) {
+        if (!dialogStillShowing(jobId, session)) return;
+        setSide(errMessage(err));
+      }
+    });
   }
 
   async function resume() {
     const jobId = selected;
     if (!jobId) return;
     const session = sessionRef.current;
-    try {
-      await api(`/api/jobs/${jobId}/resume`, { method: "POST", body: "{}" });
-      const rows = await load();
-      if (!dialogStillShowing(jobId, session)) return;
-      const fresh = rows.find((job) => job.id === jobId);
-      if (fresh) open(fresh, true);
-    } catch (err) {
-      if (!dialogStillShowing(jobId, session)) return;
-      setSide(errMessage(err));
-    }
+    await busy.run("resume", async () => {
+      try {
+        await api(`/api/jobs/${jobId}/resume`, { method: "POST", body: "{}" });
+        const rows = await load();
+        if (!dialogStillShowing(jobId, session)) return;
+        const fresh = rows.find((job) => job.id === jobId);
+        if (fresh) open(fresh, true);
+      } catch (err) {
+        if (!dialogStillShowing(jobId, session)) return;
+        setSide(errMessage(err));
+      }
+    });
   }
 
   useEffect(() => {
@@ -1420,6 +1532,7 @@ export function Board({ me }: { me: SessionMe }) {
             </div>
           </header>
 
+          {booted ? (
           <section className={`metric-strip ${jobs.length ? "" : "metric-strip-ready"}`.trim()} aria-label="Board summary">
             <div className="metric">
               <span className="metric-value">{jobs.length}</span>
@@ -1467,6 +1580,7 @@ export function Board({ me }: { me: SessionMe }) {
               <span className="metric-label">Agent-ready</span>
             </div>
           </section>
+          ) : null}
 
           <div className="row toolbar board-toolbar">
             <input id="q" value={q} placeholder="Search company, title, or URL" onChange={(e) => setQ(e.target.value)} />
@@ -1505,14 +1619,30 @@ export function Board({ me }: { me: SessionMe }) {
                 <option value={20}>20 / page</option>
               </select>
             </label>
-            <button id="refresh" type="button" className="quiet" onClick={() => load().catch((err) => setError(errMessage(err)))}>Refresh</button>
+            <PendingButton
+              id="refresh"
+              className="quiet"
+              pending={busy.pending("jobs") && booted}
+              disabled={!booted || busy.pending("save") || busy.pending("pause") || busy.pending("resume")}
+              pendingLabel="Refreshing…"
+              onClick={() => { void busy.run("jobs", () => load().catch((err) => setError(errMessage(err)))); }}
+            >
+              Refresh
+            </PendingButton>
           </div>
           {error ? <p className="error">{error}</p> : null}
 
-          {!loaded ? (
-            <p className="muted">Loading jobs…</p>
+          {!booted ? (
+            <div data-pending-region="jobs" aria-busy="true">
+              <Scaffold rows={6} label="Loading jobs…" />
+            </div>
           ) : !jobs.length ? (
-            <section className="board-empty" aria-label="Empty board">
+            <section
+              className="board-empty"
+              aria-label="Empty board"
+              data-pending-region="jobs"
+              aria-busy={jobsRegionBusy ? true : undefined}
+            >
               <div className="board-empty-hero card-panel">
                 <h3>No jobs on the board yet</h3>
                 <p className="muted">Mint a discovery invite, redeem it from an agent with a browser, and shortlisted roles show up in this list automatically.</p>
@@ -1544,7 +1674,11 @@ export function Board({ me }: { me: SessionMe }) {
             </section>
           ) : (
             <>
-            <div className="job-table-wrap card-panel">
+            <div
+              className="job-table-wrap card-panel"
+              data-pending-region="jobs"
+              aria-busy={jobsRegionBusy ? true : undefined}
+            >
                 {!filteredJobs.length ? (
                   <p className="muted board-filter-empty">No jobs match these filters.</p>
                 ) : (
@@ -1610,6 +1744,9 @@ export function Board({ me }: { me: SessionMe }) {
                   pausing={pausing}
                   pauseReason={pauseReason}
                   dialogRef={dialogRef}
+                  pendingSave={busy.pending("save")}
+                  pendingPause={busy.pending("pause")}
+                  pendingResume={busy.pending("resume")}
                   onChange={setDraft}
                   onEdit={() => { setEditing(true); setSide(""); }}
                   onCancelEdit={cancelEdit}
@@ -1617,9 +1754,9 @@ export function Board({ me }: { me: SessionMe }) {
                   onSave={save}
                   onPause={() => setPausing(true)}
                   onPauseReason={setPauseReason}
-                  onConfirmPause={confirmPause}
+                  onConfirmPause={() => { void confirmPause(); }}
                   onCancelPause={() => { setPausing(false); setPauseReason(""); }}
-                  onResume={resume}
+                  onResume={() => { void resume(); }}
                   onAnimationEnd={(event) => {
                     if (event.target !== event.currentTarget) return;
                     if (!closing || event.animationName !== "job-modal-out") return;
@@ -1674,6 +1811,9 @@ async function copyText(value: string): Promise<boolean> {
 
 export function Invites({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
+  const busy = useKeyedPending();
+  const [booted, setBooted] = useState(false);
+  const [revoking, setRevoking] = useState<string | null>(null);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [fresh, setFresh] = useState<FreshInvite | null>(null);
   const [grants, setGrants] = useState<AgentGrant[]>([]);
@@ -1698,45 +1838,63 @@ export function Invites({ me }: { me: SessionMe }) {
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
-    load().catch((err) => {
-      if (isCandidateRequired(err)) {
-        setNeedsCandidate(true);
-        setError("Onboard the candidate before minting invites.");
-        return;
-      }
-      setError(errMessage(err));
-    });
+    busy
+      .run("load", () => load())
+      .catch((err) => {
+        if (isCandidateRequired(err)) {
+          setNeedsCandidate(true);
+          setError("Onboard the candidate before minting invites.");
+          return;
+        }
+        setError(errMessage(err));
+      })
+      .finally(() => setBooted(true));
   }, []);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    try {
-      const data = await api<FreshInvite>("/api/invites", { method: "POST", body: "{}" });
-      setFresh(data);
-      setCopyNote("");
-      await load();
-    } catch (err) {
-      if (isCandidateRequired(err)) {
-        setNeedsCandidate(true);
-        setError("Onboard the candidate before minting invites.");
-        return;
+    await busy.run("create", async () => {
+      try {
+        const data = await api<FreshInvite>("/api/invites", { method: "POST", body: "{}" });
+        setFresh(data);
+        setCopyNote("");
+        await load();
+      } catch (err) {
+        if (isCandidateRequired(err)) {
+          setNeedsCandidate(true);
+          setError("Onboard the candidate before minting invites.");
+          return;
+        }
+        setError(errMessage(err));
       }
-      setError(errMessage(err));
-    }
+    });
   }
 
   async function revoke(id: string) {
-    await api(`/api/invites/${id}/revoke`, { method: "POST", body: "{}" });
-    await load();
+    setRevoking(id);
+    try {
+      await busy.run(`revoke:${id}`, async () => {
+        try {
+          await api(`/api/invites/${id}/revoke`, { method: "POST", body: "{}" });
+          await load();
+        } catch (err) {
+          setError(errMessage(err));
+        }
+      });
+    } finally {
+      setRevoking(null);
+    }
   }
 
   const prompt = fresh?.prompt || "Create an invite, then paste the prompt into your AI.";
   const hostWarn = fresh ? inviteHostMismatch(fresh.join_url) : "";
 
   async function copyPrompt() {
-    const ok = await copyText(prompt);
-    setCopyNote(ok ? "Prompt copied." : "Copy failed — select the prompt manually.");
+    await busy.run("copy", async () => {
+      const ok = await copyText(prompt);
+      setCopyNote(ok ? "Prompt copied." : "Copy failed — select the prompt manually.");
+    });
   }
 
   return (
@@ -1754,20 +1912,40 @@ export function Invites({ me }: { me: SessionMe }) {
         ) : (
           <>
             <form id="form" className="stack" onSubmit={create}>
-              <button type="submit">Create MCP invite</button>
+              <PendingButton
+                type="submit"
+                pending={busy.pending("create")}
+                disabled={!booted || revoking !== null || busy.pending("copy")}
+                pendingLabel="Creating…"
+              >
+                Create MCP invite
+              </PendingButton>
             </form>
-            {fresh ? (
+            {!booted ? (
+              <div data-pending-region="invites" aria-busy="true">
+                <Scaffold rows={6} label="Loading invites…" />
+              </div>
+            ) : null}
+            {booted && fresh ? (
               <div id="created" className="banner info invite-share">
                 <p className="eyebrow">Paste this</p>
                 {hostWarn ? <p className="error">{hostWarn}</p> : null}
                 <textarea id="prompt" className="mono mcp-config" readOnly value={prompt} rows={4} />
                 <div className="row actions">
-                  <button type="button" onClick={copyPrompt}>Copy prompt</button>
+                  <PendingButton
+                    pending={busy.pending("copy")}
+                    disabled={busy.pending("create")}
+                    pendingLabel="Copying…"
+                    onClick={() => { void copyPrompt(); }}
+                  >
+                    Copy prompt
+                  </PendingButton>
                 </div>
                 {copyNote ? <p className="muted small">{copyNote}</p> : null}
               </div>
-            ) : <textarea id="prompt" readOnly value={prompt} />}
+            ) : booted ? <textarea id="prompt" readOnly value={prompt} /> : null}
             {error ? <p className="error">{error}</p> : null}
+            {booted ? <>
             <h3>Live connections</h3>
             <table id="agents">
               <thead>
@@ -1793,12 +1971,25 @@ export function Invites({ me }: { me: SessionMe }) {
                   <tr key={inv.id}>
                     <td>{inv.id}</td>
                     <td>{inv.revoked_at ? "revoked" : `${inv.redemptions ?? 0}/${inv.max_redemptions ?? 0}`}</td>
-                    <td>{inv.revoked_at ? null : <button type="button" className="quiet" onClick={() => revoke(inv.id)}>Revoke</button>}</td>
+                    <td>
+                      {inv.revoked_at ? null : (
+                        <PendingButton
+                          className="quiet"
+                          pending={revoking === inv.id}
+                          disabled={busy.pending("create") || (revoking !== null && revoking !== inv.id)}
+                          pendingLabel="Revoking…"
+                          onClick={() => { void revoke(inv.id); }}
+                        >
+                          Revoke
+                        </PendingButton>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {!invites.length ? <p className="muted">No invites yet.</p> : null}
+            </> : null}
           </>
         )}
       </div>
@@ -1807,23 +1998,33 @@ export function Invites({ me }: { me: SessionMe }) {
 }
 
 export function Users({ me }: { me: SessionMe }) {
+  const [loaded, setLoaded] = useState(false);
   const [users, setUsers] = useState<AgentRow[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<{ users?: AgentRow[] }>("/api/agents").then((data) => setUsers(data.users || [])).catch((err) => setError(errMessage(err)));
+    api<{ users?: AgentRow[] }>("/api/agents")
+      .then((data) => setUsers(data.users || []))
+      .catch((err) => setError(errMessage(err)))
+      .finally(() => setLoaded(true));
   }, []);
   return (
     <Shell me={me} narrow>
       <div className="card-panel">
         <h2>Agents</h2>
         {error ? <p className="error">{error}</p> : null}
-        <table id="rows">
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.id}><td>{user.display_name}</td><td>{user.track}</td><td>{user.kind}</td></tr>
-            ))}
-          </tbody>
-        </table>
+        <div data-pending-region="agents" aria-busy={!loaded ? true : undefined}>
+          {!loaded ? (
+            <Scaffold rows={4} label="Loading agents…" />
+          ) : (
+            <table id="rows">
+              <tbody>
+                {users.map((user) => (
+                  <tr key={user.id}><td>{user.display_name}</td><td>{user.track}</td><td>{user.kind}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
     </Shell>
   );
@@ -1873,6 +2074,9 @@ export function Skills({ me }: { me: SessionMe }) {
   const [error, setError] = useState("");
   const [needsCandidate, setNeedsCandidate] = useState(false);
   const [cand, setCand] = useState<CandidateStatus | null>(null);
+  const [booted, setBooted] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  const busy = useKeyedPending();
 
   const skillPageCount = Math.max(1, Math.ceil(skillTotal / pageSize) || 1);
   const mcpPageCount = Math.max(1, Math.ceil(mcpTotal / pageSize) || 1);
@@ -1880,37 +2084,41 @@ export function Skills({ me }: { me: SessionMe }) {
   const currentMcpPage = Math.min(mcpPage, mcpPageCount - 1);
 
   async function loadSkills(opts?: { page?: number; size?: number }) {
-    const size = opts?.size ?? pageSize;
-    const page = opts?.page ?? currentSkillPage;
-    const params = new URLSearchParams();
-    params.set("limit", String(size));
-    params.set("offset", String(page * size));
-    if (tag) params.set("tag", tag);
-    if (status) params.set("status", status);
-    if (used) params.set("used", used);
-    if (sort) params.set("sort", sort);
-    if (q.trim()) params.set("q", q.trim());
-    const skillData = await api<{ skills?: SkillRow[]; total?: number }>(`/api/registry/skills?${params}`);
-    const rows = (skillData.skills || []).map((s) => ({ ...s, tags: parseSkillTags(s.tags) }));
-    setSkills(rows);
-    setSkillTotal(skillData.total ?? rows.length);
-    setSkillPage(page);
-    setNeedsCandidate(false);
-    setError("");
+    return busy.run("skills", async () => {
+      const size = opts?.size ?? pageSize;
+      const page = opts?.page ?? currentSkillPage;
+      const params = new URLSearchParams();
+      params.set("limit", String(size));
+      params.set("offset", String(page * size));
+      if (tag) params.set("tag", tag);
+      if (status) params.set("status", status);
+      if (used) params.set("used", used);
+      if (sort) params.set("sort", sort);
+      if (q.trim()) params.set("q", q.trim());
+      const skillData = await api<{ skills?: SkillRow[]; total?: number }>(`/api/registry/skills?${params}`);
+      const rows = (skillData.skills || []).map((s) => ({ ...s, tags: parseSkillTags(s.tags) }));
+      setSkills(rows);
+      setSkillTotal(skillData.total ?? rows.length);
+      setSkillPage(page);
+      setNeedsCandidate(false);
+      setError("");
+    });
   }
 
   async function loadMcps(opts?: { page?: number; size?: number }) {
-    const size = opts?.size ?? pageSize;
-    const page = opts?.page ?? currentMcpPage;
-    const params = new URLSearchParams();
-    params.set("limit", String(size));
-    params.set("offset", String(page * size));
-    if (mcpQ.trim()) params.set("q", mcpQ.trim());
-    const mcpData = await api<{ mcps?: McpRow[]; total?: number; count?: number }>(`/api/registry/mcps?${params}`);
-    const rows = mcpData.mcps || [];
-    setMcps(rows);
-    setMcpTotal(mcpData.total ?? mcpData.count ?? rows.length);
-    setMcpPage(page);
+    return busy.run("mcps", async () => {
+      const size = opts?.size ?? pageSize;
+      const page = opts?.page ?? currentMcpPage;
+      const params = new URLSearchParams();
+      params.set("limit", String(size));
+      params.set("offset", String(page * size));
+      if (mcpQ.trim()) params.set("q", mcpQ.trim());
+      const mcpData = await api<{ mcps?: McpRow[]; total?: number; count?: number }>(`/api/registry/mcps?${params}`);
+      const rows = mcpData.mcps || [];
+      setMcps(rows);
+      setMcpTotal(mcpData.total ?? mcpData.count ?? rows.length);
+      setMcpPage(page);
+    });
   }
 
   async function loadAll() {
@@ -1918,40 +2126,64 @@ export function Skills({ me }: { me: SessionMe }) {
   }
 
   async function openSkill(id: string) {
-    setSelectedId(id);
-    setMcpDetail(null);
-    setEditing(false);
-    const data = await api<{ skill?: SkillRow; uses?: SkillUseRow[] }>(`/api/registry/skills/${encodeURIComponent(id)}`);
-    const skill = data.skill ? { ...data.skill, tags: parseSkillTags(data.skill.tags) } : null;
-    setDetail(skill);
-    setUses(data.uses || []);
-    if (skill) {
-      setEditName(skill.name || skill.slug || "");
-      setEditBody(skill.body || "");
-      setEditStatus(skill.status || "draft");
-      setEditTags((skill.tags || []).join(", "));
+    setOpening(id);
+    try {
+      await busy.run("open-skill", async () => {
+        try {
+          setSelectedId(id);
+          setMcpDetail(null);
+          setEditing(false);
+          const data = await api<{ skill?: SkillRow; uses?: SkillUseRow[] }>(`/api/registry/skills/${encodeURIComponent(id)}`);
+          const skill = data.skill ? { ...data.skill, tags: parseSkillTags(data.skill.tags) } : null;
+          setDetail(skill);
+          setUses(data.uses || []);
+          if (skill) {
+            setEditName(skill.name || skill.slug || "");
+            setEditBody(skill.body || "");
+            setEditStatus(skill.status || "draft");
+            setEditTags((skill.tags || []).join(", "));
+          }
+        } catch (err) {
+          setError(errMessage(err));
+        }
+      });
+    } finally {
+      setOpening(null);
     }
   }
 
   async function openMcp(id: string) {
-    setSelectedId("");
-    setDetail(null);
-    setUses([]);
-    setEditing(false);
-    const data = await api<{ mcp?: McpRow }>(`/api/registry/mcps/${encodeURIComponent(id)}`);
-    setMcpDetail(data.mcp || null);
+    setOpening(id);
+    try {
+      await busy.run("open-mcp", async () => {
+        try {
+          setSelectedId("");
+          setDetail(null);
+          setUses([]);
+          setEditing(false);
+          const data = await api<{ mcp?: McpRow }>(`/api/registry/mcps/${encodeURIComponent(id)}`);
+          setMcpDetail(data.mcp || null);
+        } catch (err) {
+          setError(errMessage(err));
+        }
+      });
+    } finally {
+      setOpening(null);
+    }
   }
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
-    loadAll().catch((err) => {
-      if (isCandidateRequired(err)) {
-        setNeedsCandidate(true);
-        setError("Onboard the candidate before the skill registry opens.");
-        return;
-      }
-      setError(errMessage(err));
-    });
+    loadAll()
+      .catch((err) => {
+        if (isCandidateRequired(err)) {
+          setNeedsCandidate(true);
+          setError("Onboard the candidate before the skill registry opens.");
+          return;
+        }
+        setError(errMessage(err));
+      })
+      .finally(() => setBooted(true));
     // initial load only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1965,35 +2197,39 @@ export function Skills({ me }: { me: SessionMe }) {
   }, [mcpPageCount, currentMcpPage, mcpPage]);
 
   async function seed() {
-    try {
-      const data = await api<{ seeded?: number }>("/api/registry/seed", { method: "POST", body: "{}" });
-      setMsg(`Seeded ${data.seeded ?? 0} registry rows`);
-      await loadAll();
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("seed", async () => {
+      try {
+        const data = await api<{ seeded?: number }>("/api/registry/seed", { method: "POST", body: "{}" });
+        setMsg(`Seeded ${data.seeded ?? 0} registry rows`);
+        await loadAll();
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   async function saveSkill() {
     if (!detail) return;
-    try {
-      const tags = editTags.split(",").map((t) => t.trim()).filter(Boolean);
-      const data = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(detail.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: editName.trim(),
-          body: editBody,
-          status: editStatus,
-          tags,
-        }),
-      });
-      setMsg(`Saved ${data.skill?.slug || data.skill?.name || detail.id}`);
-      setEditing(false);
-      await loadSkills({ page: currentSkillPage });
-      await openSkill(detail.id);
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("save-skill", async () => {
+      try {
+        const tags = editTags.split(",").map((t) => t.trim()).filter(Boolean);
+        const data = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(detail.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: editName.trim(),
+            body: editBody,
+            status: editStatus,
+            tags,
+          }),
+        });
+        setMsg(`Saved ${data.skill?.slug || data.skill?.name || detail.id}`);
+        setEditing(false);
+        await loadSkills({ page: currentSkillPage });
+        await openSkill(detail.id);
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   function formatWhen(raw?: string) {
@@ -2080,11 +2316,27 @@ export function Skills({ me }: { me: SessionMe }) {
                   {REGISTRY_PAGE_SIZES.map((n) => <option key={n} value={n}>{n}/page</option>)}
                 </select>
               </label>
-              <button id="reload" type="button" onClick={() => {
-                loadSkills({ page: 0 }).catch((err) => setError(errMessage(err)));
-                loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)));
-              }}>Apply</button>
-              <button id="seed" type="button" onClick={seed}>Seed</button>
+              <PendingButton
+                id="reload"
+                pending={booted && (busy.pending("skills") || busy.pending("mcps")) && !busy.pending("seed")}
+                disabled={!booted || busy.pending("seed")}
+                pendingLabel="Applying…"
+                onClick={() => {
+                  void loadSkills({ page: 0 }).catch((err) => setError(errMessage(err)));
+                  void loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)));
+                }}
+              >
+                Apply
+              </PendingButton>
+              <PendingButton
+                id="seed"
+                pending={busy.pending("seed")}
+                disabled={busy.pending("skills") || busy.pending("mcps")}
+                pendingLabel="Seeding…"
+                onClick={() => { void seed(); }}
+              >
+                Seed
+              </PendingButton>
             </div>
             <p id="msg" className="live">{msg}</p>
             {error ? <p className="error">{error}</p> : null}
@@ -2092,27 +2344,46 @@ export function Skills({ me }: { me: SessionMe }) {
             <div className="registry-layout">
               <div className="registry-list-pane">
                 <h3>Skills <span className="muted mono small">{skillTotal}</span></h3>
-                <ul id="skills" className="registry-list">
-                  {skills.map((skill) => (
-                    <li key={skill.id} className={selectedId === skill.id ? "is-selected" : undefined}>
-                      <button type="button" className="registry-row-btn" onClick={() => openSkill(skill.id).catch((err) => setError(errMessage(err)))}>
-                        <span className="registry-row-title">
-                          <strong>{skill.slug || skill.name}</strong>
-                          <span className="muted"> {skill.scope || "shared"} · {skill.status || "approved"}</span>
-                        </span>
-                        <span className="registry-row-meta muted">
-                          {skill.use_count ?? 0} loads · last {formatWhen(skill.last_used_at)}
-                        </span>
-                        <div className="tag-row">{(skill.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {!skills.length ? <p className="muted">No skills match. Adjust filters or Seed.</p> : null}
+                {!booted ? (
+                  <div id="skills" data-pending-region="skills" aria-busy="true">
+                    <Scaffold rows={4} label="Loading skills…" />
+                  </div>
+                ) : (
+                  <>
+                    <ul
+                      id="skills"
+                      className="registry-list"
+                      data-pending-region="skills"
+                      aria-busy={busy.pending("skills") ? true : undefined}
+                    >
+                      {skills.map((skill) => (
+                        <li key={skill.id} className={selectedId === skill.id ? "is-selected" : undefined}>
+                          <PendingButton
+                            type="button"
+                            className="registry-row-btn"
+                            disabled={opening !== null}
+                            pending={opening === skill.id}
+                            onClick={() => { void openSkill(skill.id); }}
+                          >
+                            <span className="registry-row-title">
+                              <strong>{skill.slug || skill.name}</strong>
+                              <span className="muted"> {skill.scope || "shared"} · {skill.status || "approved"}</span>
+                            </span>
+                            <span className="registry-row-meta muted">
+                              {skill.use_count ?? 0} loads · last {formatWhen(skill.last_used_at)}
+                            </span>
+                            <div className="tag-row">{(skill.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
+                          </PendingButton>
+                        </li>
+                      ))}
+                    </ul>
+                    {!skills.length ? <p className="muted">No skills match. Adjust filters or Seed.</p> : null}
+                  </>
+                )}
                 <div className="row board-pager">
-                  <button type="button" disabled={currentSkillPage <= 0} onClick={() => loadSkills({ page: currentSkillPage - 1 }).catch((err) => setError(errMessage(err)))}>Prev</button>
+                  <button type="button" disabled={currentSkillPage <= 0 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage - 1 }).catch((err) => setError(errMessage(err))); }}>Prev</button>
                   <span className="muted">Page {currentSkillPage + 1} / {skillPageCount}</span>
-                  <button type="button" disabled={currentSkillPage >= skillPageCount - 1} onClick={() => loadSkills({ page: currentSkillPage + 1 }).catch((err) => setError(errMessage(err)))}>Next</button>
+                  <button type="button" disabled={currentSkillPage >= skillPageCount - 1 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</button>
                 </div>
 
                 <h3>MCPs <span className="muted mono small">{mcpTotal}</span></h3>
@@ -2129,35 +2400,64 @@ export function Skills({ me }: { me: SessionMe }) {
                       }}
                     />
                   </label>
-                  <button type="button" onClick={() => loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)))}>Search</button>
+                  <PendingButton
+                    pending={booted && busy.pending("mcps")}
+                    pendingLabel="Searching…"
+                    onClick={() => { void loadMcps({ page: 0 }).catch((err) => setError(errMessage(err))); }}
+                  >
+                    Search
+                  </PendingButton>
                 </div>
-                <ul id="mcps" className="registry-list">
-                  {mcps.map((mcp) => (
-                    <li key={mcp.id} className={mcpDetail?.id === mcp.id ? "is-selected" : undefined}>
-                      <button type="button" className="registry-row-btn" onClick={() => openMcp(mcp.id).catch((err) => setError(errMessage(err)))}>
-                        <strong>{mcp.slug || mcp.name || mcp.id}</strong>
-                        <span className="muted"> {mcp.kind || "mcp"} · {mcp.status || "adopted"}</span>
-                        {mcp.source ? <div className="mono small">{mcp.source}</div> : null}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {!mcps.length ? <p className="muted">No MCPs match. Seed loads mcp.example.json when the Hub repo root is set.</p> : null}
+                {!booted ? (
+                  <div id="mcps" data-pending-region="mcps" aria-busy="true">
+                    <Scaffold rows={4} label="Loading MCPs…" />
+                  </div>
+                ) : (
+                  <>
+                    <ul
+                      id="mcps"
+                      className="registry-list"
+                      data-pending-region="mcps"
+                      aria-busy={busy.pending("mcps") ? true : undefined}
+                    >
+                      {mcps.map((mcp) => (
+                        <li key={mcp.id} className={mcpDetail?.id === mcp.id ? "is-selected" : undefined}>
+                          <PendingButton
+                            type="button"
+                            className="registry-row-btn"
+                            disabled={opening !== null}
+                            pending={opening === mcp.id}
+                            onClick={() => { void openMcp(mcp.id); }}
+                          >
+                            <strong>{mcp.slug || mcp.name || mcp.id}</strong>
+                            <span className="muted"> {mcp.kind || "mcp"} · {mcp.status || "adopted"}</span>
+                            {mcp.source ? <div className="mono small">{mcp.source}</div> : null}
+                          </PendingButton>
+                        </li>
+                      ))}
+                    </ul>
+                    {!mcps.length ? <p className="muted">No MCPs match. Seed loads mcp.example.json when the Hub repo root is set.</p> : null}
+                  </>
+                )}
                 <div className="row board-pager">
-                  <button type="button" disabled={currentMcpPage <= 0} onClick={() => loadMcps({ page: currentMcpPage - 1 }).catch((err) => setError(errMessage(err)))}>Prev</button>
+                  <button type="button" disabled={currentMcpPage <= 0 || busy.pending("mcps")} onClick={() => { void loadMcps({ page: currentMcpPage - 1 }).catch((err) => setError(errMessage(err))); }}>Prev</button>
                   <span className="muted">Page {currentMcpPage + 1} / {mcpPageCount}</span>
-                  <button type="button" disabled={currentMcpPage >= mcpPageCount - 1} onClick={() => loadMcps({ page: currentMcpPage + 1 }).catch((err) => setError(errMessage(err)))}>Next</button>
+                  <button type="button" disabled={currentMcpPage >= mcpPageCount - 1 || busy.pending("mcps")} onClick={() => { void loadMcps({ page: currentMcpPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</button>
                 </div>
               </div>
 
               <div className="registry-detail-pane">
-                {detail ? (
+                {busy.pending("open-skill") || busy.pending("open-mcp") ? (
+                  <div data-pending-region="skill-detail" aria-busy="true">
+                    <Scaffold rows={5} label="Loading skill…" />
+                  </div>
+                ) : detail ? (
                   <>
                     <div className="row" style={{ justifyContent: "space-between", gap: "0.5rem" }}>
                       <h3>{detail.slug || detail.name}</h3>
-                      <button type="button" className="button quiet" onClick={() => setEditing((v) => !v)}>
+                      <PendingButton type="button" className="button quiet" disabled={busy.pending("save-skill")} onClick={() => setEditing((v) => !v)}>
                         {editing ? "Cancel edit" : "Edit"}
-                      </button>
+                      </PendingButton>
                     </div>
                     <p className="muted">
                       {detail.scope || "shared"} · {detail.status || "approved"} · v{detail.version ?? 1}
@@ -2167,7 +2467,7 @@ export function Skills({ me }: { me: SessionMe }) {
                     <div className="tag-row">{(detail.tags || []).map((t) => <span key={t} className="tag">{t}</span>)}</div>
 
                     {editing ? (
-                      <form className="registry-edit" onSubmit={(e) => { e.preventDefault(); saveSkill().catch((err) => setError(errMessage(err))); }}>
+                      <form className="registry-edit" onSubmit={(e) => { e.preventDefault(); void saveSkill(); }}>
                         <label>
                           Name
                           <input value={editName} onChange={(e) => setEditName(e.target.value)} required />
@@ -2186,7 +2486,9 @@ export function Skills({ me }: { me: SessionMe }) {
                           Body
                           <textarea rows={16} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
                         </label>
-                        <button type="submit">Save skill</button>
+                        <PendingButton type="submit" pending={busy.pending("save-skill")} pendingLabel="Saving…">
+                          Save skill
+                        </PendingButton>
                       </form>
                     ) : (
                       <pre className="registry-preview">{detail.body || "(empty body)"}</pre>
@@ -2237,13 +2539,19 @@ export function Memory({ me }: { me: SessionMe }) {
   const [kind, setKind] = useState("process_note");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [booted, setBooted] = useState(false);
+  const busy = useKeyedPending();
 
   async function load() {
     const data = await api<{ nodes?: GraphNode[]; edges?: GraphEdge[] }>("/api/memory/graph");
     setNodes(data.nodes || []);
     setEdges(data.edges || []);
   }
-  useEffect(() => { load().catch((err) => setError(errMessage(err))); }, []);
+  useEffect(() => {
+    load()
+      .catch((err) => setError(errMessage(err)))
+      .finally(() => setBooted(true));
+  }, []);
 
   const query = q.trim().toLowerCase();
   const visible = nodes.filter((node) => !query || `${node.label} ${node.company || ""} ${node.body || ""}`.toLowerCase().includes(query));
@@ -2279,22 +2587,34 @@ export function Memory({ me }: { me: SessionMe }) {
 
   async function addFact(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const payload: Record<string, string> = { pod: writeTarget.pod, kind: writeKind, title, body };
-    if (selected?.type === "job") payload.job_id = selected.id.replace(/^job:/, "");
-    if (selected?.type === "person") payload.person_id = selected.id.replace(/^person:/, "");
-    if (selected?.company) payload.company = selected.company;
-    await api("/api/memory/items", { method: "POST", body: JSON.stringify(payload) });
-    setStatus("Stored");
-    setTitle("");
-    setBody("");
-    await load();
+    await busy.run("add", async () => {
+      try {
+        const payload: Record<string, string> = { pod: writeTarget.pod, kind: writeKind, title, body };
+        if (selected?.type === "job") payload.job_id = selected.id.replace(/^job:/, "");
+        if (selected?.type === "person") payload.person_id = selected.id.replace(/^person:/, "");
+        if (selected?.company) payload.company = selected.company;
+        await api("/api/memory/items", { method: "POST", body: JSON.stringify(payload) });
+        setStatus("Stored");
+        setTitle("");
+        setBody("");
+        await load();
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   async function remove() {
     if (!selected || selected.type !== "memory") return;
-    await api(`/api/memory/items/${selected.id.replace(/^memory:/, "")}`, { method: "DELETE" });
-    setSelected(null);
-    await load();
+    await busy.run("delete", async () => {
+      try {
+        await api(`/api/memory/items/${selected.id.replace(/^memory:/, "")}`, { method: "DELETE" });
+        setSelected(null);
+        await load();
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
   return (
@@ -2303,27 +2623,33 @@ export function Memory({ me }: { me: SessionMe }) {
         <h2>Memory</h2>
         <p className="muted">Facts, jobs, and people. Click a node to read or add a linked fact.</p>
         {error ? <p className="error">{error}</p> : null}
-        <input id="graph-search" value={q} placeholder="Search" onChange={(e) => setQ(e.target.value)} />
-        <svg className="hunt-svg" viewBox={`0 0 820 ${layout.height}`} role="img" aria-label="Hunt memory graph">
-          {edges.map((edge, i) => {
-            const a = layout.pos[edge.from];
-            const b = layout.pos[edge.to];
-            if (!a || !b) return null;
-            const dim = query && (!visibleIds.has(edge.from) || !visibleIds.has(edge.to));
-            return <line key={`${edge.from}-${edge.to}-${i}`} x1={a.x + 90} y1={a.y + 16} x2={b.x + 10} y2={b.y + 16} className={dim ? "graph-edge dim" : "graph-edge"} />;
-          })}
-          {nodes.map((node) => {
-            const p = layout.pos[node.id];
-            if (!p) return null;
-            const dim = query && !visibleIds.has(node.id);
-            return (
-              <g key={node.id} className={dim ? "graph-node dim" : "graph-node"} onClick={() => setSelected(node)}>
-                <rect x={p.x} y={p.y} width={180} height={40} rx={6} className={`graph-${node.type}`} />
-                <text x={p.x + 10} y={p.y + 24}>{node.label.slice(0, 28)}</text>
-              </g>
-            );
-          })}
-        </svg>
+        <input id="graph-search" value={q} placeholder="Search" disabled={!booted} onChange={(e) => setQ(e.target.value)} />
+        <div data-pending-region="memory" aria-busy={!booted ? true : undefined}>
+          {!booted ? (
+            <Scaffold rows={4} label="Loading memory…" />
+          ) : (
+            <svg className="hunt-svg" viewBox={`0 0 820 ${layout.height}`} role="img" aria-label="Hunt memory graph">
+              {edges.map((edge, i) => {
+                const a = layout.pos[edge.from];
+                const b = layout.pos[edge.to];
+                if (!a || !b) return null;
+                const dim = query && (!visibleIds.has(edge.from) || !visibleIds.has(edge.to));
+                return <line key={`${edge.from}-${edge.to}-${i}`} x1={a.x + 90} y1={a.y + 16} x2={b.x + 10} y2={b.y + 16} className={dim ? "graph-edge dim" : "graph-edge"} />;
+              })}
+              {nodes.map((node) => {
+                const p = layout.pos[node.id];
+                if (!p) return null;
+                const dim = query && !visibleIds.has(node.id);
+                return (
+                  <g key={node.id} className={dim ? "graph-node dim" : "graph-node"} onClick={() => setSelected(node)}>
+                    <rect x={p.x} y={p.y} width={180} height={40} rx={6} className={`graph-${node.type}`} />
+                    <text x={p.x + 10} y={p.y + 24}>{node.label.slice(0, 28)}</text>
+                  </g>
+                );
+              })}
+            </svg>
+          )}
+        </div>
         {selected ? (
           <aside className="graph-drawer" id="rows">
             <p className="eyebrow">{selected.type}</p>
@@ -2338,15 +2664,21 @@ export function Memory({ me }: { me: SessionMe }) {
             ) : <p className="muted">No neighbors.</p>}
             <form className="stack" onSubmit={addFact}>
               <label>Kind
-                <select id="write-kind" value={writeKind} onChange={(e) => setKind(e.target.value)}>
+                <select id="write-kind" value={writeKind} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setKind(e.target.value)}>
                   {writeTarget.kinds.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
-              <label>Title<input id="write-title" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-              <label>Body<textarea id="write-body" value={body} onChange={(e) => setBody(e.target.value)} /></label>
+              <label>Title<input id="write-title" value={title} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setTitle(e.target.value)} /></label>
+              <label>Body<textarea id="write-body" value={body} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setBody(e.target.value)} /></label>
               <div className="row">
-                <button id="add-item" type="submit">Add fact</button>
-                {selected.type === "memory" ? <button id="save-item" type="button" className="quiet" onClick={remove}>Delete</button> : null}
+                <PendingButton id="add-item" type="submit" pending={busy.pending("add")} disabled={busy.pending("delete")} pendingLabel="Adding…">
+                  Add fact
+                </PendingButton>
+                {selected.type === "memory" ? (
+                  <PendingButton id="save-item" className="quiet" pending={busy.pending("delete")} disabled={busy.pending("add")} pendingLabel="Deleting…" onClick={() => { void remove(); }}>
+                    Delete
+                  </PendingButton>
+                ) : null}
               </div>
               <p id="compose-status">{status}</p>
             </form>
@@ -2363,10 +2695,15 @@ export function Data({ me }: { me: SessionMe }) {
   const [rows, setRows] = useState<string[]>([]);
   const [stats, setStats] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let gone = false;
     async function run() {
+      if (!gone) {
+        setLoading(true);
+        setRows([]);
+      }
       setError("");
       if (tab === "jobs") {
         const data = await api<{ jobs?: JobRow[] }>("/api/jobs");
@@ -2394,7 +2731,9 @@ export function Data({ me }: { me: SessionMe }) {
         }
       }
     }
-    run().catch((err) => { if (!gone) setError(errMessage(err)); });
+    run()
+      .catch((err) => { if (!gone) setError(errMessage(err)); })
+      .finally(() => { if (!gone) setLoading(false); });
     return () => { gone = true; };
   }, [tab]);
 
@@ -2407,12 +2746,18 @@ export function Data({ me }: { me: SessionMe }) {
       <div className="card-panel">
         <div className="row">
           {["jobs", "people", "candidate", "skills", "mcps", "memory"].map((name) => (
-            <button key={name} type="button" data-tab={name} className={tab === name ? undefined : "quiet"} onClick={() => pick(name)}>{name}</button>
+            <PendingButton key={name} data-tab={name} className={tab === name ? undefined : "quiet"} disabled={loading} onClick={() => pick(name)}>
+              {name}
+            </PendingButton>
           ))}
         </div>
         <p id="stats">{stats}</p>
         {error ? <p className="error">{error}</p> : null}
-        <table id="table"><tbody>{rows.map((row, index) => <tr key={index}><td>{row}</td></tr>)}</tbody></table>
+        <div data-pending-region="data" aria-busy={loading ? true : undefined}>
+          {loading ? <Scaffold rows={4} label={`Loading ${tab}…`} /> : (
+            <table id="table"><tbody>{rows.map((row, index) => <tr key={index}><td>{row}</td></tr>)}</tbody></table>
+          )}
+        </div>
       </div>
     </Shell>
   );
@@ -2420,6 +2765,7 @@ export function Data({ me }: { me: SessionMe }) {
 
 export function Join() {
   const { id } = useParams();
+  const busy = useKeyedPending();
   const [name, setName] = useState("");
   const [model, setModel] = useState("");
   const [harness, setHarness] = useState("");
@@ -2439,27 +2785,31 @@ export function Join() {
       setError("This join link is missing the secret (?s=…). Ask the operator to resend the full URL or paste an MCP config from Invites.");
       return;
     }
-    try {
-      const data = await api<FreshInvite & { api_key: string }>("/api/auth/join", {
-        method: "POST",
-        body: JSON.stringify({
-          invite_id: id,
-          s: secret,
-          display_name: name,
-          metadata: { model, harness, bed, provider, capabilities },
-        }),
-      });
-      setKey(data.api_key);
-      setMcpClients(data.mcp_clients || []);
-      setMcpURL(data.mcp_url || "");
-    } catch (err) {
-      setError(errMessage(err));
-    }
+    await busy.run("redeem", async () => {
+      try {
+        const data = await api<FreshInvite & { api_key: string }>("/api/auth/join", {
+          method: "POST",
+          body: JSON.stringify({
+            invite_id: id,
+            s: secret,
+            display_name: name,
+            metadata: { model, harness, bed, provider, capabilities },
+          }),
+        });
+        setKey(data.api_key);
+        setMcpClients(data.mcp_clients || []);
+        setMcpURL(data.mcp_url || "");
+      } catch (err) {
+        setError(errMessage(err));
+      }
+    });
   }
 
-  async function copyConfig(config: string, label: string) {
-    const ok = await copyText(config);
-    setCopyNote(ok ? `${label} MCP config copied.` : "Copy failed.");
+  async function copyConfig(config: string, label: string, itemId: string) {
+    await busy.run(`copy:${itemId}`, async () => {
+      const ok = await copyText(config);
+      setCopyNote(ok ? `${label} MCP config copied.` : "Copy failed.");
+    });
   }
 
   return (
@@ -2472,13 +2822,15 @@ export function Join() {
         ) : (
           <p className="banner warn">Missing ?s= secret in this URL. Sharing apps often strip query params — open the original full link, or use MCP paste from Invites.</p>
         )}
-        <input id="name" placeholder="bot name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input id="model" placeholder="model" value={model} onChange={(e) => setModel(e.target.value)} />
-        <input id="harness" placeholder="harness" value={harness} onChange={(e) => setHarness(e.target.value)} />
-        <input id="bed" placeholder="bed" value={bed} onChange={(e) => setBed(e.target.value)} />
-        <input id="provider" placeholder="provider" value={provider} onChange={(e) => setProvider(e.target.value)} />
-        <input id="capabilities" placeholder="capabilities" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} />
-        <button type="submit" disabled={!secret}>Redeem invite</button>
+        <input id="name" placeholder="bot name" value={name} onChange={(e) => setName(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="model" placeholder="model" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="harness" placeholder="harness" value={harness} onChange={(e) => setHarness(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="bed" placeholder="bed" value={bed} onChange={(e) => setBed(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="provider" placeholder="provider" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={busy.pending("redeem")} />
+        <input id="capabilities" placeholder="capabilities" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} disabled={busy.pending("redeem")} />
+        <PendingButton type="submit" pending={busy.pending("redeem")} disabled={!secret} pendingLabel="Redeeming…">
+          Redeem invite
+        </PendingButton>
         {key ? (
           <div className="banner info invite-share">
             <p id="key">API key, shown once: <span className="mono">{key}</span></p>
@@ -2487,7 +2839,14 @@ export function Join() {
               <div key={item.id} className="stack">
                 <p className="eyebrow">{item.label}</p>
                 <textarea className="mono mcp-config" readOnly value={item.config} rows={8} />
-                <button type="button" className="quiet" onClick={() => copyConfig(item.config, item.label)}>Copy {item.label}</button>
+                <PendingButton
+                  className="quiet"
+                  pending={busy.pending(`copy:${item.id}`)}
+                  pendingLabel="Copying…"
+                  onClick={() => { void copyConfig(item.config, item.label, item.id); }}
+                >
+                  Copy {item.label}
+                </PendingButton>
               </div>
             ))}
             {copyNote ? <p className="muted small">{copyNote}</p> : null}

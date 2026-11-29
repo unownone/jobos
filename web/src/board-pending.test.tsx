@@ -1,0 +1,183 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./api";
+import { Board } from "./hub";
+import { deferred } from "./test-deferred";
+
+vi.mock("./api", () => ({
+  api: vi.fn(),
+  ApiError: class ApiError extends Error {
+    status: number;
+    data: unknown;
+    constructor(message: string, status: number, data: unknown) {
+      super(message);
+      this.status = status;
+      this.data = data;
+    }
+  },
+}));
+
+const fetchApi = vi.mocked(api);
+
+const CANDIDATE_STATUS = {
+  onboarded: true,
+  resume_present: false,
+  ready_for_agents: false,
+};
+
+const JOB = {
+  id: "j1",
+  company: "Acme",
+  title: "Engineer",
+  status: "discovered",
+  url: "",
+  apply_url: "",
+};
+
+function setupBoard() {
+  return render(
+    <MemoryRouter>
+      <Board me={{ actor: "ada", role: "admin" }} />
+    </MemoryRouter>,
+  );
+}
+
+describe("board pending", () => {
+  const jobLoads: ReturnType<typeof deferred<{ jobs?: typeof JOB[] }>>[] = [];
+
+  beforeEach(() => {
+    fetchApi.mockReset();
+    jobLoads.length = 0;
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/dashboard") return Promise.resolve({ connections: 0, working: 0, grants: [] });
+      if (path === "/api/jobs" && (!init || !init.method)) {
+        const d = deferred<{ jobs?: typeof JOB[] }>();
+        jobLoads.push(d);
+        return d.promise;
+      }
+      return Promise.resolve({});
+    });
+  });
+
+  it("scaffolds jobs while the first load is deferred", () => {
+    setupBoard();
+    const region = document.querySelector('[data-pending-region="jobs"]');
+    expect(region).toHaveAttribute("aria-busy", "true");
+    expect(within(region as HTMLElement).getByText("Loading jobs…")).toBeInTheDocument();
+    expect(screen.queryByText("No jobs on the board yet")).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  });
+
+  it("keeps empty copy during refresh and restores the button after", async () => {
+    const user = userEvent.setup();
+    setupBoard();
+    await waitFor(() => expect(jobLoads.length).toBeGreaterThan(0));
+    jobLoads[jobLoads.length - 1].resolve({ jobs: [] });
+    await screen.findByText("No jobs on the board yet");
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    expect(refresh).toBeEnabled();
+    await user.click(refresh);
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
+    expect(screen.getByText("No jobs on the board yet")).toBeInTheDocument();
+    await waitFor(() => expect(jobLoads.length).toBeGreaterThan(1));
+    jobLoads[jobLoads.length - 1].resolve({ jobs: [] });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+  });
+
+  it("disables row actions while save is pending and surfaces save errors", async () => {
+    const user = userEvent.setup();
+    const patch = deferred<{ job: typeof JOB }>();
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/dashboard") return Promise.resolve({});
+      if (path === "/api/jobs" && (!init || !init.method)) {
+        const d = deferred<{ jobs?: typeof JOB[] }>();
+        jobLoads.push(d);
+        return d.promise;
+      }
+      if (path === `/api/jobs/${JOB.id}` && init?.method === "PATCH") return patch.promise;
+      return Promise.resolve({});
+    });
+    setupBoard();
+    await waitFor(() => expect(jobLoads.length).toBeGreaterThan(0));
+    jobLoads[jobLoads.length - 1].resolve({ jobs: [JOB] });
+    await screen.findByText("Acme");
+    await user.click(screen.getByText("Acme"));
+    await user.click(screen.getByRole("button", { name: "Edit job" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    await user.click(save);
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pause" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled();
+    patch.reject(new Error("save failed"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    expect(document.getElementById("sideErr")).toHaveTextContent("save failed");
+  });
+
+  it("labels resume while POST is in flight and reloads the job", async () => {
+    const user = userEvent.setup();
+    const resumePost = deferred<unknown>();
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/dashboard") return Promise.resolve({});
+      if (path === "/api/jobs" && (!init || !init.method)) {
+        const d = deferred<{ jobs?: typeof JOB[] }>();
+        jobLoads.push(d);
+        return d.promise;
+      }
+      if (path === `/api/jobs/${JOB.id}/resume` && init?.method === "POST") return resumePost.promise;
+      return Promise.resolve({});
+    });
+    setupBoard();
+    await waitFor(() => expect(jobLoads.length).toBeGreaterThan(0));
+    jobLoads[jobLoads.length - 1].resolve({ jobs: [JOB] });
+    await screen.findByText("Acme");
+    await user.click(screen.getByText("Acme"));
+    await user.click(screen.getByRole("button", { name: "Edit job" }));
+    await user.click(screen.getByRole("button", { name: "Resume" }));
+    expect(screen.getByRole("button", { name: "Resuming…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pause" })).toBeDisabled();
+    resumePost.resolve({});
+    await waitFor(() => expect(jobLoads.length).toBeGreaterThan(1));
+    jobLoads[jobLoads.length - 1].resolve({ jobs: [JOB] });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled());
+  });
+
+  it("opens pause instantly and pauses on confirm", async () => {
+    const user = userEvent.setup();
+    const pausePost = deferred<unknown>();
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/dashboard") return Promise.resolve({});
+      if (path === "/api/jobs" && (!init || !init.method)) {
+        const d = deferred<{ jobs?: typeof JOB[] }>();
+        jobLoads.push(d);
+        return d.promise;
+      }
+      if (path === `/api/jobs/${JOB.id}/pause` && init?.method === "POST") return pausePost.promise;
+      return Promise.resolve({});
+    });
+    setupBoard();
+    await waitFor(() => expect(jobLoads.length).toBeGreaterThan(0));
+    jobLoads[jobLoads.length - 1].resolve({ jobs: [JOB] });
+    await screen.findByText("Acme");
+    await user.click(screen.getByText("Acme"));
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    expect(document.getElementById("laneReason")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm pause" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Confirm pause" }));
+    expect(screen.getByRole("button", { name: "Pausing…" })).toBeDisabled();
+    pausePost.resolve({});
+    await waitFor(() => expect(jobLoads.length).toBeGreaterThan(1));
+    jobLoads[jobLoads.length - 1].resolve({ jobs: [JOB] });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Pausing…" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+    });
+    expect(fetchApi.mock.calls.some((call) => call[0] === `/api/jobs/${JOB.id}/pause` && call[1]?.method === "POST")).toBe(true);
+  });
+});
