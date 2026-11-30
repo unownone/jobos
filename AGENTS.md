@@ -30,7 +30,7 @@ The human observes and steers at `/connect`. The older invite-key lanes below st
 3. Claim a role from `docs/roles.md`. Write the claim on Hub presence / invites, not git `ledger/INDEX.md`.
 4. If Hub is live, `GET /api/memory/recall` (or read `memory` on the first heartbeat) before searching or claiming work.
 
-If the user says you own everything, you still run the three roles **in order**: catalog + research + discovery, then apply, then outreach. Never Easy Apply during discovery. Maintainer is a fourth owner and is **seldom** used; run it when the skill/MCP inventory, the Hub registry, or the proctor queue is the work, not mid-search.
+If the user says you own everything, that vague ask enters one loop through `route_ask`. The next track starts only after `end_loop` returns `nudge` and the human agrees. Never Easy Apply during discovery. Do not invent a candidate. Maintainer is a fourth owner and is **seldom** used; run it when the skill/MCP inventory, the Hub registry, or the proctor queue is the work, not mid-search.
 
 ## Role picker
 
@@ -44,7 +44,7 @@ If the user says you own everything, you still run the three roles **in order**:
 | maintain, update skills, manage catalog, skill lists, hunt board, skill registry, proctor | `skills/skill-maintainer/SKILL.md` |
 | review / resume | Coming soon. Do not load a skill. Do not claim. |
 
-Discovery **starts** with the catalog skill unless `docs/catalogs/skills-and-mcps.md` was updated this week. When Hub is up, also `GET /api/registry/skills?tag=source` and pick a matching tagged **source** skill. Apply uses `?tag=apply` (ATS / site). Outreach uses `?tag=outreach` (channel). Airgap falls back to the role `SKILL.md` plus `skills/starters/`.
+The find loop loads `job-discovery` now. Load `skill-and-mcp-catalog`, or a tagged source skill (`GET /api/registry/skills?tag=source`), only when that recipe step says so. The apply loop loads `job-apply` now; a tagged apply skill (`?tag=apply`, ATS / site) loads only when that recipe step says so. The outreach loop loads `job-outreach` now; a tagged outreach skill (`?tag=outreach`, channel) loads only when that recipe step says so. Airgap falls back to the role `SKILL.md` plus `skills/starters/` when that step says so.
 
 If the work is **updating the skill tree itself** (lists, mcp.example.json, pruning dead tools), **operating the hunt board**, or **the skill registry + proctor queue** (`skill.record`), that is the seldom-used **maintainer** role, not discovery. Maintainer owns the registry and consumes `skill.record`.
 

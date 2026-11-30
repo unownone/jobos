@@ -23,13 +23,15 @@ Details: [`docs/job-hub/agent-flow.md`](job-hub/agent-flow.md). The older invite
 - At least one resume PDF exists in the tenant BlobStore (`PUT /api/candidate/resume`).
 - The operator has claimed a role (Hub directory / invites). Do not write claims into git `ledger/INDEX.md` as live state.
 - If Hub is up, the operator recalled `GET /api/memory/recall` (worker + track + common) before the cycle. Do not skip it. Do not write memory until there is a durable fact.
-- Discovery has a reasonably current `docs/catalogs/skills-and-mcps.md` (or will refresh it first).
+- Discovery has a reasonably current `docs/catalogs/skills-and-mcps.md` (or the find recipe's catalog step refreshes it).
 - Maintainer, when claimed, also keeps `skills/lists/` in sync with that catalog, and consumes Hub `skill.record`.
 - Install/host: [`docs/install.md`](install.md). Cross-agent protocol: [`docs/job-hub/a2a.md`](job-hub/a2a.md). Skill registry contract: [`docs/catalogs/skill-outline.md`](catalogs/skill-outline.md).
 
-## 1. Catalog pass (discovery, first)
+## 1. Catalog pass
 
 Goal: know which skills and MCPs this workspace can actually use.
+
+The find loop loads [`job-discovery`](../skills/job-discovery/SKILL.md) now. Run this pass only when that recipe step says so.
 
 1. Run [`skills/skill-and-mcp-catalog`](../skills/skill-and-mcp-catalog/SKILL.md).
 2. Search more than one registry (skills.sh, Skills Hub, ClawHub, GitHub, mcp.so, Smithery).
@@ -58,7 +60,7 @@ If the human changes the profile mid-cycle, finish in-flight packets, then re-sc
 
 Goal: a shortlist with reproducible apply packets. **No applications.**
 
-When Hub is up, pick a matching tagged skill: `GET /api/registry/skills?tag=source` (and `platform` / URL as needed). Airgap: role [`job-discovery`](../skills/job-discovery/SKILL.md) plus `skills/starters/*.yaml`. Do not load another bot’s local skill.
+The find loop loads [`job-discovery`](../skills/job-discovery/SKILL.md) now. Load [`skill-and-mcp-catalog`](../skills/skill-and-mcp-catalog/SKILL.md) or a tagged source skill (`GET /api/registry/skills?tag=source`, and `platform` / URL as needed) only when that recipe step says so. Airgap falls back to the role skill plus `skills/starters/*.yaml` when that step says so. Do not load another bot’s local skill.
 
 ### 3.1 Coverage
 
@@ -113,7 +115,7 @@ Never “just knock out a few Easy Applies” to feel productive.
 
 Goal: submit a small number of high-quality applications.
 
-When Hub is up, pick a matching tagged skill: `GET /api/registry/skills?tag=apply` (ATS / `url`). Airgap: role [`job-apply`](../skills/job-apply/SKILL.md) plus `skills/starters/*.yaml`. Do not load another bot’s local skill.
+The apply loop loads [`job-apply`](../skills/job-apply/SKILL.md) now. A tagged apply skill (`GET /api/registry/skills?tag=apply`, ATS / `url`) loads only when that recipe step says so. Airgap falls back to the role skill plus `skills/starters/*.yaml` when that step says so. Do not load another bot’s local skill.
 
 ### 4.1 Claim
 
@@ -157,7 +159,7 @@ Company emailed a no, or the user does not want this role: `status: rejected`. S
 
 Goal: a human conversation. Not a spray.
 
-When Hub is up, pick a matching tagged skill: `GET /api/registry/skills?tag=outreach`. Airgap: role [`job-outreach`](../skills/job-outreach/SKILL.md) plus `skills/starters/*.yaml`. Do not load another bot’s local skill.
+The outreach loop loads [`job-outreach`](../skills/job-outreach/SKILL.md) now. A tagged outreach skill (`GET /api/registry/skills?tag=outreach`) loads only when that recipe step says so. Airgap falls back to the role skill plus `skills/starters/*.yaml` when that step says so. Do not load another bot’s local skill.
 
 ### 5.1 When
 

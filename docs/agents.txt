@@ -10,7 +10,8 @@ Companion: {{HUB_URL}}/llms.txt
 
 Distributed job search. The path to use is one MCP agent, not a bot locked to one lane.
 Lanes are find, apply, and outreach. Tracks are discovery, application, outreach, and maintenance. A lane is what this session is doing; a track is the Hub role.
-Catalog + research + discovery, then apply, then outreach still describes the work.
+A vague ask enters one loop through route_ask. The next track starts only after
+end_loop returns nudge and the human agrees.
 Maintainer is a fourth owner and is seldom used (registry, lists, board). Never
 Easy Apply during discovery. Never invent a candidate.
 
@@ -84,7 +85,7 @@ curl -sS "$HUB_URL/api/registry/skills?tag=outreach" -H "Authorization: Bearer $
 # Maintainer re-seed (origin=github; does not promote local forks):
 curl -sS -X POST "$HUB_URL/api/registry/seed" -H "Authorization: Bearer $HUB_KEY"
 
-Pick a matching tagged skill. Do not load another bot's scope=local skill.
+Pick a matching tagged skill only when that recipe step says so. Do not load another bot's scope=local skill.
 
 If you use a skill or MCP that is not in the registry:
 
@@ -111,14 +112,16 @@ that should become skills: POST /api/memory/items/{id}/solidify.
 Tracks: discovery | application | outreach | maintenance
 Aliases: apply → application, maintainer → maintenance.
 
-Discovery: catalog first unless catalog_updated_at is within 7 days. Claim
-discovery.search / enrich / packet. Stop at apply_ready. Never Easy Apply.
-Never download the resume PDF.
+Discovery: load job-discovery now. Load skill-and-mcp-catalog or a tagged source
+skill only when that recipe step says so. Claim discovery.search / enrich / packet.
+Stop at apply_ready. Never Easy Apply. Never download the resume PDF.
 
-Application: claim apply.ready. Follow the packet. Proof on the job.
+Application: load job-apply now. A tagged apply skill loads only when that recipe
+step says so. Claim apply.ready. Follow the packet. Proof on the job.
 
-Outreach: claim outreach.ready. Email + LinkedIn only. Attach the resume PDF
-on email (GET /api/candidate/resume). No SMS.
+Outreach: load job-outreach now. A tagged outreach skill loads only when that
+recipe step says so. Claim outreach.ready. Email + LinkedIn only. Attach the
+resume PDF on email (GET /api/candidate/resume). No SMS.
 
 Maintenance: claim hygiene / pack_rebuild / catalog.refresh / skill.record.
 Proctor, then promote. Do not discover jobs.
