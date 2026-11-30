@@ -4,7 +4,7 @@ Canonical state is **jobOS Hub**: Postgres when configured, plus the blob driver
 
 Sign up at `/login` (username + password). No dashboard token. Each account only sees its own jobs, files, skills, memory, and queue traffic.
 
-Starter skills and MCPs (`account_id: shared`) are the one read-only catalog every account can read. Editing a starter forks a private copy onto the editor's account. Promoting a recording publishes that copy to the same account only. Another account's admin cannot read or patch it. Local skills are visible to the owner and to an admin or maintainer of that account. MCPs have no write API; the auth field on a starter is omitted. Loop recipes are one per account per lane, and only that account's admin can save them. A loop run belongs to the MCP session that started it.
+Starter skills and MCPs (`account_id: shared`) are the one read-only catalog every account can read. Editing a starter forks a private draft onto the editor's account and keeps the starter slug. Slug uniqueness is per account and owner, so another account can fork the same slug. The same person forking it again is 409. Promoting a recording publishes that copy to the same account only. Another account's admin cannot read or patch it. Local skills are visible to the owner and to an admin or maintainer of that account. MCPs have no write API; the auth field on a starter is omitted. Loop recipes are one per account per lane, and only that account's admin can save them. A loop run belongs to the MCP session that started it.
 
 Hub operator/agent runbooks: [`docs/job-hub/human.md`](job-hub/human.md), [`docs/job-hub/agent.md`](job-hub/agent.md). Design: [`docs/job-hub/multi-tenant.md`](job-hub/multi-tenant.md).
 

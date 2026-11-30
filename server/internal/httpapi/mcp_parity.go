@@ -485,7 +485,7 @@ func (s *Server) toolCreateSkill(c *gin.Context, grant agentflow.Grant, args map
 	if raw, ok := args["tags"]; ok {
 		sk.Tags = mustJSON(raw)
 	}
-	if err := s.DB.SaveSkill(c.Request.Context(), sk); err != nil {
+	if err := skillSaveErr(s.DB.SaveSkill(c.Request.Context(), sk)); err != nil {
 		return nil, err
 	}
 	return gin.H{"skill": sk}, nil
@@ -523,7 +523,7 @@ func (s *Server) toolPatchSkill(c *gin.Context, grant agentflow.Grant, args map[
 	}
 	sk.Version++
 	sk.UpdatedAt = now()
-	if err := s.DB.SaveSkill(c.Request.Context(), sk); err != nil {
+	if err := skillSaveErr(s.DB.SaveSkill(c.Request.Context(), sk)); err != nil {
 		return nil, err
 	}
 	return gin.H{"skill": sk}, nil
@@ -547,10 +547,17 @@ func (s *Server) toolForkSkill(c *gin.Context, grant agentflow.Grant, id string)
 	fork.Origin = "mutation"
 	fork.Version = src.Version + 1
 	fork.CreatedAt, fork.UpdatedAt = now(), now()
-	if err := s.DB.SaveSkill(c.Request.Context(), fork); err != nil {
+	if err := skillSaveErr(s.DB.SaveSkill(c.Request.Context(), fork)); err != nil {
 		return nil, err
 	}
 	return gin.H{"skill": fork}, nil
+}
+
+func skillSaveErr(err error) error {
+	if errors.Is(err, store.ErrConflict) {
+		return errString("you already have a copy of this skill")
+	}
+	return err
 }
 
 func (s *Server) toolCreateRecording(c *gin.Context, grant agentflow.Grant, args map[string]any) (gin.H, error) {

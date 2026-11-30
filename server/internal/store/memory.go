@@ -786,6 +786,17 @@ func (m *Memory) Message(_ context.Context, accountID, id string) (Message, erro
 func (m *Memory) SaveSkill(_ context.Context, s Skill) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	slug := strings.ToLower(strings.TrimSpace(s.Slug))
+	if slug != "" {
+		for id, other := range m.skills {
+			if id == s.ID {
+				continue
+			}
+			if other.AccountID == s.AccountID && other.OwnerID == s.OwnerID && strings.ToLower(other.Slug) == slug {
+				return ErrConflict
+			}
+		}
+	}
 	m.skills[s.ID] = s
 	return nil
 }

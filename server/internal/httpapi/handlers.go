@@ -1971,8 +1971,7 @@ func (s *Server) patchSkill(c *gin.Context) {
 	}
 	sk.Version++
 	sk.UpdatedAt = now()
-	if err := s.DB.SaveSkill(c.Request.Context(), sk); err != nil {
-		fail(c, 500, err.Error())
+	if failSkillSave(c, s.DB.SaveSkill(c.Request.Context(), sk)) {
 		return
 	}
 	s.invalidateRegistry(c, p.AccountID)
@@ -2003,8 +2002,7 @@ func (s *Server) createSkill(c *gin.Context) {
 	body.Origin = "recording"
 	body.Version = 1
 	body.CreatedAt, body.UpdatedAt = now(), now()
-	if err := s.DB.SaveSkill(c.Request.Context(), body); err != nil {
-		fail(c, 500, err.Error())
+	if failSkillSave(c, s.DB.SaveSkill(c.Request.Context(), body)) {
 		return
 	}
 	s.invalidateRegistry(c, p.AccountID)
@@ -2027,12 +2025,23 @@ func (s *Server) forkSkill(c *gin.Context) {
 	fork.Origin = "mutation"
 	fork.Version = src.Version + 1
 	fork.CreatedAt, fork.UpdatedAt = now(), now()
-	if err := s.DB.SaveSkill(c.Request.Context(), fork); err != nil {
-		fail(c, 500, err.Error())
+	if failSkillSave(c, s.DB.SaveSkill(c.Request.Context(), fork)) {
 		return
 	}
 	s.invalidateRegistry(c, p.AccountID)
 	c.JSON(http.StatusCreated, gin.H{"skill": fork})
+}
+
+func failSkillSave(c *gin.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, store.ErrConflict) {
+		fail(c, http.StatusConflict, "you already have a copy of this skill")
+		return true
+	}
+	fail(c, http.StatusInternalServerError, err.Error())
+	return true
 }
 
 func (s *Server) listMCPs(c *gin.Context) {

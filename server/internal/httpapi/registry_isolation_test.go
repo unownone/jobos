@@ -76,8 +76,17 @@ func TestRegistryIsolation(t *testing.T) {
 
 	forked := postJSON(t, clientB, ts.URL+"/api/registry/skills/skl_job-discovery/fork", `{}`, csrfB)
 	forkRaw := readBody(forked)
-	if forked.StatusCode != 201 || !strings.Contains(forkRaw, `"scope":"local"`) {
+	if forked.StatusCode != 201 || !strings.Contains(forkRaw, `"scope":"local"`) || !strings.Contains(forkRaw, `"slug":"job-discovery"`) || !strings.Contains(forkRaw, `"status":"draft"`) {
 		t.Fatalf("fork %d %s", forked.StatusCode, forkRaw)
+	}
+	second := postJSON(t, clientB, ts.URL+"/api/registry/skills/skl_job-discovery/fork", `{}`, csrfB)
+	if second.StatusCode != http.StatusConflict {
+		t.Fatalf("second fork %d %s", second.StatusCode, readBody(second))
+	}
+	adaFork := postJSON(t, clientA, ts.URL+"/api/registry/skills/skl_job-discovery/fork", `{}`, csrfA)
+	adaRaw := readBody(adaFork)
+	if adaFork.StatusCode != 201 || !strings.Contains(adaRaw, `"slug":"job-discovery"`) {
+		t.Fatalf("other account fork %d %s", adaFork.StatusCode, adaRaw)
 	}
 	var fork struct {
 		Skill struct {

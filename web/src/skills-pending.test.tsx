@@ -187,9 +187,9 @@ describe("skills pending", () => {
 
   it("forks a starter instead of patching the shared catalog", async () => {
     const user = userEvent.setup();
-    const calls: { path: string; method?: string }[] = [];
+    const calls: { path: string; method?: string; body?: string }[] = [];
     fetchApi.mockImplementation((path, init) => {
-      calls.push({ path: String(path), method: init?.method });
+      calls.push({ path: String(path), method: init?.method, body: typeof init?.body === "string" ? init.body : undefined });
       if (path === "/api/candidate/status") return Promise.resolve({ onboarded: true });
       if (path.startsWith("/api/registry/skills?") && (!init || !init.method)) {
         return Promise.resolve({
@@ -223,10 +223,14 @@ describe("skills pending", () => {
     await user.click(screen.getByRole("button", { name: /find/ }));
     await user.click(screen.getByRole("button", { name: "Edit" }));
     expect(screen.getByText(/This starter is read-only/)).toBeInTheDocument();
+    const status = within(document.querySelector("form.registry-edit") as HTMLElement).getByLabelText("Status");
+    expect(status).toHaveValue("draft");
+    expect(status).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Save private copy" }));
     await waitFor(() => {
       expect(calls.some((call) => call.path === "/api/registry/skills/s1/fork" && call.method === "POST")).toBe(true);
-      expect(calls.some((call) => call.path === "/api/registry/skills/s2" && call.method === "PATCH")).toBe(true);
+      const patch = calls.find((call) => call.path === "/api/registry/skills/s2" && call.method === "PATCH");
+      expect(patch?.body && JSON.parse(patch.body).status).toBe("draft");
       expect(calls.some((call) => call.path === "/api/registry/skills/s1" && call.method === "PATCH")).toBe(false);
     });
   });

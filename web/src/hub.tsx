@@ -2287,7 +2287,7 @@ export function Skills({ me }: { me: SessionMe }) {
           if (skill) {
             setEditName(skill.name || skill.slug || "");
             setEditBody(skill.body || "");
-            setEditStatus(skill.status || "draft");
+            setEditStatus(skill.account_id === "shared" ? "draft" : (skill.status || "draft"));
             setEditTags((skill.tags || []).join(", "));
           }
         } catch (err) {
@@ -2375,7 +2375,7 @@ export function Skills({ me }: { me: SessionMe }) {
           body: JSON.stringify({
             name: editName.trim(),
             body: editBody,
-            status: editStatus,
+            status: starter ? "draft" : editStatus,
             tags,
           }),
         });
@@ -2633,7 +2633,7 @@ export function Skills({ me }: { me: SessionMe }) {
                         </label>
                         <label>
                           Status
-                          <select value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
+                          <select value={editStatus} disabled={detail.account_id === "shared"} onChange={(e) => setEditStatus(e.target.value)}>
                             {SKILL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                           </select>
                         </label>
@@ -2646,7 +2646,7 @@ export function Skills({ me }: { me: SessionMe }) {
                           <textarea rows={16} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
                         </label>
                         {detail.account_id === "shared" ? (
-                          <p className="muted small">This starter is read-only. Saving writes a private copy. Other accounts keep the original.</p>
+                          <p className="muted small">This starter is read-only. Saving writes a private draft. Other accounts keep the original.</p>
                         ) : null}
                         <PendingButton type="submit" pending={busy.pending("save-skill")} pendingLabel="Saving…">
                           {detail.account_id === "shared" ? "Save private copy" : "Save skill"}

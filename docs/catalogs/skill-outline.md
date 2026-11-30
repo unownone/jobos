@@ -119,7 +119,7 @@ Auth: session, Bearer / `X-Hub-Key`, or compat role token. Unauthenticated → 4
 | GET | `/api/registry/mcps/{id}` | same; id or slug. Starter `auth` is omitted. Another account's id is 404 |
 | POST | `/api/registry/skills` | create **local** draft / mutation on the caller's account |
 | PATCH | `/api/registry/skills/{id}` | owner: own local. Same-account admin: locals and account-shared. Maintainer: account-shared. Starter catalog: 403, fork instead |
-| POST | `/api/registry/skills/{id}/fork` | copy a visible skill → new local on the caller's account |
+| POST | `/api/registry/skills/{id}/fork` | copy a visible skill → new local draft on the caller's account. The copy keeps the slug. The same person forking it again is 409 |
 | POST | `/api/registry/recordings` | **any track** submits a recording; enqueues `skill.record` |
 | POST | `/api/memory/items/{id}/move` | author or inspector: move or copy onto another pod |
 | POST | `/api/memory/items/{id}/solidify` | author or maintainer: snapshot a track/common fact into a recording |

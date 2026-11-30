@@ -1317,6 +1317,9 @@ func (p *Postgres) SaveSkill(ctx context.Context, s Skill) error {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, body=EXCLUDED.body, status=EXCLUDED.status, tags_json=EXCLUDED.tags_json, scope=EXCLUDED.scope, version=EXCLUDED.version, updated_at=EXCLUDED.updated_at`,
 		s.ID, s.AccountID, s.Slug, s.Name, s.Kind, s.Role, rawOr(s.Tags, "[]"), s.Scope, s.OwnerID, s.Status, s.Platform, s.Body, s.Origin, s.Version, s.CreatedAt, s.UpdatedAt)
+	if isUnique(err) {
+		return ErrConflict
+	}
 	return err
 }
 
