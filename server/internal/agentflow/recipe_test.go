@@ -59,6 +59,33 @@ func TestLoopContextCountsNetworkTargets(t *testing.T) {
 	}
 }
 
+func TestShippedRecipeAdoptionAudit(t *testing.T) {
+	next := map[string]string{LaneFind: LaneApply, LaneApply: LaneOutreach, LaneOutreach: LaneFind}
+	for _, lane := range []string{LaneFind, LaneApply, LaneOutreach} {
+		compiled := CompileRecipe(ShippedRecipe(lane))
+		if !strings.Contains(compiled.Full, "Load only this skill now") {
+			t.Fatalf("%s missing skill gate", lane)
+		}
+		var done string
+		for _, step := range compiled.Steps {
+			if strings.Contains(step.Text, "Stop this lane (done)") {
+				done = step.Text
+			}
+		}
+		if !strings.Contains(strings.ToLower(done), next[lane]) {
+			t.Fatalf("%s done end missing %s: %s", lane, next[lane], done)
+		}
+	}
+	find := strings.ToLower(CompileRecipe(ShippedRecipe(LaneFind)).Full)
+	if !strings.Contains(find, "indeed") {
+		t.Fatal("find missing indeed")
+	}
+	outreach := strings.ToLower(CompileRecipe(ShippedRecipe(LaneOutreach)).Full)
+	if !strings.Contains(outreach, "gmail") {
+		t.Fatal("outreach missing gmail")
+	}
+}
+
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s

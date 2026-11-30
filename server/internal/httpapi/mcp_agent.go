@@ -18,10 +18,10 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"Auth is OAuth for this MCP (access 10 minutes, refresh 30 days). Do not paste Hub API keys into MCP. " +
 	"Call identify with your name and the track you chose (discovery, application, outreach, or maintenance). " +
 	"Call it again when you switch tracks. Do not open a second MCP connection for another track. " +
-	"Call get_started, then report_capabilities with the truth: browser only if you can drive a browser here, " +
-	"email only if a mailbox is connected. Pick find, apply, or outreach yourself and switch with set_session_lanes. " +
-	"Before a lane, call evaluate_lane. Find and apply need a browser. Outreach needs email. If can is false, stop and tell the human. " +
-	"Call start_loop when a track run begins. It returns a recipe. You execute that recipe. You decide every If. " +
+	"Call get_started. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. " +
+	"Report capabilities honestly: browser only if you can drive a browser here, email only if a mailbox is connected. " +
+	"Find and apply need a browser. Outreach needs email. Before a lane, call evaluate_lane. If can is false, stop and tell the human what is missing. " +
+	"Call start_loop when a track run begins. It returns a recipe. You execute that recipe. You decide every If. Load only the skill that recipe step names. " +
 	"Keep calling next_loop after every step and after breaks, with status running, done, or blocked. " +
 	"Each tick: read ranked memory, write the key fact (or memory_report nothing_new), then follow the recipe. " +
 	"Call end_loop when the run is done. If end_loop returns ask_user, ask the human with this client's native question UI " +
@@ -507,11 +507,13 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	var err error
 	switch name {
 	case "get_started":
-		payload = s.toolStarted(c, grant, *session)
+		payload = s.toolStarted(c, grant, *session, args)
+	case "route_ask":
+		payload = agentflow.RouteAsk(strAny(args["text"]))
 	case "identify":
 		payload = s.toolIdentify(session, grant, args)
 	case "ask_session_lanes":
-		payload = gin.H{"lanes": session.Lanes, "instruction": "Pick find, apply, and/or outreach with set_session_lanes. Switch on this same connection whenever the work changes."}
+		payload = gin.H{"lanes": session.Lanes, "instruction": "Use only when route_ask says ask_user. Ask the question and wait. Then set_session_lanes from the human's answer."}
 	case "set_session_lanes":
 		payload, err = s.toolSetLanes(session, args)
 	case "report_capabilities":
@@ -692,14 +694,14 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	if err != nil {
 		return toolResult(gin.H{"error": scrubPublic(err.Error())}, true)
 	}
-	work := name != "identify" && name != "whoami" && name != "get_started" && name != "ask_session_lanes" && name != "ping"
+	work := name != "identify" && name != "whoami" && name != "get_started" && name != "route_ask" && name != "ask_session_lanes" && name != "ping"
 	if session.AgentName != "" {
 		s.flow().TouchAgent(grant.ID, session.AgentName, work)
 	}
 	return toolResult(payload, false)
 }
 
-func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession) gin.H {
+func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) gin.H {
 	state := s.candidateState(c, grant.AccountID)
 	lanes := session.Lanes
 	checks := map[string]any{}
@@ -710,13 +712,17 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 	for _, lane := range targets {
 		checks[lane] = agentflow.EvaluateLane(viewOf(session), lane)
 	}
-	return gin.H{
+	out := gin.H{
 		"prompts": []string{"get started", "find jobs", "apply jobs", "outreach jobs"},
 		"session": session, "lane_checks": checks, "steers": s.flow().Steers(grant.AccountID),
 		"loops":       s.flow().Loops(session.ID),
 		"candidate":   gin.H{"onboarded": state["onboarded"], "resume_present": state["resume_present"], "missing": state["missing"], "onboarding_url": "/onboarding"},
-		"instruction": "Call identify with your name and track. Report capabilities. Pick a lane and start_loop. Write key facts every tick. Switch tracks on this same connection.",
+		"instruction": "Call identify with your name and track. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. Report capabilities honestly. Write key facts every tick.",
 	}
+	if text := strings.TrimSpace(strAny(args["text"])); text != "" {
+		out["route"] = agentflow.RouteAsk(text)
+	}
+	return out
 }
 
 func (s *Server) toolIdentify(session *agentflow.AgentSession, grant agentflow.Grant, args map[string]any) gin.H {
@@ -1114,9 +1120,10 @@ func toolCatalog() []gin.H {
 		return body
 	}
 	return []gin.H{
-		{"name": "get_started", "description": "First call after connect.", "inputSchema": obj(gin.H{})},
+		{"name": "get_started", "description": "First call after connect. Pass the human message as text when you have one.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}})},
+		{"name": "route_ask", "description": "Classify the human's message. Vague find/apply/outreach asks enter that loop without asking. Specific tool commands do not.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}}, "text")},
 		{"name": "identify", "description": "Name this agent and the track it is on. Call again when the track changes.", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}, "meta": gin.H{"type": "object"}}, "name")},
-		{"name": "ask_session_lanes", "description": "Ask which lanes this session runs.", "inputSchema": obj(gin.H{})},
+		{"name": "ask_session_lanes", "description": "Use only when route_ask says ask_user.", "inputSchema": obj(gin.H{})},
 		{"name": "set_session_lanes", "description": "Switch find, apply, and/or outreach on this connection.", "inputSchema": obj(gin.H{"lanes": gin.H{"type": "array", "items": lane}}, "lanes")},
 		{"name": "report_capabilities", "description": "Report browser, web_search, and email for this client.", "inputSchema": obj(gin.H{"browser": gin.H{"type": "boolean"}, "web_search": gin.H{"type": "boolean"}, "email": gin.H{"type": "boolean"}}, "browser", "email")},
 		{"name": "evaluate_lane", "description": "Check whether this session can run a lane.", "inputSchema": obj(gin.H{"lane": lane}, "lane")},

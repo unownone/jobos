@@ -89,7 +89,8 @@ func ShippedRecipe(lane string) Recipe {
 	return rec
 }
 
-func CompileRecipe(loop Recipe) CompiledRecipe {
+// orderedNodes is the recipe order CompileRecipe walks: every node except start, left to right then top to bottom.
+func orderedNodes(loop Recipe) []RecipeNode {
 	nodes := make([]RecipeNode, 0, len(loop.Nodes))
 	for _, n := range loop.Nodes {
 		if n.Kind != "start" {
@@ -102,6 +103,11 @@ func CompileRecipe(loop Recipe) CompiledRecipe {
 		}
 		return nodes[i].Y < nodes[j].Y
 	})
+	return nodes
+}
+
+func CompileRecipe(loop Recipe) CompiledRecipe {
+	nodes := orderedNodes(loop)
 	number := map[string]int{}
 	for i, n := range nodes {
 		number[n.ID] = i + 1
@@ -199,7 +205,7 @@ func CompileRecipe(loop Recipe) CompiledRecipe {
 				lines = append(lines, "Override (this wins): "+strings.TrimSpace(step.Override))
 			}
 			if step.Kind == "skill" && step.Skill != nil {
-				lines = append(lines, "Load skill "+step.Skill.Slug+" (tag "+step.Skill.Tag+") with read_skill. Then record_use.")
+				lines = append(lines, "Load skill "+step.Skill.Slug+" (tag "+step.Skill.Tag+") with read_skill. Then record_use. Load only this skill now. Do not load the other lane skills.")
 			}
 			if step.Kind == "ui" && step.UI != nil {
 				call := "Call " + step.UI.Tool
