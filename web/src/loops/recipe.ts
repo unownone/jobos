@@ -218,7 +218,7 @@ export function compileRecipe(loop: Recipe): CompiledRecipe {
     } else {
       if (step.override.trim()) lines.push(`Override (this wins): ${step.override.trim()}`);
       if (step.kind === "skill" && step.skill) {
-        lines.push(`Load skill ${step.skill.slug} (tag ${step.skill.tag}) with read_skill. Then record_use.`);
+        lines.push(`Load skill ${step.skill.slug} (tag ${step.skill.tag}) with read_skill. Then record_use. Load only this skill now. Do not load the other lane skills.`);
       }
       if (step.kind === "ui" && step.ui) {
         let call = `Call ${step.ui.tool}`;
