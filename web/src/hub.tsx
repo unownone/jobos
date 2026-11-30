@@ -2176,6 +2176,10 @@ export function Users({ me }: { me: SessionMe }) {
 }
 
 const SKILL_STATUSES = ["approved", "draft", "recorded", "proctoring", "rejected", "retired"] as const;
+
+function isStarterAccount(accountID?: string) {
+  return accountID === "" || accountID === "shared";
+}
 const REGISTRY_PAGE_SIZES = [10] as const;
 
 function parseSkillTags(raw: unknown): string[] {
@@ -2213,6 +2217,7 @@ export function Skills({ me }: { me: SessionMe }) {
   const [editName, setEditName] = useState("");
   const [editBody, setEditBody] = useState("");
   const [editStatus, setEditStatus] = useState("draft");
+  const forkID = useRef("");
   const [editTags, setEditTags] = useState("");
   const [mcpDetail, setMcpDetail] = useState<McpRow | null>(null);
   const [msg, setMsg] = useState("");
@@ -2280,6 +2285,7 @@ export function Skills({ me }: { me: SessionMe }) {
           setSelectedId(id);
           setMcpDetail(null);
           setEditing(false);
+          forkID.current = "";
           const data = await api<{ skill?: SkillRow; uses?: SkillUseRow[] }>(`/api/registry/skills/${encodeURIComponent(id)}`);
           const skill = data.skill ? { ...data.skill, tags: parseSkillTags(data.skill.tags) } : null;
           setDetail(skill);
@@ -2287,7 +2293,7 @@ export function Skills({ me }: { me: SessionMe }) {
           if (skill) {
             setEditName(skill.name || skill.slug || "");
             setEditBody(skill.body || "");
-            setEditStatus(skill.account_id === "shared" ? "draft" : (skill.status || "draft"));
+            setEditStatus(isStarterAccount(skill.account_id) ? "draft" : (skill.status || "draft"));
             setEditTags((skill.tags || []).join(", "));
           }
         } catch (err) {
@@ -2357,11 +2363,11 @@ export function Skills({ me }: { me: SessionMe }) {
 
   async function saveSkill() {
     if (!detail) return;
-    const starter = detail.account_id === "shared";
+    const starter = isStarterAccount(detail.account_id) && forkID.current === "";
     await busy.run("save-skill", async () => {
       try {
         const tags = editTags.split(",").map((t) => t.trim()).filter(Boolean);
-        let id = detail.id;
+        let id = forkID.current || detail.id;
         if (starter) {
           const forked = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(detail.id)}/fork`, {
             method: "POST",
@@ -2369,6 +2375,15 @@ export function Skills({ me }: { me: SessionMe }) {
           });
           id = forked.skill?.id || "";
           if (!id) throw new Error("Fork did not return a skill");
+          forkID.current = id;
+          const copied = forked.skill;
+          setDetail((prev) => prev ? {
+            ...prev,
+            ...copied,
+            id,
+            account_id: copied?.account_id ?? prev.account_id,
+            tags: parseSkillTags(copied?.tags ?? prev.tags),
+          } : prev);
         }
         const data = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(id)}`, {
           method: "PATCH",
@@ -2379,6 +2394,7 @@ export function Skills({ me }: { me: SessionMe }) {
             tags,
           }),
         });
+        forkID.current = "";
         setMsg(starter
           ? `Saved a private copy of ${data.skill?.slug || data.skill?.name || id}`
           : `Saved ${data.skill?.slug || data.skill?.name || id}`);
@@ -2633,7 +2649,7 @@ export function Skills({ me }: { me: SessionMe }) {
                         </label>
                         <label>
                           Status
-                          <select value={editStatus} disabled={detail.account_id === "shared"} onChange={(e) => setEditStatus(e.target.value)}>
+                          <select value={editStatus} disabled={isStarterAccount(detail.account_id)} onChange={(e) => setEditStatus(e.target.value)}>
                             {SKILL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                           </select>
                         </label>
@@ -2645,11 +2661,11 @@ export function Skills({ me }: { me: SessionMe }) {
                           Body
                           <textarea rows={16} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
                         </label>
-                        {detail.account_id === "shared" ? (
+                        {isStarterAccount(detail.account_id) ? (
                           <p className="muted small">This starter is read-only. Saving writes a private draft. Other accounts keep the original.</p>
                         ) : null}
                         <PendingButton type="submit" pending={busy.pending("save-skill")} pendingLabel="Saving…">
-                          {detail.account_id === "shared" ? "Save private copy" : "Save skill"}
+                          {isStarterAccount(detail.account_id) ? "Save private copy" : "Save skill"}
                         </PendingButton>
                       </form>
                     ) : (

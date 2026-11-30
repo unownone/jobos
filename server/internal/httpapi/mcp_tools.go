@@ -371,11 +371,17 @@ func (s *Server) toolGetSkill(c *gin.Context, grant agentflow.Grant, id string) 
 		if listErr != nil {
 			return nil, errString("skill not found")
 		}
+		var best store.Skill
+		found := false
 		for _, row := range skills {
-			if (row.ID == id || row.Slug == id || row.Name == id) && canSeeSkill(p, row) {
-				s.noteSkillLoad(c, grant, row, "")
-				return gin.H{"skill": row}, nil
+			if (row.ID == id || row.Slug == id || row.Name == id) && canSeeSkill(p, row) && (!found || preferSkill(row, best)) {
+				best = row
+				found = true
 			}
+		}
+		if found {
+			s.noteSkillLoad(c, grant, best, "")
+			return gin.H{"skill": best}, nil
 		}
 		return nil, errString("skill not found")
 	}

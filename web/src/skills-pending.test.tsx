@@ -235,6 +235,56 @@ describe("skills pending", () => {
     });
   });
 
+  it("forks a blank-account starter once and retries the private copy", async () => {
+    const user = userEvent.setup();
+    let patches = 0;
+    const calls: { path: string; method?: string }[] = [];
+    fetchApi.mockImplementation((path, init) => {
+      calls.push({ path: String(path), method: init?.method });
+      if (path === "/api/candidate/status") return Promise.resolve({ onboarded: true });
+      if (path.startsWith("/api/registry/skills?") && (!init || !init.method)) {
+        return Promise.resolve({
+          skills: [{ id: "s1", account_id: "", slug: "find", name: "find", status: "approved", tags: [] }],
+          total: 1,
+        });
+      }
+      if (path.startsWith("/api/registry/mcps?") && (!init || !init.method)) return Promise.resolve(MCP_LIST);
+      if (path === "/api/registry/skills/s1" && (!init || !init.method)) {
+        return Promise.resolve({
+          skill: { id: "s1", account_id: "", slug: "find", name: "find", body: "hello", status: "approved", tags: [] },
+          uses: [],
+        });
+      }
+      if (path === "/api/registry/skills/s1/fork" && init?.method === "POST") {
+        return Promise.resolve({ skill: { id: "s2", account_id: "acc_a", slug: "find", name: "find", scope: "local", status: "draft", tags: [] } });
+      }
+      if (path === "/api/registry/skills/s2" && init?.method === "PATCH") {
+        patches += 1;
+        if (patches === 1) return Promise.reject(new Error("patch failed"));
+        return Promise.resolve({ skill: { id: "s2", account_id: "acc_a", slug: "find", name: "find" } });
+      }
+      if (path === "/api/registry/skills/s2" && (!init || !init.method)) {
+        return Promise.resolve({
+          skill: { id: "s2", account_id: "acc_a", slug: "find", name: "find", body: "hello", status: "draft", tags: [] },
+          uses: [],
+        });
+      }
+      return Promise.resolve({});
+    });
+    setupSkills();
+    await screen.findByText("find");
+    await user.click(screen.getByRole("button", { name: /find/ }));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Save private copy" }));
+    await screen.findByText("patch failed");
+    await user.click(screen.getByRole("button", { name: "Save skill" }));
+    await waitFor(() => {
+      expect(calls.filter((call) => call.path === "/api/registry/skills/s1/fork" && call.method === "POST")).toHaveLength(1);
+      expect(calls.filter((call) => call.path === "/api/registry/skills/s2" && call.method === "PATCH")).toHaveLength(2);
+      expect(calls.some((call) => call.path === "/api/registry/skills/s1" && call.method === "PATCH")).toBe(false);
+    });
+  });
+
   it("labels Seed while POST is in flight and surfaces errors", async () => {
     const user = userEvent.setup();
     const seedGate = deferred<{ seeded?: number }>();

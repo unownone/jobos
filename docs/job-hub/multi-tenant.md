@@ -31,7 +31,7 @@ One Adapter is a hypothetical Seam. Queue and Blob each have **two** Adapters so
 - Session cookies are httpOnly. Browser writes send `X-CSRF` matching `hub_csrf`.
 - Compat `X-Role` + `X-Token` still maps to a reserved `acc_compat` tenant so existing agent tests keep working. Prefer session or `Authorization: Bearer` keys.
 
-One-time `POST /api/auth/bootstrap` remains for the first operator on a fresh deploy (email + bootstrap token). After that, anyone may `signup` with a username.
+One-time `POST /api/auth/bootstrap` remains for the first operator on a fresh deploy (email + bootstrap token). After the first account exists, `signup` is closed unless `OPEN_SIGNUP` is enabled on the API.
 
 ## Isolation
 
@@ -46,7 +46,7 @@ docker compose up -d --build
 # optional: --profile data --profile cache --profile blobs
 ```
 
-Open `/`, then `/login`, create two usernames, confirm each board is empty of the other's jobs.
+Open `/`, then `/login`. Enable `OPEN_SIGNUP` on the API before the second username. Create two usernames and confirm each board is empty of the other's jobs. Without `OPEN_SIGNUP`, signup stops after the first account.
 
 Env (gitignored `.env`, see `.env.example`):
 
