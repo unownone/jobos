@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ApiError, api } from "./api";
+import { ApiError, api, peekCache } from "./api";
 import {
   HINTS,
   LABELS,
@@ -63,7 +63,6 @@ type JobDraft = {
   user_remarks: string;
 };
 type BoardSortKey = "company" | "title" | "status" | "updated";
-type BoardPageSize = 10 | 20;
 
 function jobLink(job: Pick<JobRow, "url" | "apply_url">): string {
   return (job.apply_url || job.url || "").trim();
@@ -314,6 +313,12 @@ type AgentGrant = {
   last_used_at?: string;
   agents?: AgentNamed[];
   session?: AgentSessionView;
+};
+type HubMetrics = {
+  generated_at?: string;
+  revision?: number;
+  jobs?: { total?: number; stopped?: number; by_status?: Record<string, number> };
+  agents?: { connections?: number; working?: number; grants?: AgentGrant[] };
 };
 type AgentDeskRow = {
   key: string;
@@ -966,7 +971,7 @@ export function Loops({ me }: { me: SessionMe }) {
   );
 }
 
-function countByStatus(jobs: JobRow[]): { key: string; label: string; count: number }[] {
+function countByStatus(byStatus: Record<string, number> | undefined): { key: string; label: string; count: number }[] {
   const buckets = [
     { key: "discovered", label: "Found" },
     { key: "shortlisted", label: "Shortlist" },
@@ -977,7 +982,7 @@ function countByStatus(jobs: JobRow[]): { key: string; label: string; count: num
   ];
   return buckets.map((bucket) => ({
     ...bucket,
-    count: jobs.filter((job) => (job.stopped ? "stopped" : job.status || "") === bucket.key).length,
+    count: byStatus?.[bucket.key] || 0,
   }));
 }
 
@@ -1225,12 +1230,14 @@ function JobDetailDialog({
 export function Board({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState<JobRow[]>([]);
+  const [matched, setMatched] = useState(0);
+  const [jobTotal, setJobTotal] = useState(0);
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [pausedFilter, setPausedFilter] = useState<"all" | "active" | "paused">("all");
   const [sortKey, setSortKey] = useState<BoardSortKey>("updated");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [pageSize, setPageSize] = useState<BoardPageSize>(10);
+  const pageSize = 10;
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<JobDraft | null>(null);
@@ -1249,107 +1256,88 @@ export function Board({ me }: { me: SessionMe }) {
   const sessionRef = useRef(0);
   const returnFocus = useRef<HTMLElement | null>(null);
   selectedRef.current = selected;
-  const [connections, setConnections] = useState(0);
-  const [working, setWorking] = useState(0);
-  const [grants, setGrants] = useState<AgentGrant[]>([]);
+  const cachedMetrics = peekCache<HubMetrics>("/api/metrics");
+  const [metrics, setMetrics] = useState<HubMetrics | null>(cachedMetrics || null);
+  const [connections, setConnections] = useState(cachedMetrics?.agents?.connections || 0);
+  const [working, setWorking] = useState(cachedMetrics?.agents?.working || 0);
+  const [grants, setGrants] = useState<AgentGrant[]>(cachedMetrics?.agents?.grants || []);
   const [showAgents, setShowAgents] = useState(true);
   const [booted, setBooted] = useState(false);
   const busy = useKeyedPending();
+  const loadArgs = useRef({ q, statusFilter, pausedFilter, sortKey, sortDir, page });
+  loadArgs.current = { q, statusFilter, pausedFilter, sortKey, sortDir, page };
 
   const jobsRegionBusy = busy.pending("jobs") || busy.pending("save") || busy.pending("pause") || busy.pending("resume");
 
-  const statusCounts = useMemo(() => countByStatus(jobs), [jobs]);
-  const stoppedCount = useMemo(() => jobs.filter((job) => job.stopped).length, [jobs]);
+  const statusCounts = useMemo(() => countByStatus(metrics?.jobs?.by_status), [metrics]);
+  const stoppedCount = metrics?.jobs?.stopped || 0;
   const deskRows = useMemo(() => agentDeskRows(grants), [grants]);
 
-  const filteredJobs = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    let rows = jobs.filter((job) => {
-      const status = jobStatusKey(job);
-      if (statusFilter !== "all" && status !== statusFilter) return false;
-      if (pausedFilter === "paused" && !job.stopped) return false;
-      if (pausedFilter === "active" && job.stopped) return false;
-      if (!needle) return true;
-      const hay = `${job.company || ""} ${job.title || ""} ${job.location || ""} ${job.url || ""} ${job.apply_url || ""}`.toLowerCase();
-      return hay.includes(needle);
-    });
-    const dir = sortDir === "asc" ? 1 : -1;
-    rows = [...rows].sort((a, b) => {
-      const av = (() => {
-        switch (sortKey) {
-          case "company":
-            return (a.company || "").toLowerCase();
-          case "title":
-            return (a.title || "").toLowerCase();
-          case "status":
-            return jobStatusKey(a);
-          case "updated":
-            return a.updated_at || a.id;
-          default: {
-            const _exhaustive: never = sortKey;
-            return _exhaustive;
-          }
-        }
-      })();
-      const bv = (() => {
-        switch (sortKey) {
-          case "company":
-            return (b.company || "").toLowerCase();
-          case "title":
-            return (b.title || "").toLowerCase();
-          case "status":
-            return jobStatusKey(b);
-          case "updated":
-            return b.updated_at || b.id;
-          default: {
-            const _exhaustive: never = sortKey;
-            return _exhaustive;
-          }
-        }
-      })();
-      if (av < bv) return -1 * dir;
-      if (av > bv) return 1 * dir;
-      return (a.company || "").localeCompare(b.company || "") * dir;
-    });
-    return rows;
-  }, [jobs, q, statusFilter, pausedFilter, sortKey, sortDir]);
-
-  const pageCount = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
+  const pageCount = Math.max(1, Math.ceil(matched / pageSize));
   const currentPage = Math.min(page, pageCount);
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage);
   }, [page, currentPage]);
-  const pageJobs = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredJobs.slice(start, start + pageSize);
-  }, [filteredJobs, currentPage, pageSize]);
+  const pageJobs = jobs;
   const selectedJob = useMemo(
     () => (selected ? jobs.find((job) => job.id === selected) ?? null : null),
     [jobs, selected],
   );
   const filterStatusOptions = useMemo(() => {
-    const extras = jobs
-      .map((job) => jobStatusKey(job))
-      .filter((status) => status !== "stopped" && !FILTER_STATUSES.includes(status));
+    const extras = Object.keys(metrics?.jobs?.by_status || {}).filter((status) => status !== "stopped" && !FILTER_STATUSES.includes(status));
     return [...FILTER_STATUSES, ...Array.from(new Set(extras))];
-  }, [jobs]);
+  }, [metrics]);
 
-  async function load(): Promise<JobRow[]> {
-    const data = await api<{ jobs?: JobRow[] }>("/api/jobs");
+  function applyMetrics(dash: HubMetrics) {
+    const prev = metrics?.revision || 0;
+    if (typeof dash.revision === "number" && dash.revision < prev) return;
+    setMetrics(dash);
+    setConnections(dash.agents?.connections || 0);
+    setWorking(dash.agents?.working || 0);
+    setGrants(dash.agents?.grants || []);
+  }
+
+  async function loadMetrics() {
+    const dash = await api<HubMetrics>("/api/metrics");
+    applyMetrics(dash);
+  }
+
+  async function loadJobs(): Promise<JobRow[]> {
+    const args = loadArgs.current;
+    const params = new URLSearchParams();
+    params.set("view", "card");
+    params.set("limit", "10");
+    params.set("offset", String((args.page - 1) * pageSize));
+    params.set("sort", args.sortKey === "updated" ? "updated" : args.sortKey);
+    params.set("dir", args.sortDir);
+    const needle = args.q.trim();
+    if (needle) params.set("q", needle);
+    if (args.statusFilter !== "all" && args.statusFilter !== "stopped") params.set("status", args.statusFilter);
+    if (args.pausedFilter === "paused" || args.statusFilter === "stopped") params.set("stopped", "true");
+    if (args.pausedFilter === "active") params.set("stopped", "false");
+    const data = await api<{ jobs?: JobRow[]; matched?: number; total?: number }>(`/api/jobs?${params}`);
     setJobs(data.jobs || []);
+    setMatched(data.matched ?? (data.jobs || []).length);
+    setJobTotal(data.total ?? data.matched ?? (data.jobs || []).length);
     setNeedsCandidate(false);
     setLoaded(true);
-    api<{ connections?: number; working?: number; grants?: AgentGrant[] }>("/api/dashboard").then((dash) => {
-      setConnections(dash.connections || 0);
-      setWorking(dash.working || 0);
-      setGrants(dash.grants || []);
-    }).catch(() => {});
     return data.jobs || [];
+  }
+
+  async function load(): Promise<JobRow[]> {
+    const rows = await loadJobs();
+    loadMetrics().catch(() => {});
+    return rows;
   }
 
   useEffect(() => {
     setPage(1);
-  }, [q, statusFilter, pausedFilter, sortKey, sortDir, pageSize]);
+  }, [q, statusFilter, pausedFilter, sortKey, sortDir]);
+
+  useEffect(() => {
+    if (!booted) return;
+    void busy.run("jobs", () => loadJobs().catch((err) => setError(errMessage(err))));
+  }, [page, q, statusFilter, pausedFilter, sortKey, sortDir]);
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
@@ -1368,14 +1356,32 @@ export function Board({ me }: { me: SessionMe }) {
         setBooted(true);
       }
     });
+    let debounce: number | undefined;
     const source = new EventSource("/api/stream", { withCredentials: true });
     source.onopen = () => setLive(true);
     source.onerror = () => setLive(false);
     source.onmessage = () => {
       setLive(true);
-      load().catch(() => {});
+      window.clearTimeout(debounce);
+      debounce = window.setTimeout(() => {
+        load().catch(() => {});
+      }, 300);
     };
-    return () => source.close();
+    const onVis = () => {
+      if (document.hidden) return;
+      loadMetrics().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVis);
+    const poll = window.setInterval(() => {
+      if (document.hidden) return;
+      loadMetrics().catch(() => {});
+    }, 15000);
+    return () => {
+      source.close();
+      window.clearTimeout(debounce);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
   function open(job: JobRow, keepSession = false) {
@@ -1394,6 +1400,11 @@ export function Board({ me }: { me: SessionMe }) {
     setPausing(false);
     setPauseReason("");
     setSide("");
+    void api<{ job?: JobRow }>(`/api/jobs/${encodeURIComponent(job.id)}`).then((data) => {
+      if (!data.job || selectedRef.current !== data.job.id) return;
+      setJobs((current) => current.map((row) => (row.id === data.job?.id ? { ...row, ...data.job } : row)));
+      setDraft(draftFromJob(data.job));
+    }).catch(() => {});
   }
 
   function dialogStillShowing(jobId: string, session: number) {
@@ -1623,7 +1634,7 @@ export function Board({ me }: { me: SessionMe }) {
           {booted ? (
           <section className={`metric-strip ${jobs.length ? "" : "metric-strip-ready"}`.trim()} aria-label="Board summary">
             <div className="metric">
-              <span className="metric-value">{jobs.length}</span>
+              <span className="metric-value">{metrics?.jobs?.total ?? jobTotal}</span>
               <span className="metric-label">Jobs</span>
             </div>
             <button type="button" className={`metric metric-btn ${showAgents ? "on" : ""}`} onClick={() => setShowAgents((open) => !open)} aria-expanded={showAgents} aria-controls="agent-desk">
@@ -1634,7 +1645,7 @@ export function Board({ me }: { me: SessionMe }) {
               <span className="metric-value">{working}</span>
               <span className="metric-label">Working agents</span>
             </button>
-            {jobs.length
+            {(metrics?.jobs?.total ?? jobTotal)
               ? statusCounts.filter((item) => item.count > 0).map((item) => (
                 <div key={item.key} className="metric">
                   <span className="metric-value">{item.count}</span>
@@ -1751,13 +1762,6 @@ export function Board({ me }: { me: SessionMe }) {
             <button type="button" className="quiet" onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))} aria-label="Toggle sort direction">
               {sortDir === "asc" ? "Asc" : "Desc"}
             </button>
-            <label className="board-filter">
-              <span className="sr-only">Page size</span>
-              <select id="pageSize" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value) as BoardPageSize)} aria-label="Rows per page">
-                <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
-              </select>
-            </label>
             <PendingButton
               id="refresh"
               className="quiet"
@@ -1775,7 +1779,7 @@ export function Board({ me }: { me: SessionMe }) {
             <div data-pending-region="jobs" aria-busy="true">
               <Scaffold rows={6} label="Loading jobs…" />
             </div>
-          ) : !jobs.length ? (
+          ) : !(metrics?.jobs?.total ?? jobTotal) ? (
             <section
               className="board-empty"
               aria-label="Empty board"
@@ -1818,7 +1822,7 @@ export function Board({ me }: { me: SessionMe }) {
               data-pending-region="jobs"
               aria-busy={jobsRegionBusy ? true : undefined}
             >
-                {!filteredJobs.length ? (
+                {!matched ? (
                   <p className="muted board-filter-empty">No jobs match these filters.</p>
                 ) : (
                   <>
@@ -1862,7 +1866,7 @@ export function Board({ me }: { me: SessionMe }) {
                     </table>
                     <div className="board-pager" aria-label="Pagination">
                       <span className="muted">
-                        {filteredJobs.length} match{(filteredJobs.length === 1 ? "" : "es")} · page {currentPage} / {pageCount}
+                        {matched} match{(matched === 1 ? "" : "es")} · page {currentPage} / {pageCount}
                       </span>
                       <div className="row">
                         <button type="button" className="quiet" disabled={currentPage <= 1} onClick={() => setPage(Math.max(1, currentPage - 1))}>Prev</button>
@@ -2170,7 +2174,7 @@ export function Users({ me }: { me: SessionMe }) {
 }
 
 const SKILL_STATUSES = ["approved", "draft", "recorded", "proctoring", "rejected", "retired"] as const;
-const REGISTRY_PAGE_SIZES = [10, 20] as const;
+const REGISTRY_PAGE_SIZES = [10] as const;
 
 function parseSkillTags(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.map(String);
@@ -2227,6 +2231,7 @@ export function Skills({ me }: { me: SessionMe }) {
       const size = opts?.size ?? pageSize;
       const page = opts?.page ?? currentSkillPage;
       const params = new URLSearchParams();
+      params.set("view", "summary");
       params.set("limit", String(size));
       params.set("offset", String(page * size));
       if (tag) params.set("tag", tag);
@@ -2249,6 +2254,7 @@ export function Skills({ me }: { me: SessionMe }) {
       const size = opts?.size ?? pageSize;
       const page = opts?.page ?? currentMcpPage;
       const params = new URLSearchParams();
+      params.set("view", "summary");
       params.set("limit", String(size));
       params.set("offset", String(page * size));
       if (mcpQ.trim()) params.set("q", mcpQ.trim());
@@ -2679,12 +2685,21 @@ export function Memory({ me }: { me: SessionMe }) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [booted, setBooted] = useState(false);
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
   const busy = useKeyedPending();
+  const pageSize = 10;
 
-  async function load() {
-    const data = await api<{ nodes?: GraphNode[]; edges?: GraphEdge[] }>("/api/memory/graph");
+  async function load(nextPage = page) {
+    const params = new URLSearchParams();
+    params.set("limit", String(pageSize));
+    params.set("offset", String(nextPage * pageSize));
+    if (q.trim()) params.set("q", q.trim());
+    const data = await api<{ nodes?: GraphNode[]; edges?: GraphEdge[]; total?: number }>(`/api/memory/graph?${params}`);
     setNodes(data.nodes || []);
     setEdges(data.edges || []);
+    setTotal(data.total ?? (data.nodes || []).length);
+    setPage(nextPage);
   }
   useEffect(() => {
     load()
@@ -2743,6 +2758,18 @@ export function Memory({ me }: { me: SessionMe }) {
     });
   }
 
+  function selectNode(node: GraphNode) {
+    setSelected(node);
+    if (node.type !== "memory" || node.body) return;
+    const id = node.id.replace(/^memory:/, "");
+    void api<{ item?: MemoryItem }>(`/api/memory/items/${encodeURIComponent(id)}`).then((data) => {
+      if (!data.item) return;
+      const next = { ...node, body: data.item.body };
+      setSelected(next);
+      setNodes((current) => current.map((item) => (item.id === node.id ? next : item)));
+    }).catch(() => {});
+  }
+
   async function remove() {
     if (!selected || selected.type !== "memory") return;
     await busy.run("delete", async () => {
@@ -2762,7 +2789,13 @@ export function Memory({ me }: { me: SessionMe }) {
         <h2>Memory</h2>
         <p className="muted">Facts, jobs, and people. Click a node to read or add a linked fact.</p>
         {error ? <p className="error">{error}</p> : null}
-        <input id="graph-search" value={q} placeholder="Search" disabled={!booted} onChange={(e) => setQ(e.target.value)} />
+        <div className="row board-toolbar">
+          <input id="graph-search" value={q} placeholder="Search" disabled={!booted} onChange={(e) => setQ(e.target.value)} />
+          <div className="board-pager">
+            <button type="button" className="quiet" disabled={page <= 0} onClick={() => { void load(page - 1); }}>Prev</button>
+            <button type="button" className="quiet" disabled={(page + 1) * pageSize >= total} onClick={() => { void load(page + 1); }}>Next</button>
+          </div>
+        </div>
         <div data-pending-region="memory" aria-busy={!booted ? true : undefined}>
           {!booted ? (
             <Scaffold rows={4} label="Loading memory…" />
@@ -2780,7 +2813,7 @@ export function Memory({ me }: { me: SessionMe }) {
                 if (!p) return null;
                 const dim = query && !visibleIds.has(node.id);
                 return (
-                  <g key={node.id} className={dim ? "graph-node dim" : "graph-node"} onClick={() => setSelected(node)}>
+                  <g key={node.id} className={dim ? "graph-node dim" : "graph-node"} onClick={() => selectNode(node)}>
                     <rect x={p.x} y={p.y} width={180} height={40} rx={6} className={`graph-${node.type}`} />
                     <text x={p.x + 10} y={p.y + 24}>{node.label.slice(0, 28)}</text>
                   </g>
@@ -2845,20 +2878,20 @@ export function Data({ me }: { me: SessionMe }) {
       }
       setError("");
       if (tab === "jobs") {
-        const data = await api<{ jobs?: JobRow[] }>("/api/jobs");
+        const data = await api<{ jobs?: JobRow[] }>("/api/jobs?view=card&limit=10&offset=0");
         if (!gone) setRows((data.jobs || []).map((job) => `${job.company} ${job.title}`));
       } else if (tab === "people") {
         const data = await api<{ people?: { name?: string; title?: string }[] }>("/api/people");
         if (!gone) setRows((data.people || []).map((person) => `${person.name} ${person.title || ""}`));
       } else if (tab === "skills") {
-        const data = await api<{ skills?: SkillRow[] }>("/api/registry/skills");
+        const data = await api<{ skills?: SkillRow[] }>("/api/registry/skills?view=summary&limit=10&offset=0");
         if (!gone) setRows((data.skills || []).map((skill) => skill.slug || skill.name || ""));
       } else if (tab === "mcps") {
-        const data = await api<{ mcps?: { slug?: string; name?: string; id?: string }[] }>("/api/registry/mcps");
+        const data = await api<{ mcps?: { slug?: string; name?: string; id?: string }[] }>("/api/registry/mcps?view=summary&limit=10&offset=0");
         if (!gone) setRows((data.mcps || []).map((item) => item.slug || item.name || item.id || ""));
       } else if (tab === "memory") {
-        const data = await api<{ items?: MemoryItem[] }>("/api/memory/items");
-        if (!gone) setRows((data.items || []).map((item) => `${item.title} ${item.body}`));
+        const data = await api<{ items?: MemoryItem[] }>("/api/memory/items?limit=10&offset=0");
+        if (!gone) setRows((data.items || []).map((item) => `${item.title} ${item.body || ""}`));
       } else if (tab === "candidate") {
         const [profile, status] = await Promise.all([
           api<{ yaml?: string }>("/api/candidate"),

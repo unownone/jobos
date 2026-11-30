@@ -60,7 +60,7 @@ flowchart TB
 | DB | PostgreSQL (`DATABASE_URL`). Empty URL uses the in-memory store. Git `ledger/` is export-only. |
 | Queue | Postgres `queue_items` (claim, lease, ack, nack). No RabbitMQ. |
 | Files | Blob driver: memory, filesystem (`BLOB_ROOT`), or any S3-compatible API. MinIO is the Compose test store. |
-| Cache | Optional Redis (`REDIS_URL`). Job lists are cached for 15s. |
+| Cache | Optional Redis (`REDIS_URL`). Metrics 5s, live lists 10s. See [`docs/runtime.md`](../runtime.md). |
 | Pack | Files shipped in the API image at `HUB_REPO_ROOT` and served by `GET /api/onboarding`. |
 | UI | React SPA in `web/`. No server render. |
 | Deploy | `docker compose up -d --build`. See [`docs/runtime.md`](../runtime.md). |
@@ -308,7 +308,8 @@ Auth: session, Bearer / `X-Hub-Key`, or compat role token. Unauthenticated → 4
 | GET | `/health` | public | |
 | GET | `/api/meta` | any_user | statuses, tracks, heartbeat_s |
 | GET | `/api/whoami` | any_user | |
-| GET | `/api/jobs` | any_user | List/filter |
+| GET | `/api/jobs` | any_user | Card page of 10; `view=full` is not public |
+| GET | `/api/metrics` | any_user | Job/queue/registry/memory counts + live agents |
 | GET | `/api/jobs/{id}` | any_user | |
 | POST | `/api/jobs` | discovery track, admin | Create; 409 dup |
 | PATCH | `/api/jobs/{id}` | lane as today | Field + status gates |

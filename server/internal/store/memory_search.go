@@ -19,6 +19,7 @@ type MemoryQuery struct {
 	Q         string
 	Now       string
 	Limit     int
+	Offset    int
 }
 
 var memoryToken = regexp.MustCompile(`[A-Za-z0-9_]{2,}`)
@@ -65,6 +66,9 @@ func memorySearchSQL(q MemoryQuery) (string, []any) {
 		limit = 12
 	}
 	sql += ` ORDER BY pinned DESC, importance DESC, updated_at DESC LIMIT ` + add(limit)
+	if q.Offset > 0 {
+		sql += ` OFFSET ` + add(q.Offset)
+	}
 	return sql, args
 }
 

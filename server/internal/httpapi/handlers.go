@@ -20,7 +20,7 @@ import (
 
 func (s *Server) listJobs(c *gin.Context) {
 	p := principalFrom(c)
-	f := store.JobFilter{AccountID: p.AccountID, Status: c.Query("status"), Q: c.Query("q"), Location: c.Query("location"), ApplyKind: c.Query("apply_kind"), Remote: c.Query("remote"), Company: c.Query("company")}
+	f := store.JobFilter{AccountID: p.AccountID, Status: c.Query("status"), Q: c.Query("q"), Location: c.Query("location"), ApplyKind: c.Query("apply_kind"), Remote: c.Query("remote"), Company: c.Query("company"), ApplyURL: c.Query("apply_url")}
 	if v := c.Query("stopped"); v != "" {
 		b := v == "true" || v == "1"
 		f.Stopped = &b
@@ -62,29 +62,77 @@ func (s *Server) listJobs(c *gin.Context) {
 		fail(c, 422, "unknown status")
 		return
 	}
-	f.Limit, _ = strconv.Atoi(c.Query("limit"))
-	f.Offset, _ = strconv.Atoi(c.Query("offset"))
-	key := "jobs:" + p.AccountID + ":" + c.Request.URL.RawQuery
-	if raw, ok, _ := s.Cache.Get(c.Request.Context(), key); ok {
-		c.Data(http.StatusOK, "application/json", raw)
+	sortKey := strings.ToLower(strings.TrimSpace(c.Query("sort")))
+	switch sortKey {
+	case "", "updated", "company", "title", "status":
+		f.Sort = sortKey
+	default:
+		fail(c, 422, "unknown sort")
 		return
 	}
-	jobs, matched, total, err := s.DB.ListJobs(c.Request.Context(), f)
-	if err != nil {
-		fail(c, 500, err.Error())
+	dir := strings.ToLower(strings.TrimSpace(c.Query("dir")))
+	switch dir {
+	case "", "asc", "desc":
+		f.Dir = dir
+	default:
+		fail(c, 422, "unknown dir")
 		return
+	}
+	f.View = listView(c, "card")
+	if f.View != "card" && f.View != "full" {
+		fail(c, 422, "unknown view")
+		return
+	}
+	f.Limit = pageLimit(c)
+	f.Offset = pageOffset(c)
+	cacheLive(c)
+	key := "jobs:" + p.AccountID + ":" + c.Request.URL.RawQuery
+	var jobs []store.Job
+	matched := 0
+	if raw, ok, _ := s.Cache.Get(c.Request.Context(), key); ok {
+		var hit struct {
+			Jobs    []store.Job `json:"jobs"`
+			Matched int         `json:"matched"`
+		}
+		if json.Unmarshal(raw, &hit) == nil {
+			jobs = hit.Jobs
+			matched = hit.Matched
+		}
 	}
 	if jobs == nil {
-		jobs = []store.Job{}
+		var err error
+		jobs, matched, _, err = s.DB.ListJobs(c.Request.Context(), f)
+		if err != nil {
+			fail(c, 500, err.Error())
+			return
+		}
+		if jobs == nil {
+			jobs = []store.Job{}
+		}
+		if f.View == "card" {
+			jobs = jobCards(jobs)
+		}
+		cached, _ := json.Marshal(gin.H{"jobs": jobs, "matched": matched})
+		_ = s.Cache.Set(c.Request.Context(), key, cached, listCacheTTL)
 	}
 	s.attachClaims(c, p.AccountID, jobs)
-	body, _ := json.Marshal(gin.H{"jobs": jobs, "count": len(jobs), "matched": matched, "total": total, "limit": f.Limit, "offset": f.Offset, "role": p.Role})
-	_ = s.Cache.Set(c.Request.Context(), key, body, 15*time.Second)
-	c.Data(http.StatusOK, "application/json", body)
+	total := matched
+	if counts, err := s.DB.AccountCounts(c.Request.Context(), p.AccountID); err == nil {
+		total = counts.JobsTotal
+	}
+	writeJSON(c, http.StatusOK, gin.H{
+		"jobs": jobs, "count": len(jobs), "matched": matched, "total": total,
+		"limit": f.Limit, "offset": f.Offset, "role": p.Role,
+		"revision": s.currentRev(p.AccountID), "generated_at": now(),
+	})
 }
 
 func (s *Server) attachClaims(c *gin.Context, accountID string, jobs []store.Job) {
-	items, _ := s.DB.ListQueue(c.Request.Context(), accountID, "", "claimed")
+	ids := make([]string, 0, len(jobs))
+	for _, job := range jobs {
+		ids = append(ids, job.ID)
+	}
+	items, _ := s.DB.ListQueueForJobs(c.Request.Context(), accountID, ids)
 	byJob := map[string]store.QueueItem{}
 	for _, item := range items {
 		if item.JobID != "" {
@@ -212,6 +260,7 @@ func slug(parts ...string) string {
 
 func (s *Server) getJob(c *gin.Context) {
 	p := principalFrom(c)
+	cacheDetail(c)
 	j, err := s.DB.Job(c.Request.Context(), p.AccountID, c.Param("id"))
 	if err != nil {
 		fail(c, 404, "job not found")
@@ -454,24 +503,14 @@ func (s *Server) exportLedger(c *gin.Context) {
 		fail(c, 403, "only admin or maintenance can export the ledger")
 		return
 	}
-	jobs, _, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{AccountID: p.AccountID})
+	cacheDetail(c)
+	jobs, _, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{AccountID: p.AccountID, View: "full"})
 	if err != nil {
 		fail(c, 500, err.Error())
 		return
 	}
 	events, _ := s.DB.ListEvents(c.Request.Context(), p.AccountID, "", 500)
 	c.JSON(http.StatusOK, gin.H{"jobs": jobs, "events": events})
-}
-
-func (s *Server) dashboard(c *gin.Context) {
-	p := principalFrom(c)
-	counts, err := s.DB.CountByStatus(c.Request.Context(), p.AccountID)
-	if err != nil {
-		fail(c, 500, err.Error())
-		return
-	}
-	live := s.flow().LiveStatus(p.AccountID)
-	c.JSON(http.StatusOK, gin.H{"counts": counts, "candidate_onboarded": s.onboarded(c, p.AccountID), "cache": s.Cache.Name(), "blob": s.Blobs.Name(), "connections": live["connections"], "working": live["working"], "grants": live["grants"]})
 }
 
 func (s *Server) createInvite(c *gin.Context) {
@@ -1052,6 +1091,7 @@ func (s *Server) queueClaim(c *gin.Context) {
 	if claimed == nil {
 		claimed = []store.QueueItem{}
 	}
+	s.invalidateJobs(c, p.AccountID)
 	s.RT.Publish(p.AccountID, "queue", gin.H{"action": "claim", "count": len(claimed)})
 	jobID, company := "", ""
 	if len(claimed) > 0 {
@@ -1071,7 +1111,7 @@ func (s *Server) compactRecall(c *gin.Context, p principal, jobID, company strin
 			return hit
 		}
 	}
-	items := s.recallMemory(c, p, "", "", jobID, company, "", 6, true)
+	items := s.recallMemory(c, p, "", "", jobID, company, "", 6, 0, true)
 	buckets := map[string][]store.MemoryItem{
 		"worker": {},
 		"track":  {},
@@ -1149,6 +1189,7 @@ func (s *Server) queueNack(c *gin.Context) {
 		item.LeaseUntil = ""
 	}
 	_ = s.DB.SaveQueue(c.Request.Context(), item)
+	s.invalidateJobs(c, p.AccountID)
 	c.JSON(http.StatusOK, gin.H{"item": item, "note": body.Note})
 }
 
@@ -1197,6 +1238,7 @@ func (s *Server) finishQueue(c *gin.Context, status string) {
 	item.Status = status
 	item.LeaseUntil = ""
 	_ = s.DB.SaveQueue(c.Request.Context(), item)
+	s.invalidateJobs(c, p.AccountID)
 	s.RT.Publish(p.AccountID, "queue", gin.H{"action": status, "id": item.ID})
 	c.JSON(http.StatusOK, gin.H{"item": item})
 }
@@ -1350,7 +1392,7 @@ func (s *Server) memoryRecall(c *gin.Context) {
 	p := principalFrom(c)
 	limit := queryLimit(c, 12, 24)
 	compact := c.Query("compact") == "1" || c.Query("compact") == "true"
-	kept := s.recallMemory(c, p, "", c.Query("q"), c.Query("job_id"), c.Query("company"), "", limit, compact)
+	kept := s.recallMemory(c, p, "", c.Query("q"), c.Query("job_id"), c.Query("company"), "", limit, 0, compact)
 	c.JSON(http.StatusOK, gin.H{"items": kept, "count": len(kept)})
 }
 
@@ -1367,17 +1409,30 @@ func (s *Server) listMemory(c *gin.Context) {
 			pod = raw
 		}
 	}
-	limit := queryLimit(c, 12, 100)
-	kept := s.recallMemory(c, p, pod, c.Query("q"), c.Query("job_id"), c.Query("company"), c.Query("kind"), limit, false)
-	c.JSON(http.StatusOK, gin.H{"items": kept, "count": len(kept)})
+	limit := pageLimit(c)
+	offset := pageOffset(c)
+	cacheLive(c)
+	kept := s.recallMemory(c, p, pod, c.Query("q"), c.Query("job_id"), c.Query("company"), c.Query("kind"), limit, offset, false)
+	summaries := make([]gin.H, 0, len(kept))
+	for _, item := range kept {
+		summaries = append(summaries, memorySummary(item))
+	}
+	total := len(summaries)
+	if counts, err := s.DB.AccountCounts(c.Request.Context(), p.AccountID); err == nil {
+		total = counts.Memory
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"items": summaries, "count": len(summaries), "total": total, "limit": limit, "offset": offset,
+		"revision": s.currentRev(p.AccountID), "generated_at": now(),
+	})
 }
 
-func (s *Server) recallMemory(c *gin.Context, p principal, pod, q, jobID, company, kind string, limit int, compact bool) []store.MemoryItem {
+func (s *Server) recallMemory(c *gin.Context, p principal, pod, q, jobID, company, kind string, limit, offset int, compact bool) []store.MemoryItem {
 	if searcher, ok := s.DB.(interface {
 		SearchMemory(ctx context.Context, q store.MemoryQuery) ([]store.MemoryItem, error)
 	}); ok {
 		query := store.MemoryQuery{
-			AccountID: p.AccountID, Pod: pod, Kind: kind, JobID: jobID, Company: company, Q: q, Now: now(), Limit: limit,
+			AccountID: p.AccountID, Pod: pod, Kind: kind, JobID: jobID, Company: company, Q: q, Now: now(), Limit: limit, Offset: offset,
 		}
 		if pod == "" && p.Role != "admin" && p.Role != "maintenance" {
 			query.Pods = []string{"common", "worker:" + p.UserID}
@@ -1399,7 +1454,7 @@ func (s *Server) recallMemory(c *gin.Context, p principal, pod, q, jobID, compan
 		}
 	}
 	items := s.visibleMemory(c, p, pod)
-	return filterMemory(items, q, jobID, company, kind, limit, compact)
+	return filterMemory(items, q, jobID, company, kind, limit, offset, compact)
 }
 
 func (s *Server) visibleMemory(c *gin.Context, p principal, pod string) []store.MemoryItem {
@@ -1418,10 +1473,15 @@ func (s *Server) visibleMemory(c *gin.Context, p principal, pod string) []store.
 	return out
 }
 
-func filterMemory(items []store.MemoryItem, q, jobID, company, kind string, limit int, compact bool) []store.MemoryItem {
+func filterMemory(items []store.MemoryItem, q, jobID, company, kind string, limit, offset int, compact bool) []store.MemoryItem {
 	var kept []store.MemoryItem
+	skipped := 0
 	for _, item := range items {
 		if !memoryMatches(item, q, jobID, company, kind) {
+			continue
+		}
+		if skipped < offset {
+			skipped++
 			continue
 		}
 		if compact {
@@ -1525,6 +1585,7 @@ func (s *Server) createMemory(c *gin.Context) {
 
 func (s *Server) getMemory(c *gin.Context) {
 	p := principalFrom(c)
+	cacheDetail(c)
 	item, err := s.DB.Memory(c.Request.Context(), p.AccountID, c.Param("id"))
 	if err != nil || !canReadPod(p, item.Pod) {
 		fail(c, 404, "memory item not found")
@@ -1787,7 +1848,13 @@ func (s *Server) listUsers(c *gin.Context) {
 }
 
 func (s *Server) catalog(c *gin.Context) {
-	skills, err := s.DB.ListSkills(c.Request.Context(), "shared", "shared", "approved", c.Query("tag"))
+	cacheLive(c)
+	limit := pageLimit(c)
+	offset := pageOffset(c)
+	skills, skillTotal, err := s.DB.ListSkillsFiltered(c.Request.Context(), store.SkillFilter{
+		AccountID: "shared", Scope: "shared", Status: "approved", Tag: c.Query("tag"),
+		Limit: limit, Offset: offset, Sort: "name",
+	})
 	if err != nil {
 		fail(c, 500, err.Error())
 		return
@@ -1796,7 +1863,9 @@ func (s *Server) catalog(c *gin.Context) {
 		skills = []store.Skill{}
 	}
 	skills = dedupeSkills(skills)
-	mcps, err := s.DB.ListMCPs(c.Request.Context(), "shared")
+	mcps, mcpTotal, err := s.DB.ListMCPsFiltered(c.Request.Context(), store.MCPFilter{
+		AccountID: "shared", Query: c.Query("q"), Limit: limit, Offset: offset,
+	})
 	if err != nil {
 		fail(c, 500, err.Error())
 		return
@@ -1804,69 +1873,44 @@ func (s *Server) catalog(c *gin.Context) {
 	if mcps == nil {
 		mcps = []store.MCP{}
 	}
-	c.JSON(http.StatusOK, gin.H{"skills": skills, "mcps": mcps})
+	c.JSON(http.StatusOK, gin.H{
+		"skills": skillSummaries(skills), "mcps": mcpSummaries(mcps),
+		"skill_total": skillTotal, "mcp_total": mcpTotal, "limit": limit, "offset": offset,
+	})
 }
 
 func (s *Server) listSkills(c *gin.Context) {
 	p := principalFrom(c)
+	limit := pageLimit(c)
+	offset := pageOffset(c)
 	f := store.SkillFilter{
-		AccountID: p.AccountID,
-		Scope:     c.Query("scope"),
-		Status:    c.Query("status"),
-		Tag:       c.Query("tag"),
-		Query:     c.Query("q"),
-		Used:      c.Query("used"),
-		Sort:      c.Query("sort"),
+		AccountID:    p.AccountID,
+		Scope:        c.Query("scope"),
+		Status:       c.Query("status"),
+		Tag:          c.Query("tag"),
+		Query:        c.Query("q"),
+		Used:         c.Query("used"),
+		Sort:         c.Query("sort"),
+		ViewerUserID: p.UserID,
+		ViewerAdmin:  p.Role == "admin" || p.Role == "maintenance",
+		Limit:        limit,
+		Offset:       offset,
 	}
-	// Pull a wide page then apply visibility so totals stay accurate for operators.
-	// Registry sizes are small (dozens), so this stays cheap.
-	skills, _, err := s.DB.ListSkillsFiltered(c.Request.Context(), f)
-	if err != nil {
-		fail(c, 500, err.Error())
-		return
-	}
-	var visible []store.Skill
-	for _, sk := range skills {
-		if canSeeSkill(p, sk) {
-			visible = append(visible, sk)
+	cacheLive(c)
+	key := "skills:" + p.AccountID + ":" + p.UserID + ":" + c.Request.URL.RawQuery
+	s.cachedJSON(c, key, listCacheTTL, func() (any, error) {
+		skills, total, err := s.DB.ListSkillsFiltered(c.Request.Context(), f)
+		if err != nil {
+			return nil, err
 		}
-	}
-	if visible == nil {
-		visible = []store.Skill{}
-	}
-	total := len(visible)
-	// Default stays unbounded so agents / AGENTS.md callers that hit
-	// GET /api/registry/skills without pagination still see every row.
-	// Pass limit (and optional offset) from the hub UI to page.
-	limit := 0
-	if v := c.Query("limit"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			limit = n
-			if limit > 100 {
-				limit = 100
-			}
+		if skills == nil {
+			skills = []store.Skill{}
 		}
-	}
-	offset := 0
-	if v := c.Query("offset"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			offset = n
-		}
-	}
-	page := visible
-	if limit > 0 {
-		if offset > total {
-			offset = total
-		}
-		end := offset + limit
-		if end > total {
-			end = total
-		}
-		page = visible[offset:end]
-	} else {
-		offset = 0
-	}
-	c.JSON(http.StatusOK, gin.H{"skills": page, "total": total, "limit": limit, "offset": offset})
+		return gin.H{
+			"skills": skillSummaries(skills), "total": total, "limit": limit, "offset": offset,
+			"revision": s.currentRev(p.AccountID), "generated_at": now(),
+		}, nil
+	})
 }
 
 func canSeeSkill(p principal, sk store.Skill) bool {
@@ -1881,6 +1925,7 @@ func canSeeSkill(p principal, sk store.Skill) bool {
 
 func (s *Server) getSkill(c *gin.Context) {
 	p := principalFrom(c)
+	cacheDetail(c)
 	sk, err := s.DB.Skill(c.Request.Context(), c.Param("id"))
 	if err != nil || !canSeeSkill(p, sk) {
 		fail(c, 404, "skill not found")
@@ -1940,6 +1985,7 @@ func (s *Server) patchSkill(c *gin.Context) {
 		fail(c, 500, err.Error())
 		return
 	}
+	s.invalidateRegistry(c, p.AccountID)
 	c.JSON(http.StatusOK, gin.H{"skill": sk})
 }
 
@@ -1971,6 +2017,7 @@ func (s *Server) createSkill(c *gin.Context) {
 		fail(c, 500, err.Error())
 		return
 	}
+	s.invalidateRegistry(c, p.AccountID)
 	c.JSON(http.StatusCreated, gin.H{"skill": body})
 }
 
@@ -1994,73 +2041,37 @@ func (s *Server) forkSkill(c *gin.Context) {
 		fail(c, 500, err.Error())
 		return
 	}
+	s.invalidateRegistry(c, p.AccountID)
 	c.JSON(http.StatusCreated, gin.H{"skill": fork})
 }
 
 func (s *Server) listMCPs(c *gin.Context) {
 	p := principalFrom(c)
-	rows, err := s.DB.ListMCPs(c.Request.Context(), p.AccountID)
-	if err != nil {
-		fail(c, 500, err.Error())
-		return
-	}
-	q := strings.ToLower(strings.TrimSpace(c.Query("q")))
-	status := c.Query("status")
-	kind := c.Query("kind")
-	var filtered []store.MCP
-	for _, item := range rows {
-		if status != "" && item.Status != status {
-			continue
+	limit := pageLimit(c)
+	offset := pageOffset(c)
+	cacheLive(c)
+	key := "mcps:" + p.AccountID + ":" + c.Request.URL.RawQuery
+	s.cachedJSON(c, key, listCacheTTL, func() (any, error) {
+		rows, total, err := s.DB.ListMCPsFiltered(c.Request.Context(), store.MCPFilter{
+			AccountID: p.AccountID, Query: c.Query("q"), Status: c.Query("status"), Kind: c.Query("kind"),
+			Limit: limit, Offset: offset,
+		})
+		if err != nil {
+			return nil, err
 		}
-		if kind != "" && item.Kind != kind {
-			continue
+		if rows == nil {
+			rows = []store.MCP{}
 		}
-		if q != "" {
-			hay := strings.ToLower(item.Name + " " + item.Slug + " " + item.ID + " " + item.Source)
-			if !strings.Contains(hay, q) {
-				continue
-			}
-		}
-		filtered = append(filtered, item)
-	}
-	if filtered == nil {
-		filtered = []store.MCP{}
-	}
-	total := len(filtered)
-	// Default unbounded for agent/registry callers; hub UI passes limit.
-	limit := 0
-	if v := c.Query("limit"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			limit = n
-			if limit > 100 {
-				limit = 100
-			}
-		}
-	}
-	offset := 0
-	if v := c.Query("offset"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			offset = n
-		}
-	}
-	page := filtered
-	if limit > 0 {
-		if offset > total {
-			offset = total
-		}
-		end := offset + limit
-		if end > total {
-			end = total
-		}
-		page = filtered[offset:end]
-	} else {
-		offset = 0
-	}
-	c.JSON(http.StatusOK, gin.H{"mcps": page, "count": total, "total": total, "limit": limit, "offset": offset})
+		return gin.H{
+			"mcps": mcpSummaries(rows), "count": total, "total": total, "limit": limit, "offset": offset,
+			"revision": s.currentRev(p.AccountID), "generated_at": now(),
+		}, nil
+	})
 }
 
 func (s *Server) getMCP(c *gin.Context) {
 	p := principalFrom(c)
+	cacheDetail(c)
 	item, err := s.DB.MCP(c.Request.Context(), p.AccountID, c.Param("id"))
 	if err != nil {
 		fail(c, 404, "mcp not found")
@@ -2166,6 +2177,7 @@ func (s *Server) seedSkills(c *gin.Context) {
 		return
 	}
 	n := s.Seed(c.Request.Context())
+	s.invalidateRegistry(c, p.AccountID)
 	c.JSON(http.StatusOK, gin.H{"seeded": n})
 }
 

@@ -112,16 +112,43 @@ export function LoopEditor() {
   const problems = loop ? validateRecipe(loop) : [];
   const numbered = loop ? numberedNodes(loop) : [];
 
+  async function loadLane(nextLane: (typeof LANES)[number], skeletons?: Recipe[]) {
+    const data = await api<{ recipe?: unknown }>(`/api/loops/recipes/${encodeURIComponent(nextLane)}`);
+    const recipe = normalizeRecipe(data.recipe);
+    if (!recipe) return;
+    setLoops((current) => {
+      const base = (skeletons || current).filter(Boolean);
+      const rest = base.filter((item) => item.id !== recipe.id);
+      return [...rest, cloneRecipe(recipe)];
+    });
+    setSaved((current) => {
+      const rest = current.filter((item) => item.id !== recipe.id);
+      return [...rest, cloneRecipe(recipe)];
+    });
+    shipped.current = shipped.current.filter((item) => item.id !== recipe.id).concat(cloneRecipe(recipe));
+    setSelectedId(sortNodes(recipe.nodes)[0]?.id || "");
+  }
+
   useEffect(() => {
     void busy.run("boot", async () => {
       try {
-        const data = await api<{ recipes?: unknown[] }>("/api/loops/recipes");
-        const recipes = (data.recipes || []).map(normalizeRecipe).filter((item): item is Recipe => Boolean(item));
-        shipped.current = recipes.map(cloneRecipe);
-        const merged = recipes;
-        setLoops(merged.map(cloneRecipe));
-        setSaved(merged.map(cloneRecipe));
-        if (merged[0]) setSelectedId(sortNodes(merged[0].nodes)[0]?.id || "");
+        const data = await api<{ recipes?: { id?: string; lane?: string; name?: string; shipped?: boolean; node_count?: number }[] }>("/api/loops/recipes");
+        const skeletons = (data.recipes || []).map((row) => ({
+          id: row.lane || row.id || "find",
+          lane: row.lane || row.id || "find",
+          name: row.name || row.lane || "",
+          goal: "",
+          must: [],
+          caps: {},
+          shipped: row.shipped,
+          nodes: [],
+          edges: [],
+        })) as Recipe[];
+        setLoops(skeletons.map(cloneRecipe));
+        setSaved(skeletons.map(cloneRecipe));
+        shipped.current = skeletons.map(cloneRecipe);
+        const first = (skeletons[0]?.lane || "find") as (typeof LANES)[number];
+        await loadLane(first, skeletons);
         setError("");
       } catch (err) {
         setError(errMessage(err));
@@ -129,7 +156,7 @@ export function LoopEditor() {
         setBooted(true);
       }
     });
-    api<{ skills?: { id?: string; slug?: string; name?: string; tags?: unknown }[] }>("/api/registry/skills?limit=50&sort=name")
+    api<{ skills?: { id?: string; slug?: string; name?: string; tags?: unknown }[] }>("/api/registry/skills?view=summary&limit=10&sort=name")
       .then((data) => {
         setSkills((data.skills || []).map((skill) => ({
           id: skill.id || skill.slug || "",
@@ -330,7 +357,12 @@ export function LoopEditor() {
             key={item}
             type="button"
             className={lane === item ? undefined : "quiet"}
-            onClick={() => { setLane(item); setPane("step"); }}
+            onClick={() => {
+              setLane(item);
+              setPane("step");
+              const loaded = loops.find((loop) => loop.id === item);
+              if (!loaded || !loaded.nodes.length) void loadLane(item);
+            }}
           >
             {item === "find" ? "Find" : item === "apply" ? "Apply" : "Outreach"}
           </button>

@@ -151,7 +151,7 @@ Admin/maintenance: `POST /api/packs/rebuild` (also re-seeds GitHub starters and 
 
 ## Skill registry (live, not git)
 
-After the pack, **Hub agents `GET /api/registry/skills`**. The zip is the Cursor-loadable role playbooks. Tagged source / apply / outreach skills are registry rows. Query `tag`, `role`, `platform`, `ats`, `url`, `scope`. You see **shared approved** plus **your own local**. Another bot’s `scope=local` is invisible — do not try to load it.
+After the pack, **Hub agents `GET /api/registry/skills`**. Lists return 10 summary rows (no `body`). Fetch `GET /api/registry/skills/:id` for the playbook text. Pass `offset` for the next page. The zip is the Cursor-loadable role playbooks. Tagged source / apply / outreach skills are registry rows. Query `tag`, `role`, `platform`, `ats`, `url`, `scope`. You see **shared approved** plus **your own local**. Another bot’s `scope=local` is invisible — do not try to load it.
 
 Always use registry skills and MCPs. Consume the **registry DB**, not git `skills/` or `skills/lists/`. Approved shared catalog is public (no auth):
 
@@ -160,7 +160,7 @@ curl -sS "$HUB_URL/api/registry/catalog"
 curl -sS "$HUB_URL/api/registry/catalog?tag=source"
 ```
 
-Local drafts are not in that list. Full rows including your locals: `GET /api/registry/skills` with Bearer. If you use a skill or MCP that is not in these tables, register it (local skill / recording, or ask maintainer to add the list row) and store a durable memory fact (`catalog_note` / `tool_failure`). Seeding is `origin=github` from git; it does not promote local forks. **Only maintainer consumes `skill.record`.**
+Local drafts are not in that list. Summary rows including your locals: `GET /api/registry/skills` with Bearer, then `GET /api/registry/skills/:id` for the body. If you use a skill or MCP that is not in these tables, register it (local skill / recording, or ask maintainer to add the list row) and store a durable memory fact (`catalog_note` / `tool_failure`). Seeding is `origin=github` from git; it does not promote local forks. **Only maintainer consumes `skill.record`.**
 
 ```bash
 curl -sS "$HUB_URL/api/registry/skills?tag=source" \

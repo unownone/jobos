@@ -53,7 +53,24 @@ func TestListLoopRecipes(t *testing.T) {
 	if !strings.Contains(got, "find") || !strings.Contains(got, "apply") || !strings.Contains(got, "outreach") {
 		t.Fatalf("lanes %s", body)
 	}
-	if payload.Recipes[0].Goal == "" || len(payload.Recipes[0].Nodes) < 3 {
-		t.Fatalf("find recipe %s", body)
+	if len(payload.Recipes[0].Nodes) != 0 {
+		t.Fatalf("list should be skeletons %s", body)
+	}
+	res, err = client.Get(ts.URL + "/api/loops/recipes/find")
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail := readBody(res)
+	if res.StatusCode != 200 {
+		t.Fatalf("lane %d %s", res.StatusCode, detail)
+	}
+	var one struct {
+		Recipe agentflow.Recipe `json:"recipe"`
+	}
+	if err := json.Unmarshal([]byte(detail), &one); err != nil {
+		t.Fatal(err)
+	}
+	if one.Recipe.Goal == "" || len(one.Recipe.Nodes) < 3 {
+		t.Fatalf("find recipe %s", detail)
 	}
 }

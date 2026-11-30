@@ -33,12 +33,31 @@ func (s *Server) recipeFor(c *gin.Context, accountID, lane string) agentflow.Rec
 
 func (s *Server) listLoopRecipes(c *gin.Context) {
 	p := principalFrom(c)
+	cacheLive(c)
 	lanes := []string{agentflow.LaneFind, agentflow.LaneApply, agentflow.LaneOutreach}
-	out := make([]agentflow.Recipe, 0, len(lanes))
+	out := make([]gin.H, 0, len(lanes))
 	for _, lane := range lanes {
-		out = append(out, s.recipeFor(c, p.AccountID, lane))
+		rec := s.recipeFor(c, p.AccountID, lane)
+		out = append(out, gin.H{
+			"id": rec.ID, "lane": rec.Lane, "name": rec.Name, "shipped": rec.Shipped,
+			"node_count": len(rec.Nodes), "updated_at": "",
+		})
 	}
-	c.JSON(http.StatusOK, gin.H{"recipes": out})
+	c.JSON(http.StatusOK, gin.H{
+		"recipes": out, "count": len(out), "total": len(out), "limit": pageSizeDefault, "offset": 0,
+		"revision": s.currentRev(p.AccountID), "generated_at": now(),
+	})
+}
+
+func (s *Server) getLoopRecipe(c *gin.Context) {
+	p := principalFrom(c)
+	cacheDetail(c)
+	lane := agentflow.NormalizeLane(c.Param("lane"))
+	if lane == "" {
+		fail(c, 422, "lane must be find, apply, or outreach")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"recipe": s.recipeFor(c, p.AccountID, lane)})
 }
 
 func (s *Server) putLoopRecipe(c *gin.Context) {
@@ -61,6 +80,7 @@ func (s *Server) putLoopRecipe(c *gin.Context) {
 			fail(c, 500, err.Error())
 			return
 		}
+		s.invalidateLoops(c, p.AccountID)
 		c.JSON(http.StatusOK, gin.H{"ok": true, "recipe": s.recipeFor(c, p.AccountID, lane)})
 		return
 	}
@@ -80,5 +100,6 @@ func (s *Server) putLoopRecipe(c *gin.Context) {
 		fail(c, 500, err.Error())
 		return
 	}
+	s.invalidateLoops(c, p.AccountID)
 	c.JSON(http.StatusOK, gin.H{"ok": true, "recipe": rec})
 }

@@ -114,9 +114,25 @@ type JobFilter struct {
 	Remote    string
 	HasPay    *bool
 	Company   string
+	ApplyURL  string
+	IDs       []string
 	Lane      []string
+	Sort      string
+	Dir       string
+	View      string
 	Limit     int
 	Offset    int
+}
+
+type AccountCounts struct {
+	JobsTotal    int
+	JobsStopped  int
+	JobsByStatus map[string]int
+	QueueOpen    int
+	QueueClaimed int
+	Skills       int
+	MCPs         int
+	Memory       int
 }
 
 type Event struct {
@@ -232,13 +248,24 @@ type SkillUse struct {
 
 // SkillFilter selects and pages registry skills for the hub UI / APIs.
 type SkillFilter struct {
+	AccountID    string
+	Scope        string
+	Status       string
+	Tag          string
+	Query        string // matches name or slug (case-insensitive)
+	Used         string // "", "used", or "unused"
+	Sort         string // name | updated | last_used | use_count
+	ViewerUserID string
+	ViewerAdmin  bool
+	Limit        int
+	Offset       int
+}
+
+type MCPFilter struct {
 	AccountID string
-	Scope     string
+	Query     string
 	Status    string
-	Tag       string
-	Query     string // matches name or slug (case-insensitive)
-	Used      string // "", "used", or "unused"
-	Sort      string // name | updated | last_used | use_count
+	Kind      string
 	Limit     int
 	Offset    int
 }
@@ -352,6 +379,7 @@ type Store interface {
 	DeleteJob(ctx context.Context, accountID, id string) error
 	FindDuplicate(ctx context.Context, accountID, applyURL, company, title, location string) (Job, bool, error)
 	CountByStatus(ctx context.Context, accountID string) (map[string]int, error)
+	AccountCounts(ctx context.Context, accountID string) (AccountCounts, error)
 
 	AddEvent(ctx context.Context, e Event) (Event, error)
 	ListEvents(ctx context.Context, accountID, jobID string, limit int) ([]Event, error)
@@ -361,6 +389,7 @@ type Store interface {
 	QueueByDedupe(ctx context.Context, accountID, key string) (QueueItem, bool, error)
 	ClaimQueue(ctx context.Context, accountID, who string, kinds []string, now, leaseUntil string) (QueueItem, bool, error)
 	ListQueue(ctx context.Context, accountID, claimedBy, status string) ([]QueueItem, error)
+	ListQueueForJobs(ctx context.Context, accountID string, jobIDs []string) ([]QueueItem, error)
 
 	SavePerson(ctx context.Context, p Person) error
 	Person(ctx context.Context, accountID, id string) (Person, error)
@@ -385,6 +414,7 @@ type Store interface {
 	SaveMCP(ctx context.Context, item MCP) error
 	MCP(ctx context.Context, accountID, idOrSlug string) (MCP, error)
 	ListMCPs(ctx context.Context, accountID string) ([]MCP, error)
+	ListMCPsFiltered(ctx context.Context, f MCPFilter) ([]MCP, int, error)
 
 	SaveRecording(ctx context.Context, r Recording) error
 	Recording(ctx context.Context, id string) (Recording, error)
