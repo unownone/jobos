@@ -23,7 +23,7 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "migrate":
-			os.Exit(runMigrate())
+			os.Exit(runMigrate(os.Args[2:]))
 		case "help", "-h", "--help":
 			printHelp()
 			return
@@ -40,9 +40,11 @@ func printHelp() {
 	fmt.Fprintf(os.Stderr, `jobOS Hub
 
 Usage:
-  hub              Start the HTTP API (does not migrate the database)
-  hub migrate      Apply Postgres schema + repair migrations, then exit
-  hub help         Show this help
+  hub                 Start the HTTP API (does not migrate the database)
+  hub migrate         Apply pending goose migrations, then exit
+  hub migrate status  Print goose_db_version
+  hub migrate down 1  Roll back one version (manual; baseline cannot go down)
+  hub help            Show this help
 
 Migrations are manual. Run hub migrate against DATABASE_URL before deploying
 a revision that needs new tables or indexes (Cloud Run Job, compose one-shot,
@@ -50,9 +52,28 @@ or docker run --rm ... hub migrate).
 `)
 }
 
-func runMigrate() int {
+func runMigrate(args []string) int {
 	log := telemetry.Init(telemetry.Options{})
 	defer func() { _ = telemetry.Shutdown(context.Background()) }()
+
+	if len(args) > 0 {
+		switch args[0] {
+		case "status":
+			if len(args) != 1 {
+				fmt.Fprintf(os.Stderr, "usage: hub migrate status\n")
+				return 2
+			}
+		case "down":
+			if len(args) != 2 || args[1] != "1" {
+				fmt.Fprintf(os.Stderr, "usage: hub migrate down 1\n")
+				return 2
+			}
+		default:
+			fmt.Fprintf(os.Stderr, "unknown migrate subcommand %q\n\n", args[0])
+			printHelp()
+			return 2
+		}
+	}
 
 	cfg := config.Load()
 	cfg.Plug()
@@ -62,12 +83,44 @@ func runMigrate() int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	if err := store.MigrateURL(ctx, cfg.DatabaseURL); err != nil {
-		log.Error("migrate failed", "error.message", err.Error())
+
+	p, err := store.OpenPostgres(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Error("migrate open failed", "error.message", err.Error())
 		return 1
 	}
-	log.Info("migrate ok", "store", "postgres")
-	return 0
+	defer p.Close()
+
+	switch {
+	case len(args) == 0:
+		if err := p.Migrate(ctx); err != nil {
+			log.Error("migrate failed", "error.message", err.Error())
+			return 1
+		}
+		log.Info("migrate ok", "store", "postgres")
+		return 0
+	case args[0] == "status":
+		if err := p.MigrateStatus(ctx, os.Stdout); err != nil {
+			log.Error("migrate status failed", "error.message", err.Error())
+			return 1
+		}
+		return 0
+	case args[0] == "down":
+		if len(args) != 2 || args[1] != "1" {
+			fmt.Fprintf(os.Stderr, "usage: hub migrate down 1\n")
+			return 2
+		}
+		if err := p.MigrateDown(ctx); err != nil {
+			log.Error("migrate down failed", "error.message", err.Error())
+			return 1
+		}
+		log.Info("migrate down ok", "store", "postgres")
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "unknown migrate subcommand %q\n\n", args[0])
+		printHelp()
+		return 2
+	}
 }
 
 func runServer() {

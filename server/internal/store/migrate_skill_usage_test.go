@@ -13,6 +13,9 @@ func TestSchemaSQLDoesNotIndexSkillsLastUsedBeforeAlter(t *testing.T) {
 	if strings.Contains(schemaSQL, "CREATE INDEX IF NOT EXISTS skills_last_used_idx") {
 		t.Fatal("schemaSQL must not create skills_last_used_idx; migrate() adds it after ALTER ADD COLUMN")
 	}
+	if strings.Contains(schemaSQL, "CREATE TABLE IF NOT EXISTS skill_uses") {
+		t.Fatal("schemaSQL must not create skill_uses; goose 00002 owns that table")
+	}
 }
 
 func seedLegacySkillsTable(t *testing.T, p *Postgres, ctx context.Context) {
@@ -132,8 +135,8 @@ func TestMigrateSkillUsageUpDownRoundTrip(t *testing.T) {
 		t.Fatalf("use_count=%d want 1", useCount)
 	}
 
-	// DOWN
-	if err := p.MigrateSkillUsageDown(ctx); err != nil {
+	// DOWN version 00002 only. A second Migrate() without this would no-op.
+	if err := p.MigrateDown(ctx); err != nil {
 		t.Fatalf("down: %v", err)
 	}
 	cols, usesTable, idx = skillUsageSchemaPresent(t, p, ctx)
@@ -148,12 +151,8 @@ func TestMigrateSkillUsageUpDownRoundTrip(t *testing.T) {
 	if slug != "legacy" {
 		t.Fatalf("slug=%q", slug)
 	}
-	// Second down is idempotent.
-	if err := p.MigrateSkillUsageDown(ctx); err != nil {
-		t.Fatalf("down again: %v", err)
-	}
 
-	// UP again
+	// UP 00002 again
 	if err := p.Migrate(ctx); err != nil {
 		t.Fatalf("up again: %v", err)
 	}

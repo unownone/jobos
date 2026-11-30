@@ -86,11 +86,10 @@ func (p *Postgres) RequireSchema(ctx context.Context) error {
 	return nil
 }
 
-func (p *Postgres) migrate(ctx context.Context) error {
-	if _, err := p.pool.Exec(ctx, schemaSQL); err != nil {
-		return err
-	}
-	for _, stmt := range []string{
+// baselineRepairSQL is the idempotent Python→Go schema repair used by
+// 00001_baseline. Skill-usage columns live in 00002, not here.
+func baselineRepairSQL() []string {
+	return []string{
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS job_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE memory_items ADD COLUMN IF NOT EXISTS company TEXT NOT NULL DEFAULT ''`,
@@ -170,18 +169,7 @@ func (p *Postgres) migrate(ctx context.Context) error {
 		remapDuplicateIDSQL("skill_recordings"),
 		`CREATE UNIQUE INDEX IF NOT EXISTS skills_id_uidx ON skills (id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS skill_recordings_id_uidx ON skill_recordings (id)`,
-		`CREATE INDEX IF NOT EXISTS jobs_account_updated_idx ON jobs (account_id, updated_at DESC)`,
-		`CREATE INDEX IF NOT EXISTS jobs_account_status_idx ON jobs (account_id, status)`,
-		`CREATE INDEX IF NOT EXISTS jobs_account_apply_url_idx ON jobs (account_id, apply_url) WHERE apply_url <> ''`,
-	} {
-		if _, err := p.pool.Exec(ctx, stmt); err != nil {
-			return fmt.Errorf("migrate: %w", err)
-		}
 	}
-	if err := p.migrateSkillUsageUp(ctx); err != nil {
-		return err
-	}
-	return p.migrateR2(ctx)
 }
 
 // skillUsageUpSQL is the reversible "up" for skill load tracking (#63).
@@ -213,26 +201,6 @@ func skillUsageDownSQL() []string {
 		`ALTER TABLE skills DROP COLUMN IF EXISTS last_used_at`,
 		`ALTER TABLE skills DROP COLUMN IF EXISTS use_count`,
 	}
-}
-
-func (p *Postgres) migrateSkillUsageUp(ctx context.Context) error {
-	for _, stmt := range skillUsageUpSQL() {
-		if _, err := p.pool.Exec(ctx, stmt); err != nil {
-			return fmt.Errorf("migrate skill usage up: %w", err)
-		}
-	}
-	return nil
-}
-
-// MigrateSkillUsageDown drops skill usage columns/table/index.
-// Used by tests to prove down then up; not run on hub boot.
-func (p *Postgres) MigrateSkillUsageDown(ctx context.Context) error {
-	for _, stmt := range skillUsageDownSQL() {
-		if _, err := p.pool.Exec(ctx, stmt); err != nil {
-			return fmt.Errorf("migrate skill usage down: %w", err)
-		}
-	}
-	return nil
 }
 
 // coerceIntBoolSQL rewrites a Python-era INTEGER flag column to BOOLEAN.

@@ -1,6 +1,6 @@
 # Install
 
-See **[`docs/install.md`](docs/install.md)** and **[`docs/runtime.md`](docs/runtime.md)**. Default Compose is a Go API and a React SPA. Postgres, Redis, and MinIO are optional profiles. This GitHub repo’s OCI host deploys on push to `main`: [`docs/deploy.md`](docs/deploy.md).
+See **[`docs/install.md`](docs/install.md)** and **[`docs/runtime.md`](docs/runtime.md)**. Default Compose is a Go API and a React SPA. Postgres, Redis, and MinIO are optional profiles. Production on this GitHub repo deploys on push to `main` via Cloud Build and Cloud Run: [`docs/deploy.md`](docs/deploy.md).
 
 Quick start (SPA on 8080, API on 8081):
 

@@ -25,8 +25,8 @@ func TestPublicURLFromEnvPrefersURLThenHost(t *testing.T) {
 		t.Fatalf("loopback bare %q", got)
 	}
 
-	t.Setenv("HUB_PUBLIC_HOST", "129.225.116.58")
-	if got := publicURLFromEnv(); got != "http://129.225.116.58" {
+	t.Setenv("HUB_PUBLIC_HOST", "192.0.2.1")
+	if got := publicURLFromEnv(); got != "http://192.0.2.1" {
 		t.Fatalf("bare ipv4 %q", got)
 	}
 
