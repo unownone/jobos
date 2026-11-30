@@ -222,7 +222,7 @@
       "title": "Next source",
       "x": 2088,
       "y": 36,
-      "instruction": "Take the next platform in scope that this loop has not covered. Order: Indeed, LinkedIn Jobs list only, Work at a Startup, Wellfound, Google Jobs plus Greenhouse / Lever / Ashby / Workday dorks, RemoteOK, Hiring Cafe, named marketplaces, then the big-company sites the candidate cares about.",
+      "instruction": "Walk docs/catalogs/discovery-rules.md. Record the last completed source in the loop note so the next tick does not restart at the top. Tier A every cycle, no key: named-company Greenhouse, Lever, and Ashby (ats-jobs or the public URL) before any aggregator, then Work at a Startup, Remotive, Himalayas, RemoteOK. Tier B when the host is known or the company is not on those three. Tier C only after the human connected it (Indeed, Dice, Reed, USAJobs); if the key or OAuth session is missing, skip it and say so. Tier D is the browser: LinkedIn list only, Google dorks for a board not already fetched as JSON, Hiring Cafe, Wellfound, Weekday via directJobLink. Do not start at Indeed or LinkedIn. Prefer ats-jobs plus normalize_hit. Do not send Adzuna through job-scout unless the human accepted those terms.",
       "override": "",
       "must": [],
       "skill": null,
@@ -239,7 +239,7 @@
       "title": "Search",
       "x": 2344,
       "y": 36,
-      "instruction": "Call list_mcps. If indeed is adopted, get_mcp and use it. If it needs a login, ask the human. Then keep searching public pages. On LinkedIn, stay on the list. Do not open Easy Apply.",
+      "instruction": "Call list_mcps. Fetch the public JSON or call the official MCP named in the starter. If this source is Indeed and it is adopted, get_mcp and use it; if it needs a login, ask the human, then keep searching public pages. Pass one job object to normalize_hit with that starter's source string. Do not re-decide the date math. On LinkedIn, stay on the list and copy only the visible date, a Reposted label, and the applicant phrase. Do not open Easy Apply. Do not scrape.",
       "override": "",
       "must": [],
       "skill": null,
@@ -256,13 +256,13 @@
       "title": "Dedup and create",
       "x": 2600,
       "y": 36,
-      "instruction": "Match on apply URL, then company + title + location. If it is new, create_job. If it is already on the board, skip it. Do not treat git ledger files as the live list.",
+      "instruction": "Match on apply URL, then company + title + location. Feed rows also match on the employer URL when they have one, and store the board URL. If it is new, create_job with the normalize_hit create_job object: posted_at only when date_quality is employer_publish, plus pay, ats, req_id, remote, research, and apply_packet. Write that decision on create. If employer_publish is older than 30 days and the company is not on the named list, set skipped with that reason and do not run deep-research. Any other date quality stays eligible. If the row is already on the board, skip it. Do not treat git ledger files as the live list.",
       "override": "",
       "must": [],
       "skill": null,
       "ui": {
-        "tool": "list_jobs / create_job",
-        "args": "url, then company + title + location"
+        "tool": "normalize_hit / list_jobs / create_job",
+        "args": "source + one job object, then posted_at, research, apply_packet"
       },
       "conditionKey": "",
       "condition": "",
@@ -293,7 +293,7 @@
       "title": "deep-research",
       "x": 2856,
       "y": 36,
-      "instruction": "Confirm the posting is live, the company is real, and note red flags. If a fact is shaky, leave it out.",
+      "instruction": "Skip this step when create_job already set skipped because employer_publish is older than 30 days and the company is not named. Otherwise confirm the posting is live, the company is real, and note red flags. If a fact is shaky, leave it out. update_job may fill research after this.",
       "override": "",
       "must": [],
       "skill": {

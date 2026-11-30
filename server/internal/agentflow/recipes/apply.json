@@ -165,7 +165,7 @@
       "title": "Claim",
       "x": 1576,
       "y": 36,
-      "instruction": "Set owners.apply and status applying before opening a portal.",
+      "instruction": "Call list_jobs with status=apply_ready, sort=posted_at, dir=desc. Claim the newest employer_publish first, inside the cap of 5. Undated apply_ready rows come after those. The card includes posted_at, ats, pay, score, and apply_kind. Set owners.apply and status applying before opening a portal. Open apply_packet.url. Do not POST Greenhouse's application endpoint or Lever's keyed apply endpoint.",
       "override": "",
       "must": [],
       "skill": null,
