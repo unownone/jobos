@@ -1,0 +1,36 @@
+name: Preview close
+
+# 2nd-gen Cloud Build pull-request triggers do not start a build on close.
+# This workflow is what removes the tag. Needs Workload Identity Federation
+# and a preview-only service account (no production deploy).
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  remove-tag:
+    if: github.event.pull_request.head.repo.full_name == github.repository && vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PREVIEW_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Remove Cloud Run tag
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          REGION: ${{ vars.GCP_REGION }}
+          SERVICE: ${{ vars.JOBOS_PREVIEW_SERVICE }}
+        run: |
+          set -euo pipefail
+          gcloud run services update-traffic "${SERVICE:-jobos-preview}" \
+            --quiet \
+            --region="${REGION:-us-central1}" \
+            --remove-tags="pr-${PR}"

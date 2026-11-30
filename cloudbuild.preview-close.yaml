@@ -1,5 +1,6 @@
-# Pull-request close: drop the Cloud Run tag. Trigger must set
-#   _PR_NUMBER: $(pull_request.number)
+# Manual / gcloud builds submit cleanup for a preview tag.
+# 2nd-gen Cloud Build PR triggers do not start a build when a PR closes.
+# The live close path is .github/workflows/preview-close.yml (WIF).
 
 substitutions:
   _REGION: us-central1

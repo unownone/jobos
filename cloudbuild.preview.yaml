@@ -1,14 +1,19 @@
 # Pull-request preview: same image, preview migrate job, tag on jobos-preview.
 # Trigger must set _PR_NUMBER from the pull request payload:
 #   _PR_NUMBER: $(pull_request.number)
-# DATABASE_URL is not available here. The preview job binds database-url-preview.
+#
+# Run this config with a preview-only Cloud Build SA (no production deploy,
+# no database-url access, no GitHub token). Same-repo PRs only — do not enable
+# fork builds. DATABASE_URL is bound on the preview job, not here.
+#
+# Tag cleanup and the PR comment live in GitHub Actions (GITHUB_TOKEN / WIF),
+# not this file: a PR can rewrite this YAML.
 
 substitutions:
   _REGION: us-central1
   _PREVIEW_SERVICE: jobos-preview
   _PREVIEW_MIGRATE_JOB: jobos-migrate-preview
   _AR_REPOSITORY: jobos
-  _GITHUB_REPO: unownone/jobos
   _PR_NUMBER: "0"
 
 options:
@@ -16,11 +21,6 @@ options:
   logging: CLOUD_LOGGING_ONLY
 
 timeout: 1200s
-
-availableSecrets:
-  secretManager:
-    - versionName: projects/$PROJECT_ID/secrets/github-pr-comment/versions/latest
-      env: GITHUB_TOKEN
 
 steps:
   - id: build
@@ -74,17 +74,4 @@ steps:
           --image="$${image}" \
           --tag="pr-${_PR_NUMBER}" \
           --no-traffic
-        gcloud run services describe "${_PREVIEW_SERVICE}" \
-          --project="${PROJECT_ID}" \
-          --region="${_REGION}" \
-          --format=json > /workspace/preview-service.json
-
-  - id: comment
-    name: python:3.12-slim
-    entrypoint: python3
-    secretEnv: ["GITHUB_TOKEN"]
-    args:
-      - deploy/cloud-build/comment_preview.py
-    env:
-      - PR_NUMBER=${_PR_NUMBER}
-      - GITHUB_REPO=${_GITHUB_REPO}
+        echo "preview tag pr-${_PR_NUMBER} (comment job: .github/workflows/preview-comment.yml)"

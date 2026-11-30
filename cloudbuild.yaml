@@ -2,9 +2,12 @@
 # Trigger substitutions override _REGION / _SERVICE / _MIGRATE_JOB / _AR_REPOSITORY
 # to match the live service. This file contains no secret values.
 #
-# Cloud Build SA: Artifact Registry write, Cloud Run admin, jobs.execute.
+# Cloud Build SA (production trigger only): Artifact Registry write,
+# run.admin, jobs.execute, roles/iam.serviceAccountUser on the Hub runtime SA.
 # It must not have secretmanager.secretAccessor on database-url. The migrate
 # job runtime SA already binds DATABASE_URL=database-url:latest.
+# Set this trigger's concurrent builds to 1 so two mains cannot interleave
+# migrate-then-deploy.
 
 substitutions:
   _REGION: us-central1

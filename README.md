@@ -237,7 +237,7 @@ vendor/mcp/PINNED.txt     uvx / git SHA pins for local MCPs (no source trees)
 mcp/hosted/               Copy-paste hosted MCP snippets
 mcp/SETUP.md              How to attach local vs hosted MCPs
 .cursor/environment.json  Cloud-agent install (clones open-deep-research)
-.github/workflows/        CI on PR; Deploy on push to main (this GitHub’s host)
+.github/workflows/        CI on PR; preview comment/close. Production: Cloud Build on main
 ledger/                   Shared live list (airgap)
 ledger/schema/skill.schema.json  Skill JSON Schema
 profiles/                 Candidate profile (example committed; live file gitignored)

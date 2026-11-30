@@ -13,6 +13,9 @@ func TestSchemaSQLDoesNotIndexSkillsLastUsedBeforeAlter(t *testing.T) {
 	if strings.Contains(schemaSQL, "CREATE INDEX IF NOT EXISTS skills_last_used_idx") {
 		t.Fatal("schemaSQL must not create skills_last_used_idx; migrate() adds it after ALTER ADD COLUMN")
 	}
+	if strings.Contains(schemaSQL, "CREATE TABLE IF NOT EXISTS skill_uses") {
+		t.Fatal("schemaSQL must not create skill_uses; goose 00002 owns that table")
+	}
 }
 
 func seedLegacySkillsTable(t *testing.T, p *Postgres, ctx context.Context) {

@@ -57,6 +57,7 @@ func (p *Postgres) MigrateStatus(ctx context.Context, w io.Writer) error {
 
 func (p *Postgres) withGoose(fn func(*goose.Provider) error) error {
 	db := stdlib.OpenDBFromPool(p.pool)
+	defer db.Close()
 	fsys, err := fs.Sub(sqlMigrations, "migrations")
 	if err != nil {
 		return fmt.Errorf("migrations embed: %w", err)
