@@ -731,8 +731,8 @@ const jobSelect = `SELECT account_id, id, company, title, location, remote, url,
 	notes, description, expectations, pay, posted_at, rejection_json, conflicts_json, stopped, stop_reason,
 	created_at, updated_at, created_by_role FROM jobs`
 
-const jobCardSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, status, notes,
-	rejection_json, stopped, stop_reason, updated_at FROM jobs`
+const jobCardSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats,
+	status, score, pay, posted_at, notes, rejection_json, stopped, stop_reason, updated_at FROM jobs`
 
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
@@ -759,7 +759,8 @@ func scanJobCard(row pgx.Row) (Job, error) {
 	var rejection string
 	err := row.Scan(
 		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL,
-		&j.Status, &j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt,
+		&j.ApplyKind, &j.ATS, &j.Status, &j.Score, &j.Pay, &j.PostedAt,
+		&j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
@@ -772,24 +773,26 @@ func scanJobCard(row pgx.Row) (Job, error) {
 }
 
 func jobOrderSQL(f JobFilter) string {
-	col := "updated_at"
-	switch strings.ToLower(strings.TrimSpace(f.Sort)) {
-	case "company":
-		col = "company"
-	case "title":
-		col = "title"
-	case "status":
-		col = "status"
-	case "updated", "":
-		col = "updated_at"
-	default:
-		col = "updated_at"
-	}
 	dir := "DESC"
 	if strings.EqualFold(f.Dir, "asc") {
 		dir = "ASC"
 	}
-	return col + " " + dir + ", id DESC"
+	switch strings.ToLower(strings.TrimSpace(f.Sort)) {
+	case "company":
+		return "company " + dir + ", id DESC"
+	case "title":
+		return "title " + dir + ", id DESC"
+	case "status":
+		return "status " + dir + ", id DESC"
+	case "posted_at":
+		// Empty posted_at sorts after real timestamps on DESC, which is the apply order.
+		if dir == "DESC" {
+			return "CASE WHEN posted_at = '' THEN 1 ELSE 0 END ASC, posted_at DESC, id DESC"
+		}
+		return "posted_at ASC, id DESC"
+	default:
+		return "updated_at " + dir + ", id DESC"
+	}
 }
 
 func (p *Postgres) Job(ctx context.Context, accountID, id string) (Job, error) {

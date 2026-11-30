@@ -972,6 +972,7 @@ func (s *Server) toolListJobs(c *gin.Context, grant agentflow.Grant, args map[st
 	}
 	jobs, matched, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{
 		AccountID: grant.AccountID, Status: strAny(args["status"]), ApplyURL: strAny(args["apply_url"]),
+		Sort: strAny(args["sort"]), Dir: strAny(args["dir"]),
 		View: "card", Limit: limit, Offset: offset,
 	})
 	if err != nil {
@@ -1022,7 +1023,13 @@ func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session ag
 	if id == "" {
 		id = slug(company, title)
 	}
-	j := store.Job{AccountID: grant.AccountID, ID: id, Company: company, Title: title, Status: "discovered", URL: strAny(args["url"]), ApplyURL: strAny(args["apply_url"]), Location: strAny(args["location"]), CreatedAt: now(), UpdatedAt: now(), CreatedByRole: "discovery", Sources: json.RawMessage("[]")}
+	j := store.Job{
+		AccountID: grant.AccountID, ID: id, Company: company, Title: title, Status: "discovered",
+		URL: strAny(args["url"]), ApplyURL: strAny(args["apply_url"]), Location: strAny(args["location"]),
+		CreatedAt: now(), UpdatedAt: now(), CreatedByRole: "discovery",
+		Sources: json.RawMessage("[]"), Research: json.RawMessage("{}"), ApplyPacket: json.RawMessage("{}"),
+	}
+	applyJobToolPatch(&j, args)
 	if err := s.DB.SaveJob(c.Request.Context(), j); err != nil {
 		return nil, err
 	}
@@ -1126,6 +1133,22 @@ func toolResult(payload any, isError bool) gin.H {
 	return gin.H{"content": []gin.H{{"type": "text", "text": string(raw)}}, "isError": isError}
 }
 
+func jobWriteProps(extra gin.H) gin.H {
+	props := gin.H{
+		"url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "location": gin.H{"type": "string"},
+		"posted_at": gin.H{"type": "string"}, "pay": gin.H{"type": "string"}, "ats": gin.H{"type": "string"},
+		"req_id": gin.H{"type": "string"}, "remote": gin.H{"type": "string"}, "apply_kind": gin.H{"type": "string"},
+		"description": gin.H{"type": "string"}, "expectations": gin.H{"type": "string"}, "notes": gin.H{"type": "string"},
+		"sources":      gin.H{"type": "array"},
+		"research":     gin.H{"type": "object"},
+		"apply_packet": gin.H{"type": "object"},
+	}
+	for key, value := range extra {
+		props[key] = value
+	}
+	return props
+}
+
 func toolCatalog() []gin.H {
 	lane := gin.H{"type": "string", "enum": []string{"find", "apply", "outreach"}}
 	obj := func(props gin.H, required ...string) gin.H {
@@ -1158,10 +1181,10 @@ func toolCatalog() []gin.H {
 		{"name": "write_memory", "description": "Write a key fact immediately. Importance 2–3 skips the write cap. title is 8–120 characters. pod defaults to this session's track.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string", "enum": []string{"working_note", "reminder", "fact", "portal_quirk", "blocker", "tool_failure", "company_note", "process_note", "person_hint", "search_coverage", "catalog_note", "candidate_constraint", "hub_note"}}, "body": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}, "title": gin.H{"type": "string", "minLength": 8, "maxLength": 120}, "job_id": gin.H{"type": "string"}, "company": gin.H{"type": "string"}, "person_id": gin.H{"type": "string"}, "importance": gin.H{"type": "integer"}, "tags": gin.H{"type": "array", "items": gin.H{"type": "string"}}}, "kind", "body", "title")},
 		{"name": "delete_memory", "description": "Delete a memory item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "solidify_memory", "description": "Mark a memory item for solidify/playbook promotion.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
-		{"name": "list_jobs", "description": "List jobs.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}})},
+		{"name": "list_jobs", "description": "List jobs. sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "apply_url": gin.H{"type": "string"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
-		{"name": "create_job", "description": "Create a discovered job. Find lane only.", "inputSchema": obj(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}, "company", "title")},
-		{"name": "update_job", "description": "Patch a job (status/notes/packets) from the owning lane.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "notes": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "apply_kind": gin.H{"type": "string"}, "location": gin.H{"type": "string"}, "description": gin.H{"type": "string"}, "proof": gin.H{"type": "object"}, "apply_packet": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}, "id")},
+		{"name": "create_job", "description": "Create a discovered job. Find lane only. Write posted_at only when research.date_quality is employer_publish. Pass research and apply_packet on this call.", "inputSchema": obj(jobWriteProps(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}), "company", "title")},
+		{"name": "update_job", "description": "Patch a job from the owning lane. Can fill posted_at, research, and apply_packet after deep-research.", "inputSchema": obj(jobWriteProps(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "proof": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}), "id")},
 		{"name": "delete_job", "description": "Delete a job (admin).", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "stop_job", "description": "Stop a job with a reason.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "reason": gin.H{"type": "string"}}, "id")},
 		{"name": "pause_job", "description": "Pause (stop) a job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},

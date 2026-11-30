@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -505,25 +506,29 @@ func (s *Server) toolHeartbeat(c *gin.Context, grant agentflow.Grant, args map[s
 	return gin.H{"ok": true, "presence": pr}, nil
 }
 
-// Enhance update_job with more HTTP-parity fields while keeping lane gates.
+// applyJobToolPatch copies the decision fields find writes on create_job and update_job.
+// A present key is stored, including an empty string. A missing key leaves the job alone.
 func applyJobToolPatch(job *store.Job, args map[string]any) {
-	if v := strAny(args["notes"]); v != "" {
-		job.Notes = v
+	setStr := func(key string, dest *string) {
+		if _, ok := args[key]; !ok {
+			return
+		}
+		*dest = strAny(args[key])
 	}
-	if v := strAny(args["url"]); v != "" {
-		job.URL = v
-	}
-	if v := strAny(args["apply_url"]); v != "" {
-		job.ApplyURL = v
-	}
-	if v := strAny(args["location"]); v != "" {
-		job.Location = v
-	}
-	if v := strAny(args["description"]); v != "" {
-		job.Description = v
-	}
-	if v := strAny(args["pay"]); v != "" {
-		job.Pay = v
+	setStr("notes", &job.Notes)
+	setStr("url", &job.URL)
+	setStr("apply_url", &job.ApplyURL)
+	setStr("location", &job.Location)
+	setStr("description", &job.Description)
+	setStr("expectations", &job.Expectations)
+	setStr("pay", &job.Pay)
+	setStr("posted_at", &job.PostedAt)
+	setStr("ats", &job.ATS)
+	setStr("req_id", &job.ReqID)
+	setStr("remote", &job.Remote)
+	setStr("apply_kind", &job.ApplyKind)
+	if raw, ok := args["sources"]; ok {
+		job.Sources = mustJSON(raw)
 	}
 	if raw, ok := args["apply_packet"]; ok {
 		job.ApplyPacket = mustJSON(raw)
@@ -534,10 +539,42 @@ func applyJobToolPatch(job *store.Job, args map[string]any) {
 	if raw, ok := args["proof"]; ok {
 		job.Proof = mustJSON(raw)
 	}
-	if v := strAny(args["apply_kind"]); v != "" {
-		job.ApplyKind = v
-	}
 	if raw, ok := args["research"]; ok {
 		job.Research = mustJSON(raw)
 	}
+	syncPacketFields(job)
+}
+
+func syncPacketFields(job *store.Job) {
+	if job.ApplyURL == "" {
+		if u := packetString(job.ApplyPacket, "url"); u != "" {
+			job.ApplyURL = u
+		}
+	}
+	if job.URL == "" {
+		if u := packetString(job.ApplyPacket, "listing_url"); u != "" {
+			job.URL = u
+		}
+	}
+	if job.ATS == "" {
+		if u := packetString(job.ApplyPacket, "ats"); u != "" {
+			job.ATS = u
+		}
+	}
+	if job.ReqID == "" {
+		if u := packetString(job.ApplyPacket, "req_id"); u != "" {
+			job.ReqID = u
+		}
+	}
+}
+
+func packetString(raw json.RawMessage, key string) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return ""
+	}
+	return strAny(body[key])
 }

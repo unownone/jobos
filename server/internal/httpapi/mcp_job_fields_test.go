@@ -1,0 +1,138 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/cookiejar"
+	"strings"
+	"testing"
+
+	"github.com/unownone/jobos/server/internal/store"
+)
+
+func TestJobCardIncludesDecisionFields(t *testing.T) {
+	score := 4.0
+	card := jobCard(store.Job{
+		ID: "acme-eng", Company: "Acme", Title: "Engineer",
+		PostedAt: "2026-11-20T00:00:00Z", ATS: "lever", Pay: "100-200 USD",
+		ApplyKind: "ats", Score: &score, Description: "secret jd",
+		ApplyPacket: []byte(`{"url":"https://jobs.lever.co/acme/1"}`),
+	})
+	if card.PostedAt != "2026-11-20T00:00:00Z" || card.ATS != "lever" || card.Pay != "100-200 USD" || card.ApplyKind != "ats" || card.Score == nil || *card.Score != 4 {
+		t.Fatalf("%#v", card)
+	}
+	if card.Description != "" || len(card.ApplyPacket) != 0 {
+		t.Fatal("card leaked description or packet")
+	}
+}
+
+func TestMCPCreateJobPersistsDecisionAndListSortsPostedAt(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"fieldbot","password":"long-enough"}`, "")
+	if res.StatusCode != 200 {
+		t.Fatalf("signup %d %s", res.StatusCode, readBody(res))
+	}
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	if res.StatusCode != 200 {
+		t.Fatalf("candidate %s", readBody(res))
+	}
+	res.Body.Close()
+
+	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
+	lanes := mcpToolText(t, ts.URL, access, session, 2, "set_session_lanes", `{"lanes":["find","apply"]}`)
+	if !strings.Contains(lanes, "find") {
+		t.Fatal(lanes)
+	}
+	_ = mcpToolText(t, ts.URL, access, session, 3, "report_capabilities", `{"browser":true,"email":false}`)
+
+	created := mcpToolText(t, ts.URL, access, session, 4, "create_job", `{
+		"company":"Acme","title":"Backend engineer","location":"Remote",
+		"url":"https://jobs.lever.co/acme/new","apply_url":"https://jobs.lever.co/acme/new/apply",
+		"posted_at":"2026-11-20T00:00:00Z","pay":"120000-150000 USD","ats":"lever","req_id":"BE-9",
+		"remote":"remote","apply_kind":"ats","description":"Build the API.","expectations":"Go",
+		"notes":"named company","sources":["lever"],
+		"research":{"date_quality":"employer_publish","workplace":"remote","employment_type":"Full-time","salary_present":true},
+		"apply_packet":{"url":"https://jobs.lever.co/acme/new/apply","listing_url":"https://jobs.lever.co/acme/new","ats":"lever","req_id":"BE-9","deadline":""}
+	}`)
+	var createdBody map[string]any
+	if err := json.Unmarshal([]byte(created), &createdBody); err != nil {
+		t.Fatal(err)
+	}
+	job, _ := createdBody["job"].(map[string]any)
+	if job["posted_at"] != "2026-11-20T00:00:00Z" {
+		t.Fatalf("posted_at %s", created)
+	}
+	research, _ := job["research"].(map[string]any)
+	if research["date_quality"] != "employer_publish" {
+		t.Fatalf("research %s", created)
+	}
+	if job["pay"] != "120000-150000 USD" || job["ats"] != "lever" || job["req_id"] != "BE-9" || job["remote"] != "remote" || job["apply_kind"] != "ats" {
+		t.Fatalf("fields %s", created)
+	}
+	if job["description"] != "Build the API." || job["expectations"] != "Go" || job["notes"] != "named company" {
+		t.Fatalf("text %s", created)
+	}
+	packet, _ := job["apply_packet"].(map[string]any)
+	if packet["url"] != "https://jobs.lever.co/acme/new/apply" || packet["ats"] != "lever" {
+		t.Fatalf("packet %s", created)
+	}
+
+	_ = mcpToolText(t, ts.URL, access, session, 5, "create_job", `{
+		"company":"Older Co","title":"Backend engineer","location":"Remote",
+		"apply_url":"https://jobs.ashbyhq.com/older/1","posted_at":"2026-10-01T00:00:00Z",
+		"research":{"date_quality":"employer_publish"}
+	}`)
+	_ = mcpToolText(t, ts.URL, access, session, 6, "create_job", `{
+		"company":"Undated Co","title":"Backend engineer","location":"Remote",
+		"apply_url":"https://remotive.com/remote-jobs/undated",
+		"research":{"date_quality":"board_publication","board_published_at":"2026-11-29T00:00:00Z"}
+	}`)
+
+	listed := mcpToolText(t, ts.URL, access, session, 7, "list_jobs", `{"sort":"posted_at","dir":"desc"}`)
+	var listBody struct {
+		Jobs []map[string]any `json:"jobs"`
+	}
+	if err := json.Unmarshal([]byte(listed), &listBody); err != nil {
+		t.Fatalf("list %v %s", err, listed)
+	}
+	if len(listBody.Jobs) != 3 {
+		t.Fatalf("count %s", listed)
+	}
+	var companies []string
+	for _, row := range listBody.Jobs {
+		companies = append(companies, row["company"].(string))
+		if _, ok := row["posted_at"]; row["company"] == "Undated Co" && ok && row["posted_at"] != "" {
+			t.Fatalf("undated card %v", row)
+		}
+		if _, leaked := row["apply_packet"]; leaked {
+			t.Fatalf("card leaked packet %v", row)
+		}
+		if _, leaked := row["description"]; leaked {
+			t.Fatalf("card leaked description %v", row)
+		}
+	}
+	if strings.Join(companies, ",") != "Acme,Older Co,Undated Co" {
+		t.Fatalf("order %v", companies)
+	}
+	first := listBody.Jobs[0]
+	if first["posted_at"] != "2026-11-20T00:00:00Z" || first["ats"] != "lever" || first["pay"] != "120000-150000 USD" || first["apply_kind"] != "ats" {
+		t.Fatalf("card %v", first)
+	}
+
+	updated := mcpToolText(t, ts.URL, access, session, 8, "update_job", `{
+		"id":"`+first["id"].(string)+`","lane":"find",
+		"research":{"date_quality":"employer_publish","workplace":"remote","employment_type":"Full-time","salary_present":true,"team":"api"},
+		"apply_packet":{"url":"https://jobs.lever.co/acme/new/apply","ats":"lever","deadline":"2026-12-15"}
+	}`)
+	if !strings.Contains(updated, `"team":"api"`) && !strings.Contains(updated, `"team": "api"`) {
+		t.Fatalf("update research %s", updated)
+	}
+	if !strings.Contains(updated, "2026-12-15") {
+		t.Fatalf("update deadline %s", updated)
+	}
+}

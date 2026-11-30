@@ -442,6 +442,9 @@ func jobSortKey(j Job, sortKey string) string {
 		return strings.ToLower(j.Title)
 	case "status":
 		return j.Status
+	case "posted_at":
+		// Empty string is less than an ISO timestamp, so DESC puts dated rows first.
+		return j.PostedAt
 	default:
 		return j.UpdatedAt
 	}
