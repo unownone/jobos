@@ -2,37 +2,38 @@ package store
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"sync"
 )
 
 type Memory struct {
-	mu         sync.Mutex
-	accounts   map[string]Account
-	userByName map[string]string
-	adminByAcc map[string]string
-	users      map[string]User
-	sessions   map[string]Session
-	sessByHash map[string]string
-	keys       map[string]APIKey
-	keyByHash  map[string]string
-	invites    map[string]Invite
-	jobs       map[string]Job
-	events     []Event
-	eventSeq   int64
-	queue      map[string]QueueItem
-	people     map[string]Person
-	memory     map[string]MemoryItem
-	messages   map[string]Message
-	skills     map[string]Skill
-	skillUses  map[string]SkillUse
-	mcps       map[string]MCP
-	records    map[string]Recording
-	presence   map[string]Presence
-	burns      []Burn
-	burnSeq    int64
-	peers      map[string]Peer
-	tasks      []Task
+	mu           sync.Mutex
+	accounts     map[string]Account
+	userByName   map[string]string
+	adminByAcc   map[string]string
+	users        map[string]User
+	sessions     map[string]Session
+	sessByHash   map[string]string
+	keys         map[string]APIKey
+	keyByHash    map[string]string
+	invites      map[string]Invite
+	jobs         map[string]Job
+	events       []Event
+	eventSeq     int64
+	queue        map[string]QueueItem
+	people       map[string]Person
+	memory       map[string]MemoryItem
+	messages     map[string]Message
+	skills       map[string]Skill
+	skillUses    map[string]SkillUse
+	mcps         map[string]MCP
+	records      map[string]Recording
+	presence     map[string]Presence
+	burns        []Burn
+	burnSeq      int64
+	peers        map[string]Peer
+	tasks        []Task
 	kv           map[string]string
 	oauthClients map[string]OAuthClient
 	oauthCodes   map[string]OAuthCode
@@ -43,26 +44,26 @@ type Memory struct {
 
 func NewMemory() *Memory {
 	return &Memory{
-		accounts:   map[string]Account{},
-		userByName: map[string]string{},
-		adminByAcc: map[string]string{},
-		users:      map[string]User{},
-		sessions:   map[string]Session{},
-		sessByHash: map[string]string{},
-		keys:       map[string]APIKey{},
-		keyByHash:  map[string]string{},
-		invites:    map[string]Invite{},
-		jobs:       map[string]Job{},
-		queue:      map[string]QueueItem{},
-		people:     map[string]Person{},
-		memory:     map[string]MemoryItem{},
-		messages:   map[string]Message{},
-		skills:     map[string]Skill{},
-		skillUses:  map[string]SkillUse{},
-		mcps:       map[string]MCP{},
-		records:    map[string]Recording{},
-		presence:   map[string]Presence{},
-		peers:      map[string]Peer{},
+		accounts:     map[string]Account{},
+		userByName:   map[string]string{},
+		adminByAcc:   map[string]string{},
+		users:        map[string]User{},
+		sessions:     map[string]Session{},
+		sessByHash:   map[string]string{},
+		keys:         map[string]APIKey{},
+		keyByHash:    map[string]string{},
+		invites:      map[string]Invite{},
+		jobs:         map[string]Job{},
+		queue:        map[string]QueueItem{},
+		people:       map[string]Person{},
+		memory:       map[string]MemoryItem{},
+		messages:     map[string]Message{},
+		skills:       map[string]Skill{},
+		skillUses:    map[string]SkillUse{},
+		mcps:         map[string]MCP{},
+		records:      map[string]Recording{},
+		presence:     map[string]Presence{},
+		peers:        map[string]Peer{},
 		kv:           map[string]string{},
 		oauthClients: map[string]OAuthClient{},
 		oauthCodes:   map[string]OAuthCode{},
@@ -342,6 +343,21 @@ func matchJob(j Job, f JobFilter) bool {
 	if f.ApplyKind != "" && j.ApplyKind != f.ApplyKind {
 		return false
 	}
+	if f.ApplyURL != "" && j.ApplyURL != f.ApplyURL {
+		return false
+	}
+	if len(f.IDs) > 0 {
+		ok := false
+		for _, id := range f.IDs {
+			if j.ID == id {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
 	if f.Location != "" && !strings.Contains(strings.ToLower(j.Location), strings.ToLower(f.Location)) {
 		return false
 	}
@@ -401,11 +417,42 @@ func (m *Memory) ListJobs(_ context.Context, f JobFilter) ([]Job, int, int, erro
 	if start > len(matched) {
 		start = len(matched)
 	}
+	sort.SliceStable(matched, func(i, j int) bool {
+		less := jobSortLess(matched[i], matched[j], f.Sort)
+		if strings.EqualFold(f.Dir, "asc") {
+			return less
+		}
+		if jobSortKey(matched[i], f.Sort) == jobSortKey(matched[j], f.Sort) {
+			return matched[i].ID > matched[j].ID
+		}
+		return !less
+	})
 	end := len(matched)
 	if f.Limit > 0 && start+f.Limit < end {
 		end = start + f.Limit
 	}
 	return append([]Job(nil), matched[start:end]...), len(matched), total, nil
+}
+
+func jobSortKey(j Job, sortKey string) string {
+	switch strings.ToLower(strings.TrimSpace(sortKey)) {
+	case "company":
+		return strings.ToLower(j.Company)
+	case "title":
+		return strings.ToLower(j.Title)
+	case "status":
+		return j.Status
+	default:
+		return j.UpdatedAt
+	}
+}
+
+func jobSortLess(a, b Job, sortKey string) bool {
+	ak, bk := jobSortKey(a, sortKey), jobSortKey(b, sortKey)
+	if ak == bk {
+		return a.ID > b.ID
+	}
+	return ak < bk
 }
 
 func (m *Memory) DeleteJob(_ context.Context, accountID, id string) error {
@@ -437,13 +484,52 @@ func (m *Memory) FindDuplicate(_ context.Context, accountID, applyURL, company, 
 	return Job{}, false, nil
 }
 
-func (m *Memory) CountByStatus(_ context.Context, accountID string) (map[string]int, error) {
+func (m *Memory) CountByStatus(ctx context.Context, accountID string) (map[string]int, error) {
+	counts, err := m.AccountCounts(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	return counts.JobsByStatus, nil
+}
+
+func (m *Memory) AccountCounts(_ context.Context, accountID string) (AccountCounts, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := map[string]int{}
+	out := AccountCounts{JobsByStatus: map[string]int{}}
 	for _, j := range m.jobs {
-		if j.AccountID == accountID {
-			out[j.Status]++
+		if j.AccountID != accountID {
+			continue
+		}
+		out.JobsTotal++
+		out.JobsByStatus[j.Status]++
+		if j.Stopped {
+			out.JobsStopped++
+		}
+	}
+	for _, item := range m.queue {
+		if item.AccountID != accountID {
+			continue
+		}
+		switch item.Status {
+		case "open":
+			out.QueueOpen++
+		case "claimed":
+			out.QueueClaimed++
+		}
+	}
+	for _, s := range m.skills {
+		if s.Scope == "shared" || s.AccountID == accountID {
+			out.Skills++
+		}
+	}
+	for _, item := range m.mcps {
+		if item.AccountID == accountID || item.AccountID == "shared" {
+			out.MCPs++
+		}
+	}
+	for _, item := range m.memory {
+		if item.AccountID == accountID {
+			out.Memory++
 		}
 	}
 	return out, nil
@@ -557,6 +643,29 @@ func (m *Memory) ListQueue(_ context.Context, accountID, claimedBy, status strin
 			continue
 		}
 		out = append(out, q)
+	}
+	return out, nil
+}
+
+func (m *Memory) ListQueueForJobs(_ context.Context, accountID string, jobIDs []string) ([]QueueItem, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(jobIDs) == 0 {
+		return []QueueItem{}, nil
+	}
+	want := map[string]bool{}
+	for _, id := range jobIDs {
+		want[id] = true
+	}
+	var out []QueueItem
+	for _, q := range m.queue {
+		if q.AccountID != accountID || q.Status != "claimed" || !want[q.JobID] {
+			continue
+		}
+		out = append(out, q)
+	}
+	if out == nil {
+		out = []QueueItem{}
 	}
 	return out, nil
 }
@@ -719,6 +828,15 @@ func (m *Memory) ListSkillsFiltered(_ context.Context, f SkillFilter) ([]Skill, 
 		if f.Status != "" && s.Status != f.Status {
 			continue
 		}
+		if !f.ViewerAdmin && f.ViewerUserID != "" {
+			if s.Scope == "shared" {
+				if s.Status != "approved" {
+					continue
+				}
+			} else if s.OwnerID != f.ViewerUserID {
+				continue
+			}
+		}
 		if f.Tag != "" && !strings.Contains(string(s.Tags), `"`+f.Tag+`"`) {
 			continue
 		}
@@ -856,16 +974,50 @@ func (m *Memory) MCP(_ context.Context, accountID, idOrSlug string) (MCP, error)
 	return MCP{}, ErrNotFound
 }
 
-func (m *Memory) ListMCPs(_ context.Context, accountID string) ([]MCP, error) {
+func (m *Memory) ListMCPs(ctx context.Context, accountID string) ([]MCP, error) {
+	rows, _, err := m.ListMCPsFiltered(ctx, MCPFilter{AccountID: accountID})
+	return rows, err
+}
+
+func (m *Memory) ListMCPsFiltered(_ context.Context, f MCPFilter) ([]MCP, int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	q := strings.ToLower(strings.TrimSpace(f.Query))
 	var out []MCP
 	for _, item := range m.mcps {
-		if item.AccountID == accountID || item.AccountID == "shared" {
-			out = append(out, item)
+		if item.AccountID != f.AccountID && item.AccountID != "shared" {
+			continue
+		}
+		if f.Status != "" && item.Status != f.Status {
+			continue
+		}
+		if f.Kind != "" && item.Kind != f.Kind {
+			continue
+		}
+		if q != "" {
+			hay := strings.ToLower(item.Name + " " + item.Slug + " " + item.ID + " " + item.Source)
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		out = append(out, item)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	total := len(out)
+	if f.Offset > 0 {
+		if f.Offset >= len(out) {
+			out = nil
+		} else {
+			out = out[f.Offset:]
 		}
 	}
-	return out, nil
+	if f.Limit > 0 && len(out) > f.Limit {
+		out = out[:f.Limit]
+	}
+	if out == nil {
+		out = []MCP{}
+	}
+	return out, total, nil
 }
 
 func (m *Memory) SaveRecording(_ context.Context, r Recording) error {

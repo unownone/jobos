@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
-	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -12,23 +10,32 @@ import (
 
 func (s *Server) memoryGraph(c *gin.Context) {
 	p := principalFrom(c)
-	items, err := s.DB.ListMemory(c.Request.Context(), p.AccountID, "")
-	if err != nil {
-		fail(c, 500, err.Error())
-		return
+	cacheLive(c)
+	limit := pageLimit(c)
+	offset := pageOffset(c)
+	items := s.recallMemory(c, p, "", c.Query("q"), c.Query("job_id"), c.Query("company"), c.Query("kind"), limit, offset, false)
+	jobIDs := []string{}
+	personIDs := []string{}
+	seenJob := map[string]bool{}
+	seenPerson := map[string]bool{}
+	for _, item := range items {
+		if item.JobID != "" && !seenJob[item.JobID] {
+			seenJob[item.JobID] = true
+			jobIDs = append(jobIDs, item.JobID)
+		}
+		if item.PersonID != "" && !seenPerson[item.PersonID] {
+			seenPerson[item.PersonID] = true
+			personIDs = append(personIDs, item.PersonID)
+		}
 	}
-	jobs, _, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{AccountID: p.AccountID, Limit: 400})
-	if err != nil {
-		fail(c, 500, err.Error())
-		return
-	}
-	var people []store.Person
-	if canReadPeople(p) {
-		people, err = s.DB.ListPeople(c.Request.Context(), p.AccountID, "", "")
+	var jobs []store.Job
+	if len(jobIDs) > 0 {
+		listed, _, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{AccountID: p.AccountID, IDs: jobIDs, View: "card", Limit: len(jobIDs)})
 		if err != nil {
 			fail(c, 500, err.Error())
 			return
 		}
+		jobs = listed
 	}
 	nodes := []gin.H{}
 	edges := []gin.H{}
@@ -41,38 +48,26 @@ func (s *Server) memoryGraph(c *gin.Context) {
 		seenEdge[key] = true
 		edges = append(edges, gin.H{"from": from, "to": to, "kind": kind})
 	}
-	jobIDs := map[string]store.Job{}
 	for _, job := range jobs {
-		jobIDs[job.ID] = job
 		nodes = append(nodes, gin.H{"id": "job:" + job.ID, "type": "job", "label": job.Company + " · " + job.Title, "company": job.Company, "status": job.Status, "ats": job.ATS})
 	}
-	personIDs := map[string]store.Person{}
-	companyPeople := map[string]int{}
-	for _, person := range people {
-		personIDs[person.ID] = person
-		key := strings.ToLower(strings.TrimSpace(person.Company))
-		if key != "" && companyPeople[key] >= 8 {
-			continue
-		}
-		if key != "" {
-			companyPeople[key]++
-		}
-		nodes = append(nodes, gin.H{"id": "person:" + person.ID, "type": "person", "label": person.Name, "company": person.Company, "title": person.Title})
-		if person.JobID != "" {
-			addEdge("person:"+person.ID, "job:"+person.JobID, "role")
+	if canReadPeople(p) {
+		for _, id := range personIDs {
+			person, err := s.DB.Person(c.Request.Context(), p.AccountID, id)
+			if err != nil {
+				continue
+			}
+			nodes = append(nodes, gin.H{"id": "person:" + person.ID, "type": "person", "label": person.Name, "company": person.Company, "title": person.Title})
+			if person.JobID != "" {
+				addEdge("person:"+person.ID, "job:"+person.JobID, "role")
+			}
 		}
 	}
-	memByJob := map[string][]string{}
-	memByCompanyTag := map[string][]string{}
 	for _, item := range items {
-		if !canReadPod(p, item.Pod) {
-			continue
-		}
 		id := "memory:" + item.ID
-		nodes = append(nodes, gin.H{"id": id, "type": "memory", "label": item.Title, "kind": item.Kind, "pod": item.Pod, "company": item.Company, "importance": item.Importance, "body": item.Body})
+		nodes = append(nodes, gin.H{"id": id, "type": "memory", "label": item.Title, "kind": item.Kind, "pod": item.Pod, "company": item.Company, "importance": item.Importance})
 		if item.JobID != "" {
 			addEdge(id, "job:"+item.JobID, "about")
-			memByJob[item.JobID] = append(memByJob[item.JobID], id)
 		}
 		if item.PersonID != "" && canReadPeople(p) {
 			addEdge(id, "person:"+item.PersonID, "about")
@@ -80,42 +75,18 @@ func (s *Server) memoryGraph(c *gin.Context) {
 		company := strings.ToLower(strings.TrimSpace(item.Company))
 		if company != "" {
 			for _, job := range jobs {
-				if strings.EqualFold(job.Company, item.Company) {
+				if strings.ToLower(strings.TrimSpace(job.Company)) == company {
 					addEdge(id, "job:"+job.ID, "company")
 				}
 			}
-			n := 0
-			for _, person := range people {
-				if !strings.EqualFold(person.Company, item.Company) {
-					continue
-				}
-				addEdge(id, "person:"+person.ID, "company")
-				n++
-				if n >= 8 {
-					break
-				}
-			}
-		}
-		var tags []string
-		_ = json.Unmarshal(item.Tags, &tags)
-		for _, tag := range tags {
-			key := company + "\x00" + strings.ToLower(tag)
-			memByCompanyTag[key] = append(memByCompanyTag[key], id)
 		}
 	}
-	for _, ids := range memByJob {
-		for i := 0; i < len(ids) && i < 12; i++ {
-			for j := i + 1; j < len(ids) && j < 12; j++ {
-				addEdge(ids[i], ids[j], "same_job")
-			}
-		}
+	total := len(items)
+	if counts, err := s.DB.AccountCounts(c.Request.Context(), p.AccountID); err == nil {
+		total = counts.Memory
 	}
-	for _, ids := range memByCompanyTag {
-		for i := 0; i < len(ids) && i < 12; i++ {
-			for j := i + 1; j < len(ids) && j < 12; j++ {
-				addEdge(ids[i], ids[j], "same_tag")
-			}
-		}
-	}
-	c.JSON(http.StatusOK, gin.H{"nodes": nodes, "edges": edges})
+	c.JSON(200, gin.H{
+		"nodes": nodes, "edges": edges, "count": len(items), "total": total, "limit": limit, "offset": offset,
+		"revision": s.currentRev(p.AccountID), "generated_at": now(),
+	})
 }

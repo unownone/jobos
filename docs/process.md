@@ -76,7 +76,7 @@ Work the platform catalog in [`docs/catalogs/platforms.md`](catalogs/platforms.m
 
 ### 3.2 For every raw hit
 
-1. Dedup against Hub `GET /api/jobs` by apply URL, then by `(company, title, location)`.
+1. Dedup against Hub `GET /api/jobs?apply_url=` (and `company` / `title` / `location` filters). Lists return 10 card rows. `POST /api/jobs` still 409s on a duplicate.
 2. `POST /api/jobs` if new. Do not treat git `ledger/jobs/` as the live list.
 3. Enrich with [`deep-research`](../skills/deep-research/SKILL.md): posting still live, company real, team sketch, red flags.
 4. Score 1–5 against the profile. Veto on deal-breakers.

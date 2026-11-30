@@ -9,7 +9,7 @@ curl -sS "$HUB_URL/llms.txt"
 curl -sS "$HUB_URL/agents.txt"
 ```
 
-Always use registry skills/MCPs (`GET /api/registry/skills` after join). If you use something outside the registry, record it and add a memory fact. Maintainer owns `skill.record`.
+Always use registry skills/MCPs (`GET /api/registry/skills` after join; lists are 10 summary rows — fetch `GET /api/registry/skills/:id` for the body). If you use something outside the registry, record it and add a memory fact. Maintainer owns `skill.record`.
 
 ## Preferred path
 

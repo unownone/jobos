@@ -731,6 +731,9 @@ const jobSelect = `SELECT account_id, id, company, title, location, remote, url,
 	notes, description, expectations, pay, posted_at, rejection_json, conflicts_json, stopped, stop_reason,
 	created_at, updated_at, created_by_role FROM jobs`
 
+const jobCardSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, status, notes,
+	rejection_json, stopped, stop_reason, updated_at FROM jobs`
+
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
 	var sources, owners, apply, outreach, research, proof, rejection, conflicts string
@@ -749,6 +752,44 @@ func scanJob(row pgx.Row) (Job, error) {
 	j.Sources, j.Owners, j.ApplyPacket, j.OutreachPacket = []byte(sources), []byte(owners), []byte(apply), []byte(outreach)
 	j.Research, j.Proof, j.Rejection, j.Conflicts = []byte(research), []byte(proof), []byte(rejection), []byte(conflicts)
 	return j, nil
+}
+
+func scanJobCard(row pgx.Row) (Job, error) {
+	var j Job
+	var rejection string
+	err := row.Scan(
+		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL,
+		&j.Status, &j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	j.Rejection = []byte(rejection)
+	return j, nil
+}
+
+func jobOrderSQL(f JobFilter) string {
+	col := "updated_at"
+	switch strings.ToLower(strings.TrimSpace(f.Sort)) {
+	case "company":
+		col = "company"
+	case "title":
+		col = "title"
+	case "status":
+		col = "status"
+	case "updated", "":
+		col = "updated_at"
+	default:
+		col = "updated_at"
+	}
+	dir := "DESC"
+	if strings.EqualFold(f.Dir, "asc") {
+		dir = "ASC"
+	}
+	return col + " " + dir + ", id DESC"
 }
 
 func (p *Postgres) Job(ctx context.Context, accountID, id string) (Job, error) {
@@ -770,6 +811,12 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 	}
 	if f.ApplyKind != "" {
 		add("apply_kind=$%d", f.ApplyKind)
+	}
+	if f.ApplyURL != "" {
+		add("apply_url=$%d", f.ApplyURL)
+	}
+	if len(f.IDs) > 0 {
+		add("id = ANY($%d)", f.IDs)
 	}
 	if f.Location != "" {
 		add("location ILIKE $%d", "%"+f.Location+"%")
@@ -803,14 +850,16 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 		where = append(where, fmt.Sprintf("status = ANY($%d)", len(args)))
 	}
 	clause := strings.Join(where, " AND ")
-	var matched, total int
+	var matched int
 	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE `+clause, args...).Scan(&matched); err != nil {
 		return nil, 0, 0, err
 	}
-	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE account_id=$1`, f.AccountID).Scan(&total); err != nil {
-		return nil, 0, 0, err
+	card := strings.EqualFold(f.View, "card")
+	selectSQL := jobSelect
+	if card {
+		selectSQL = jobCardSelect
 	}
-	q := jobSelect + ` WHERE ` + clause + ` ORDER BY updated_at DESC`
+	q := selectSQL + ` WHERE ` + clause + ` ORDER BY ` + jobOrderSQL(f)
 	qArgs := append([]any{}, args...)
 	if f.Limit > 0 {
 		qArgs = append(qArgs, f.Limit)
@@ -827,13 +876,18 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 	defer rows.Close()
 	var out []Job
 	for rows.Next() {
-		j, err := scanJob(rows)
+		var j Job
+		if card {
+			j, err = scanJobCard(rows)
+		} else {
+			j, err = scanJob(rows)
+		}
 		if err != nil {
 			return nil, 0, 0, err
 		}
 		out = append(out, j)
 	}
-	return out, matched, total, rows.Err()
+	return out, matched, matched, rows.Err()
 }
 
 func (p *Postgres) DeleteJob(ctx context.Context, accountID, id string) error {
@@ -869,21 +923,67 @@ func (p *Postgres) FindDuplicate(ctx context.Context, accountID, applyURL, compa
 }
 
 func (p *Postgres) CountByStatus(ctx context.Context, accountID string) (map[string]int, error) {
-	rows, err := p.pool.Query(ctx, `SELECT status, count(*) FROM jobs WHERE account_id=$1 GROUP BY status`, accountID)
+	counts, err := p.AccountCounts(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
+	return counts.JobsByStatus, nil
+}
+
+func (p *Postgres) AccountCounts(ctx context.Context, accountID string) (AccountCounts, error) {
+	out := AccountCounts{JobsByStatus: map[string]int{}}
+	rows, err := p.pool.Query(ctx, `SELECT status, stopped, count(*) FROM jobs WHERE account_id=$1 GROUP BY status, stopped`, accountID)
+	if err != nil {
+		return AccountCounts{}, err
+	}
 	defer rows.Close()
-	out := map[string]int{}
 	for rows.Next() {
 		var status string
+		var stopped bool
 		var n int
-		if err := rows.Scan(&status, &n); err != nil {
-			return nil, err
+		if err := rows.Scan(&status, &stopped, &n); err != nil {
+			return AccountCounts{}, err
 		}
-		out[status] = n
+		out.JobsTotal += n
+		out.JobsByStatus[status] += n
+		if stopped {
+			out.JobsStopped += n
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return AccountCounts{}, err
+	}
+	qrows, err := p.pool.Query(ctx, `SELECT status, count(*) FROM queue_items WHERE account_id=$1 AND status IN ('open','claimed') GROUP BY status`, accountID)
+	if err != nil {
+		return AccountCounts{}, err
+	}
+	defer qrows.Close()
+	for qrows.Next() {
+		var status string
+		var n int
+		if err := qrows.Scan(&status, &n); err != nil {
+			return AccountCounts{}, err
+		}
+		switch status {
+		case "open":
+			out.QueueOpen = n
+		case "claimed":
+			out.QueueClaimed = n
+		}
+	}
+	if err := qrows.Err(); err != nil {
+		return AccountCounts{}, err
+	}
+	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM skills WHERE scope='shared' OR account_id=$1`, accountID).Scan(&out.Skills); err != nil {
+		return AccountCounts{}, err
+	}
+	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM mcps WHERE account_id=$1 OR account_id='shared'`, accountID).Scan(&out.MCPs); err != nil {
+		return AccountCounts{}, err
+	}
+	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM memory_items WHERE account_id=$1`, accountID).Scan(&out.Memory); err != nil {
+		return AccountCounts{}, err
+	}
+	return out, nil
 }
 
 func (p *Postgres) AddEvent(ctx context.Context, e Event) (Event, error) {
@@ -988,6 +1088,29 @@ func (p *Postgres) ClaimQueue(ctx context.Context, accountID, who string, kinds 
 		return QueueItem{}, false, err
 	}
 	return q, true, nil
+}
+
+func (p *Postgres) ListQueueForJobs(ctx context.Context, accountID string, jobIDs []string) ([]QueueItem, error) {
+	if len(jobIDs) == 0 {
+		return []QueueItem{}, nil
+	}
+	rows, err := p.pool.Query(ctx, queueSelect+` WHERE account_id=$1 AND status='claimed' AND job_id = ANY($2)`, accountID, jobIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []QueueItem
+	for rows.Next() {
+		item, err := scanQueue(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	if out == nil {
+		out = []QueueItem{}
+	}
+	return out, rows.Err()
 }
 
 func (p *Postgres) ListQueue(ctx context.Context, accountID, claimedBy, status string) ([]QueueItem, error) {
@@ -1266,6 +1389,10 @@ func (p *Postgres) ListSkillsFiltered(ctx context.Context, f SkillFilter) ([]Ski
 		args = append(args, f.Status)
 		q += fmt.Sprintf(" AND status=$%d", len(args))
 	}
+	if !f.ViewerAdmin && f.ViewerUserID != "" {
+		args = append(args, f.ViewerUserID)
+		q += fmt.Sprintf(" AND ((scope='shared' AND status='approved') OR (scope='local' AND owner_user_id=$%d))", len(args))
+	}
 	if f.Tag != "" {
 		args = append(args, "%\""+f.Tag+"\"%")
 		q += fmt.Sprintf(" AND tags_json LIKE $%d", len(args))
@@ -1425,20 +1552,54 @@ func (p *Postgres) MCP(ctx context.Context, accountID, idOrSlug string) (MCP, er
 }
 
 func (p *Postgres) ListMCPs(ctx context.Context, accountID string) ([]MCP, error) {
-	rows, err := p.pool.Query(ctx, mcpSelect+` WHERE account_id=$1 OR account_id='shared'`, accountID)
+	rows, _, err := p.ListMCPsFiltered(ctx, MCPFilter{AccountID: accountID})
+	return rows, err
+}
+
+func (p *Postgres) ListMCPsFiltered(ctx context.Context, f MCPFilter) ([]MCP, int, error) {
+	q := mcpSelect + ` WHERE (account_id=$1 OR account_id='shared')`
+	args := []any{f.AccountID}
+	if f.Status != "" {
+		args = append(args, f.Status)
+		q += fmt.Sprintf(" AND status=$%d", len(args))
+	}
+	if f.Kind != "" {
+		args = append(args, f.Kind)
+		q += fmt.Sprintf(" AND kind=$%d", len(args))
+	}
+	if f.Query != "" {
+		args = append(args, "%"+strings.ToLower(f.Query)+"%")
+		n := len(args)
+		q += fmt.Sprintf(" AND (lower(name) LIKE $%d OR lower(slug) LIKE $%d OR lower(id) LIKE $%d OR lower(source) LIKE $%d)", n, n, n, n)
+	}
+	countQ := "SELECT count(*) FROM (" + q + ") AS filtered"
+	var total int
+	if err := p.pool.QueryRow(ctx, countQ, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	q += ` ORDER BY name ASC`
+	if f.Limit > 0 {
+		args = append(args, f.Limit)
+		q += fmt.Sprintf(" LIMIT $%d", len(args))
+		if f.Offset > 0 {
+			args = append(args, f.Offset)
+			q += fmt.Sprintf(" OFFSET $%d", len(args))
+		}
+	}
+	rows, err := p.pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var out []MCP
 	for rows.Next() {
 		item, err := scanMCP(rows)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 func (p *Postgres) SaveRecording(ctx context.Context, r Recording) error {

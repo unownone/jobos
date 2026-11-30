@@ -330,21 +330,33 @@ func (s *Server) toolListSkills(c *gin.Context, grant agentflow.Grant, args map[
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.ListSkills(c.Request.Context(), grant.AccountID, strAny(args["scope"]), strAny(args["status"]), strAny(args["tag"]))
+	limit := intAny(args["limit"], pageSizeDefault)
+	if limit < 1 {
+		limit = pageSizeDefault
+	}
+	if limit > pageSizeMax {
+		limit = pageSizeMax
+	}
+	offset := intAny(args["offset"], 0)
+	if offset < 0 {
+		offset = 0
+	}
+	rows, total, err := s.DB.ListSkillsFiltered(c.Request.Context(), store.SkillFilter{
+		AccountID: grant.AccountID, Scope: strAny(args["scope"]), Status: strAny(args["status"]), Tag: strAny(args["tag"]),
+		ViewerUserID: p.UserID, ViewerAdmin: p.Role == "admin" || p.Role == "maintenance",
+		Limit: limit, Offset: offset, Sort: "name",
+	})
 	if err != nil {
 		return nil, err
 	}
-	var visible []store.Skill
-	for _, sk := range rows {
-		if canSeeSkill(p, sk) {
-			visible = append(visible, sk)
-		}
+	if rows == nil {
+		rows = []store.Skill{}
 	}
-	visible = dedupeSkills(visible)
-	if visible == nil {
-		visible = []store.Skill{}
+	next := 0
+	if offset+len(rows) < total {
+		next = offset + len(rows)
 	}
-	return gin.H{"skills": visible}, nil
+	return gin.H{"skills": skillSummaries(rows), "total": total, "limit": limit, "offset": offset, "next_offset": next}, nil
 }
 
 func (s *Server) toolGetSkill(c *gin.Context, grant agentflow.Grant, id string) (gin.H, error) {
@@ -388,14 +400,18 @@ func (s *Server) noteSkillLoad(c *gin.Context, grant agentflow.Grant, skill stor
 }
 
 func (s *Server) toolListMCPs(c *gin.Context, grant agentflow.Grant) (gin.H, error) {
-	rows, err := s.DB.ListMCPs(c.Request.Context(), grant.AccountID)
+	rows, total, err := s.DB.ListMCPsFiltered(c.Request.Context(), store.MCPFilter{AccountID: grant.AccountID, Limit: pageSizeDefault})
 	if err != nil {
 		return nil, err
 	}
 	if rows == nil {
 		rows = []store.MCP{}
 	}
-	return gin.H{"mcps": rows}, nil
+	next := 0
+	if pageSizeDefault < total {
+		next = pageSizeDefault
+	}
+	return gin.H{"mcps": mcpSummaries(rows), "total": total, "limit": pageSizeDefault, "offset": 0, "next_offset": next}, nil
 }
 
 func (s *Server) toolGetMCP(c *gin.Context, grant agentflow.Grant, id string) (gin.H, error) {

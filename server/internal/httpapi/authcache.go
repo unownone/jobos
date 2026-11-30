@@ -144,5 +144,8 @@ func (s *Server) dropSession(c *gin.Context, raw string) {
 }
 
 func (s *Server) invalidateRecall(c *gin.Context, accountID string) {
+	s.bumpRev(accountID)
 	_ = s.Cache.DeletePrefix(c.Request.Context(), "recall:"+accountID+":")
+	_ = s.Cache.DeletePrefix(c.Request.Context(), "memory:"+accountID+":")
+	_ = s.Cache.DeletePrefix(c.Request.Context(), "metrics:"+accountID)
 }

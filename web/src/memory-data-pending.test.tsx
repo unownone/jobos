@@ -46,7 +46,7 @@ describe("memory pending", () => {
     fetchApi.mockReset();
     graphLoads.length = 0;
     fetchApi.mockImplementation((path, init) => {
-      if (path === "/api/memory/graph" && (!init || !init.method)) {
+      if (typeof path === "string" && (path === "/api/memory/graph" || path.startsWith("/api/memory/graph?")) && (!init || !init.method)) {
         const d = deferred<{ nodes?: { id: string; type: string; label: string; body?: string }[]; edges?: unknown[] }>();
         graphLoads.push(d);
         return d.promise;
@@ -67,7 +67,7 @@ describe("memory pending", () => {
     const user = userEvent.setup();
     const post = deferred<unknown>();
     fetchApi.mockImplementation((path, init) => {
-      if (path === "/api/memory/graph" && (!init || !init.method)) {
+      if (typeof path === "string" && (path === "/api/memory/graph" || path.startsWith("/api/memory/graph?")) && (!init || !init.method)) {
         const d = deferred<{ nodes?: { id: string; type: string; label: string; body?: string }[]; edges?: unknown[] }>();
         graphLoads.push(d);
         return d.promise;
@@ -98,7 +98,7 @@ describe("memory pending", () => {
     const user = userEvent.setup();
     const del = deferred<unknown>();
     fetchApi.mockImplementation((path, init) => {
-      if (path === "/api/memory/graph" && (!init || !init.method)) {
+      if (typeof path === "string" && (path === "/api/memory/graph" || path.startsWith("/api/memory/graph?")) && (!init || !init.method)) {
         const d = deferred<{ nodes?: { id: string; type: string; label: string; body?: string }[]; edges?: unknown[] }>();
         graphLoads.push(d);
         return d.promise;
@@ -133,7 +133,7 @@ describe("data pending", () => {
     jobsLoads.length = 0;
     peopleLoads.length = 0;
     fetchApi.mockImplementation((path, init) => {
-      if (path === "/api/jobs" && (!init || !init.method)) {
+      if (typeof path === "string" && (path === "/api/jobs" || path.startsWith("/api/jobs?")) && (!init || !init.method)) {
         const d = deferred<{ jobs?: { company: string; title: string }[] }>();
         jobsLoads.push(d);
         return d.promise;

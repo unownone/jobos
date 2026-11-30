@@ -8,6 +8,8 @@ import { deferred } from "./test-deferred";
 
 vi.mock("./api", () => ({
   api: vi.fn(),
+  peekCache: vi.fn(() => undefined),
+  rememberCache: vi.fn(),
   ApiError: class ApiError extends Error {
     status: number;
     data: unknown;
@@ -52,9 +54,10 @@ describe("board pending", () => {
     jobLoads.length = 0;
     fetchApi.mockImplementation((path, init) => {
       if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/metrics") return Promise.resolve({ jobs: { total: 0, stopped: 0, by_status: {} }, agents: { connections: 0, working: 0, grants: [] } });
       if (path === "/api/dashboard") return Promise.resolve({ connections: 0, working: 0, grants: [] });
-      if (path === "/api/jobs" && (!init || !init.method)) {
-        const d = deferred<{ jobs?: typeof JOB[] }>();
+      if (typeof path === "string" && path.startsWith("/api/jobs") && (!init || !init.method)) {
+        const d = deferred<{ jobs?: typeof JOB[]; total?: number; matched?: number }>();
         jobLoads.push(d);
         return d.promise;
       }
@@ -92,8 +95,9 @@ describe("board pending", () => {
     const patch = deferred<{ job: typeof JOB }>();
     fetchApi.mockImplementation((path, init) => {
       if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/metrics") return Promise.resolve({ jobs: { total: 1, stopped: 0, by_status: { discovered: 1 } }, agents: { connections: 0, working: 0, grants: [] } });
       if (path === "/api/dashboard") return Promise.resolve({});
-      if (path === "/api/jobs" && (!init || !init.method)) {
+      if (typeof path === "string" && (path === "/api/jobs" || path.startsWith("/api/jobs?")) && (!init || !init.method)) {
         const d = deferred<{ jobs?: typeof JOB[] }>();
         jobLoads.push(d);
         return d.promise;
@@ -122,8 +126,9 @@ describe("board pending", () => {
     const resumePost = deferred<unknown>();
     fetchApi.mockImplementation((path, init) => {
       if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/metrics") return Promise.resolve({ jobs: { total: 1, stopped: 0, by_status: { discovered: 1 } }, agents: { connections: 0, working: 0, grants: [] } });
       if (path === "/api/dashboard") return Promise.resolve({});
-      if (path === "/api/jobs" && (!init || !init.method)) {
+      if (typeof path === "string" && (path === "/api/jobs" || path.startsWith("/api/jobs?")) && (!init || !init.method)) {
         const d = deferred<{ jobs?: typeof JOB[] }>();
         jobLoads.push(d);
         return d.promise;
@@ -152,8 +157,9 @@ describe("board pending", () => {
     const pausePost = deferred<unknown>();
     fetchApi.mockImplementation((path, init) => {
       if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/metrics") return Promise.resolve({ jobs: { total: 1, stopped: 0, by_status: { discovered: 1 } }, agents: { connections: 0, working: 0, grants: [] } });
       if (path === "/api/dashboard") return Promise.resolve({});
-      if (path === "/api/jobs" && (!init || !init.method)) {
+      if (typeof path === "string" && (path === "/api/jobs" || path.startsWith("/api/jobs?")) && (!init || !init.method)) {
         const d = deferred<{ jobs?: typeof JOB[] }>();
         jobLoads.push(d);
         return d.promise;
@@ -184,6 +190,23 @@ describe("board pending", () => {
   it("lists working agents and omits the shared token blob", async () => {
     fetchApi.mockImplementation((path, init) => {
       if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/metrics") {
+        return Promise.resolve({
+          jobs: { total: 1, stopped: 0, by_status: { discovered: 1 } },
+          agents: {
+            connections: 1,
+            working: 1,
+            grants: [{
+              id: "g1",
+              name: "finder-one",
+              live: true,
+              shared: true,
+              agents: [{ name: "finder-one", track: "discovery", working: true }],
+              session: { track: "discovery", lanes: ["find"], loop: { id: "loop_1", lane: "find", status: "running", note: "searching Indeed", job_ids: ["j1"] } },
+            }],
+          },
+        });
+      }
       if (path === "/api/dashboard") {
         return Promise.resolve({
           connections: 1,
@@ -198,7 +221,7 @@ describe("board pending", () => {
           }],
         });
       }
-      if (path === "/api/jobs" && (!init || !init.method)) {
+      if (typeof path === "string" && (path === "/api/jobs" || path.startsWith("/api/jobs?")) && (!init || !init.method)) {
         return Promise.resolve({ jobs: [JOB] });
       }
       return Promise.resolve({});
@@ -235,11 +258,20 @@ describe("loops page", () => {
       if (path === "/api/loops/recipes") {
         return Promise.resolve({
           recipes: [
-            FIND_RECIPE,
-            { ...FIND_RECIPE, id: "apply", lane: "apply", name: "Apply", goal: "Submit from the packet." },
-            { ...FIND_RECIPE, id: "outreach", lane: "outreach", name: "Outreach", goal: "A conversation." },
+            { id: "find", lane: "find", name: "Find", shipped: true, node_count: 2 },
+            { id: "apply", lane: "apply", name: "Apply", shipped: true, node_count: 2 },
+            { id: "outreach", lane: "outreach", name: "Outreach", shipped: true, node_count: 2 },
           ],
         });
+      }
+      if (typeof path === "string" && path.startsWith("/api/loops/recipes/")) {
+        const lane = path.slice("/api/loops/recipes/".length);
+        const recipe = lane === "apply"
+          ? { ...FIND_RECIPE, id: "apply", lane: "apply", name: "Apply", goal: "Submit from the packet." }
+          : lane === "outreach"
+            ? { ...FIND_RECIPE, id: "outreach", lane: "outreach", name: "Outreach", goal: "A conversation." }
+            : FIND_RECIPE;
+        return Promise.resolve({ recipe });
       }
       if (typeof path === "string" && path.startsWith("/api/registry/skills")) {
         return Promise.resolve({ skills: [{ id: "s1", slug: "job-discovery", name: "job-discovery", tags: ["source"] }], total: 1 });
