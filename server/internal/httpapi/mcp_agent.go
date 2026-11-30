@@ -1012,9 +1012,14 @@ func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session ag
 		return nil, errString("company and title are required")
 	}
 	location := strAny(args["location"])
+	// FindDuplicate runs before applyJobToolPatch copies apply_packet.url onto ApplyURL.
+	// A normalize_hit create_job object nests the employer URL there, so read it now.
 	matchURL := strAny(args["apply_url"])
 	if matchURL == "" {
 		matchURL = strAny(args["url"])
+	}
+	if matchURL == "" {
+		matchURL = packetArgString(args["apply_packet"], "url")
 	}
 	if dup, ok, err := s.DB.FindDuplicate(c.Request.Context(), grant.AccountID, matchURL, company, title, location); err != nil {
 		return nil, err

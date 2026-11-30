@@ -640,3 +640,11 @@ func packetString(raw json.RawMessage, key string) string {
 	}
 	return strAny(body[key])
 }
+
+func packetArgString(raw any, key string) string {
+	packet, ok := raw.(map[string]any)
+	if !ok {
+		return ""
+	}
+	return strAny(packet[key])
+}

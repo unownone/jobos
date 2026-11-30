@@ -137,6 +137,79 @@ func TestMCPCreateJobPersistsDecisionAndListSortsPostedAt(t *testing.T) {
 	}
 }
 
+func TestMCPCreateJobDedupesOnApplyPacketURL(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"dedupebot","password":"long-enough"}`, "")
+	if res.StatusCode != 200 {
+		t.Fatalf("signup %d %s", res.StatusCode, readBody(res))
+	}
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	if res.StatusCode != 200 {
+		t.Fatalf("candidate %s", readBody(res))
+	}
+	res.Body.Close()
+
+	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
+	_ = mcpToolText(t, ts.URL, access, session, 2, "set_session_lanes", `{"lanes":["find"]}`)
+	_ = mcpToolText(t, ts.URL, access, session, 3, "report_capabilities", `{"browser":true,"email":false}`)
+
+	const applyURL = "https://jobs.lever.co/acme/repeat/apply"
+	created := mcpToolText(t, ts.URL, access, session, 4, "create_job", `{
+		"company":"Acme","title":"Backend engineer","location":"Remote",
+		"apply_packet":{"url":"`+applyURL+`","ats":"lever"}
+	}`)
+	var createdBody map[string]any
+	if err := json.Unmarshal([]byte(created), &createdBody); err != nil {
+		t.Fatal(err)
+	}
+	if createdBody["status"] == "exists" {
+		t.Fatalf("first create should be new: %s", created)
+	}
+	first, _ := createdBody["job"].(map[string]any)
+	if first["apply_url"] != applyURL {
+		t.Fatalf("stored apply_url %s", created)
+	}
+	firstID, _ := first["id"].(string)
+	if firstID == "" {
+		t.Fatalf("missing id %s", created)
+	}
+
+	again := mcpToolText(t, ts.URL, access, session, 5, "create_job", `{
+		"company":"Acme Robotics","title":"Platform engineer","location":"New York",
+		"apply_packet":{"url":"`+applyURL+`","ats":"lever"}
+	}`)
+	var againBody map[string]any
+	if err := json.Unmarshal([]byte(again), &againBody); err != nil {
+		t.Fatal(err)
+	}
+	if againBody["status"] != "exists" {
+		t.Fatalf("packet url should match existing apply url: %s", again)
+	}
+	dup, _ := againBody["job"].(map[string]any)
+	if dup["id"] != firstID || dup["company"] != "Acme" {
+		t.Fatalf("returned a new row %s", again)
+	}
+	if dup["apply_url"] != applyURL {
+		t.Fatalf("existing apply_url %s", again)
+	}
+
+	listed := mcpToolText(t, ts.URL, access, session, 6, "list_jobs", `{}`)
+	var listBody struct {
+		Jobs []map[string]any `json:"jobs"`
+	}
+	if err := json.Unmarshal([]byte(listed), &listBody); err != nil {
+		t.Fatalf("list %v %s", err, listed)
+	}
+	if len(listBody.Jobs) != 1 {
+		t.Fatalf("duplicate row %s", listed)
+	}
+}
+
 func TestMCPNormalizeHit(t *testing.T) {
 	ts := testServer(t)
 	defer ts.Close()
