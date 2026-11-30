@@ -26,6 +26,10 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"Each tick: read ranked memory, write the key fact (or memory_report nothing_new), then follow the recipe. " +
 	"Call end_loop when the run is done. If end_loop returns ask_user, ask the human with this client's native question UI " +
 	"whether to skillify that new portal or apply flow — do not answer for them — then call end_loop with their answer. " +
+	"If end_loop returns nudge, tell the human and do not start the next loop until they agree. " +
+	"Find uses the Indeed MCP when adopted; if it needs a login, ask, then keep searching public pages. " +
+	"Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF. " +
+	"If the candidate is not onboarded, stop and tell the human to finish /onboarding. Do not invent one. " +
 	"When use_skills is set, read_skill that playbook before the task. " +
 	"Operate exclusively through these MCP tools."
 

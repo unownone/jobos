@@ -74,6 +74,7 @@ func TestAgentMCPConnect(t *testing.T) {
 	if init.StatusCode != 200 || session == "" || !strings.Contains(initBody, "jobos") {
 		t.Fatalf("init %d %s", init.StatusCode, initBody)
 	}
+	assertAgentInstructions(t, initBody)
 	lanes := mcpCall(t, ts.URL, access, session, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_session_lanes","arguments":{"lanes":["find","apply"]}}}`)
 	lanesBody := readBody(lanes)
 	if lanes.StatusCode != 200 || !strings.Contains(lanesBody, "find") {
@@ -195,6 +196,21 @@ func csrfFromHTML(page string) string {
 		return ""
 	}
 	return rest[:j]
+}
+
+func assertAgentInstructions(t *testing.T, body string) {
+	t.Helper()
+	for _, want := range []string{
+		"If end_loop returns nudge, tell the human and do not start the next loop until they agree.",
+		"Find uses the Indeed MCP when adopted; if it needs a login, ask, then keep searching public pages.",
+		"Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF.",
+		"If the candidate is not onboarded, stop and tell the human to finish /onboarding. Do not invent one.",
+		"call route_ask first",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("agent instructions missing %q", want)
+		}
+	}
 }
 
 func mcpCall(t *testing.T, base, token, session, payload string) *http.Response {

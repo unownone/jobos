@@ -91,7 +91,7 @@
       "title": "job-apply",
       "x": 808,
       "y": 36,
-      "instruction": "You submit. You do not source. You do not cold-email. When Hub is up, pick the tagged apply skill that matches this packet's ATS or URL.",
+      "instruction": "You submit. You do not source. You do not cold-email. Load only job-apply on this step. An ATS skill loads only when a later recipe step names it: playwright-cli on its step.",
       "override": "",
       "must": [],
       "skill": {

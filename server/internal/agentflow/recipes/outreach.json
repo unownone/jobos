@@ -92,7 +92,7 @@
       "title": "job-outreach",
       "x": 808,
       "y": 36,
-      "instruction": "You want a conversation. You do not apply. You do not text. When Hub is up, use a tagged outreach skill for the channel.",
+      "instruction": "You want a conversation. You do not apply. You do not text. Load only job-outreach on this step. A channel skill loads only when a later recipe step names it: deep-research on its step, and draft-outreach on its step.",
       "override": "",
       "must": [],
       "skill": {

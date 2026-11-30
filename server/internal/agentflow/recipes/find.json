@@ -91,7 +91,7 @@
       "title": "job-discovery",
       "x": 808,
       "y": 36,
-      "instruction": "You find work. You do not apply. When Hub is up, also pick a tagged source skill for the platform you are about to open.",
+      "instruction": "You find work. You do not apply. Load only job-discovery on this step. A platform skill loads only when a later recipe step names it: skill-and-mcp-catalog when the catalog If says so, and deep-research on its step.",
       "override": "",
       "must": [],
       "skill": {
