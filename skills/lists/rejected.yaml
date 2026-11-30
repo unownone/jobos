@@ -80,7 +80,16 @@ items:
     name: VennieSo/jobspy-mcp-server
     capability: [discovery]
     source: https://github.com/VennieSo/jobspy-mcp-server
-    reason: python-jobspy scrape of LinkedIn/Indeed/Glassdoor. Not an official API.
+    reason: >
+      python-jobspy and mcp-jobspy scrape LinkedIn, Indeed, and Glassdoor.
+      Not an official API. Reject. Out of the default discovery loop.
+
+  - id: python-jobspy
+    kind: library
+    name: python-jobspy / mcp-jobspy
+    capability: [discovery]
+    source: https://github.com/speedyapply/JobSpy
+    reason: Same scrape as jobspy-mcp. Reject. date_posted is not an employer publish time.
 
   - id: jobspipe-mcp
     kind: mcp
@@ -168,6 +177,36 @@ items:
     capability: [discovery]
     source: npx @skills-hub-ai/cli search "job discovery"
     reason: Name collision. Not job-board discovery.
+
+  - id: never-default-loop
+    kind: policy
+    name: Sources that stay out of the default discovery loop
+    capability: [discovery]
+    source: docs/catalogs/discovery-rules.md
+    reason: >
+      Reject: proxy pools, Naukri jobapi, Instahyre, Cutshort, Shine, Hirist,
+      Foundit, TimesJobs, Bayt, GulfTalent, Naukrigulf, SEEK, JobStreet,
+      ZipRecruiter, Glassdoor, Built In, SimplyHired, iCIMS, Taleo,
+      SuccessFactors as stable JSON, Apify indexes, TheirStack, Coresignal,
+      Fantastic.jobs, Mantiks, Jooble as a platform default, Adzuna as a shared
+      key, Remote Rocketship membership API, The Muse Jobs API (retired about
+      9 Nov 2026), Greenhouse Harvest, Lever keyed apply POST, SmartRecruiters
+      partner API, Easy Apply or account creation on find, and republishing
+      Remotive, Himalayas, RemoteOK, or 4dayweek as another board.
+
+  - id: adzuna
+    kind: api
+    name: Adzuna
+    capability: [discovery]
+    source: https://developer.adzuna.com/
+    reason: Shared key stays off. Do not send Adzuna through job-scout unless the human accepted those terms.
+
+  - id: arbeitnow
+    kind: api
+    name: Arbeitnow
+    capability: [discovery]
+    source: https://www.arbeitnow.com/api/job-board-api
+    reason: The API is real. It stays off until a human accepts the personal non-commercial terms.
 
   - id: contact-hunter-skill
     kind: skill

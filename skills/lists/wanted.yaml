@@ -103,7 +103,9 @@ items:
     install: WebFetch + dorks
     auth: none
     verdict: gap
-    next_action: First discovery cycle records whether listings are Workable. No MCP found on skills.sh / GitHub this pass.
+    next_action: >
+      Browser only. jobs.weekday.works is Next.js, not Workable. Follow
+      directJobLink, then the employer's tier A or B rule. No Weekday MCP.
 
   - id: rororemote-method
     kind: gap
@@ -128,6 +130,18 @@ items:
     auth: session_optional
     verdict: gap
     next_action: No official MCP. Do not add Apify/Wellfound scrapers unless the user accepts ToS risk in writing.
+
+  - id: eu-startups-feed
+    kind: gap
+    name: EU-Startups jobs
+    capability: [discovery]
+    roles: [discovery]
+    platforms: []
+    source: https://www.eu-startups.com/
+    install: none
+    auth: none
+    verdict: gap
+    next_action: No dated feed. Leave it as a gap. Do not invent a scraper.
 
   - id: network-playwright
     kind: gap

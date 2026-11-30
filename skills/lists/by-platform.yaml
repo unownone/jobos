@@ -103,3 +103,43 @@ platforms:
     wanted: []
     rejected: [apify-scrapers]
     gap: none
+  greenhouse:
+    adopted: [ats-jobs-mcp]
+    wanted: []
+    rejected: [greenhouse-harvest]
+    gap: none
+  lever:
+    adopted: [ats-jobs-mcp]
+    wanted: []
+    rejected: []
+    gap: none
+  ashby:
+    adopted: [ats-jobs-mcp]
+    wanted: []
+    rejected: []
+    gap: none
+  remotive:
+    adopted: [remotive-http]
+    wanted: []
+    rejected: [never-default-loop]
+    gap: none
+  himalayas:
+    adopted: [himalayas-api]
+    wanted: []
+    rejected: [never-default-loop]
+    gap: none
+  dice:
+    adopted: [dice-mcp]
+    wanted: []
+    rejected: [jobspy-mcp, python-jobspy]
+    gap: none
+  reed:
+    adopted: [reed-api]
+    wanted: []
+    rejected: []
+    gap: none
+  usajobs:
+    adopted: [usajobs-api]
+    wanted: []
+    rejected: []
+    gap: none

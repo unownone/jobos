@@ -1,0 +1,31 @@
+slug: source-reed
+name: Reed source
+kind: skill
+role: discovery
+tags: [source, board, reed]
+platform: reed
+match:
+  ats: []
+  url_patterns:
+    - "reed.co.uk/*"
+    - "*.reed.co.uk/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # Reed source
+
+  Tier C. If the human's free key is missing, skip this source and say so.
+
+  ## Fetch
+
+  Reed Jobseeker API. HTTP Basic with the key as the username and a blank password. `GET https://www.reed.co.uk/api/1.0/search` and `GET https://www.reed.co.uk/api/1.0/jobs/{id}`. `normalize_hit` source string: `reed`. Pass one job object from the detail when you have it.
+
+  ## Fields
+
+  `date` may become `posted_at` when it is an ISO time. `expirationDate` is `apply_packet.deadline`. `jobUrl` is the packet URL. `minimumSalary` and `maximumSalary` are the feed's yearly bounds when both are present.
+
+  ## Hard stop
+
+  Do not run without the key. Do not put the key in the ledger, the hunt board, or memory.

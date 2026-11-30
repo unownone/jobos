@@ -4,7 +4,7 @@ Machine-readable source: `adopted.yaml`, `wanted.yaml`, `rejected.yaml`, `by-pla
 
 Rebuild: edit this file by hand when the YAML lists change.
 
-**Last maintainer pass:** 2026-09-06 by `cursor-cloud-agent`.
+**Last maintainer pass:** 2026-12-01 by `cursor-cloud-agent`. Decision sheet: `docs/catalogs/discovery-rules.md`. Catalog date: 2026-12-01.
 
 Owner: [`skills/skill-maintainer/SKILL.md`](../skill-maintainer/SKILL.md) (seldom). Discovery still runs the catalog skill at the start of a cycle; this folder is what the maintainer writes.
 
@@ -50,6 +50,12 @@ Narrative inventory: [`docs/catalogs/skills-and-mcps.md`](../../docs/catalogs/sk
 | `playwright-mcp` | Playwright MCP | mcp | apply, outreach | apply, outreach | use | npx @playwright/mcp@latest |
 | `cursor-gmail-this-agent` | Cursor Gmail (this cloud agent) | mcp | mail, outreach | outreach | use | already attached |
 | `jobos-hunt-board` | Get That Job hunt board | local | maintain | maintainer | use | bash board/start.sh |
+| `himalayas-api` | Himalayas jobs API and MCP | http | discovery | discovery | use | GET https://himalayas.app/jobs/api/search or MCP https://mcp.himalayas.app/mcp |
+| `remotive-http` | Remotive remote-jobs API | http | discovery | discovery | use | GET https://remotive.com/api/remote-jobs |
+| `tier-b-public-boards` | Tier B public company boards and feeds | http | discovery | discovery | use | skills/starters/source-*.yaml |
+| `dice-mcp` | Dice official MCP | mcp | discovery | discovery | use | https://mcp.dice.com/mcp when the human has connected it |
+| `reed-api` | Reed Jobseeker API | api | discovery | discovery | use | human's free key only |
+| `usajobs-api` | USAJobs search API | api | discovery | discovery | use | human's free key only |
 
 ## Wanted (next attach / fork / gap)
 
@@ -62,7 +68,8 @@ Narrative inventory: [`docs/catalogs/skills-and-mcps.md`](../../docs/catalogs/sk
 | `gws-gmail-cli` | googleworkspace/cli gws-gmail | cli | mail | outreach | fork | Fallback if Gmail MCP dies. Not a second mailer. |
 | `firecrawl-deep-research-skill` | firecrawl/firecrawl-workflows@firecrawl-deep-research | skill | research | all | fork | Only when the human wants a long cited report. Default brief stays Exa / dzhng depth 2. |
 | `parallel-deep-research-skill` | parallel-web/parallel-agent-skills@parallel-deep-research | skill | research | all | fork | Optional long-report path using Parallel. Default still Exa. Search MCP already adopted. |
-| `weekday-method` | Weekday public pages | gap | discovery | discovery | gap | First discovery cycle records whether listings are Workable. No MCP found on skills.sh / GitHub this pass. |
+| `weekday-method` | Weekday public pages | gap | discovery | discovery | gap | Browser only. jobs.weekday.works is Next.js, not Workable. Follow directJobLink, then the employer's tier A or B rule. |
+| `eu-startups-feed` | EU-Startups jobs | gap | discovery | discovery | gap | No dated feed. Leave it as a gap. |
 | `rororemote-method` | Roro Remote | gap | discovery | discovery | gap | First discovery actor searches the live URL, then platforms.md or outreach_only. |
 | `wellfound-method` | Wellfound public site | gap | discovery | discovery | gap | No official MCP. Do not add Apify/Wellfound scrapers unless the user accepts ToS risk in writing. |
 | `network-playwright` | Talent-network intake (Playwright) | gap | apply, outreach | apply | gap | One job file per network, apply_kind network. No MCP exists; do not invent one. |
@@ -81,7 +88,11 @@ Narrative inventory: [`docs/catalogs/skills-and-mcps.md`](../../docs/catalogs/sk
 | `jobpilot-mcp` | jobpilot-mcp | mcp | discovery, apply | Combined search-and-apply. May fork search_jobs later; not discovery default. | Combined search-and-apply. May fork search_jobs later; not discovery default. | community |
 | `jobhound` | jobhound | mcp | discovery, apply | Same split problem as jobpilot. | Same split problem as jobpilot. | community |
 | `go-job` | anatolykoptev/go-job | mcp | discovery, apply | Maintainer pass 2026-09-06. 28 tools including opportunity_claim and LinkedIn easy_apply filter. Combined search-and-act. Reject as discovery.  | Maintainer pass 2026-09-06. 28 tools including opportunity_claim and LinkedIn easy_apply filter. Combined search-and-act. Reject as discovery.  | https://github.com/anatolykoptev/go-job |
-| `jobspy-mcp` | VennieSo/jobspy-mcp-server | mcp | discovery | python-jobspy scrape of LinkedIn/Indeed/Glassdoor. Not an official API. | python-jobspy scrape of LinkedIn/Indeed/Glassdoor. Not an official API. | https://github.com/VennieSo/jobspy-mcp-server |
+| `jobspy-mcp` | VennieSo/jobspy-mcp-server | mcp | discovery | python-jobspy and mcp-jobspy scrape LinkedIn, Indeed, and Glassdoor. Reject. | python-jobspy and mcp-jobspy scrape LinkedIn, Indeed, and Glassdoor. Reject. | https://github.com/VennieSo/jobspy-mcp-server |
+| `python-jobspy` | python-jobspy / mcp-jobspy | library | discovery | Same scrape as jobspy-mcp. date_posted is not an employer publish time. | Same scrape as jobspy-mcp. | https://github.com/speedyapply/JobSpy |
+| `never-default-loop` | Sources out of the default loop | policy | discovery | Never list in discovery-rules.md, including Adzuna as a shared key and The Muse Jobs API. | Never list. | docs/catalogs/discovery-rules.md |
+| `adzuna` | Adzuna | api | discovery | Shared key stays off unless the human accepted those terms. | Shared key stays off. | https://developer.adzuna.com/ |
+| `arbeitnow` | Arbeitnow | api | discovery | The API is real. It stays off until a human accepts the personal non-commercial terms. | Stays off until terms. | https://www.arbeitnow.com/api/job-board-api |
 | `jobspipe-mcp` | jobspipe/jobspipe-mcp | mcp | discovery | Hosted aggregator including LinkedIn scrape + Upwork. Prefer ats-jobs-mcp + public feeds. | Hosted aggregator including LinkedIn scrape + Upwork. Prefer ats-jobs-mcp + public feeds. | https://smithery.ai/servers/jobspipe/jobspipe-mcp |
 | `prakharagarwal-linkedin-mcp` | prakharagarwal-dev/linkedin-mcp-server | mcp | discovery, outreach, apply | Combines search, publish, and messaging. Do not enable as-is on discovery. | Combines search, publish, and messaging. Do not enable as-is on discovery. | GitHub |
 | `greenhouse-harvest` | mikelane/greenhouse-mcp-server / membranedev greenhouse-harvest | mcp | apply | Recruiter-side Harvest API. Not for applicants. | Recruiter-side Harvest API. Not for applicants. | https://skills.sh/membranedev/application-skills/greenhouse-harvest |

@@ -6,7 +6,17 @@ This file plus [`skills/lists/`](../../skills/lists/) still track MCP/tools **ad
 
 Do not lock to one marketplace. Search, vet, then add.
 
-**Last catalog pass:** 2026-09-15 (this week). **Last maintainer pass:** 2026-09-15 — Hub registry + memory solidify e2e; lists unchanged from 2026-09-06.
+**Last catalog pass:** 2026-12-01. **Last maintainer pass:** 2026-12-01 — discovery loop verdicts below. Decision sheet: [`discovery-rules.md`](discovery-rules.md).
+
+## Discovery loop verdicts (2026-12-01)
+
+Use: Himalayas HTTP API and MCP `https://mcp.himalayas.app/mcp`. Remotive HTTP `https://remotive.com/api/remote-jobs`. Tier B public endpoints in [`platforms.md`](platforms.md) (Workable, SmartRecruiters public Posting API, Recruitee, Teamtailor `jobs.json`, Pinpoint, Gem job board, Dover, Breezy, Personio XML, BambooHR careers, Rippling board, Eightfold, Workday cxs, 4dayweek, Jobicy, We Work Remotely RSS, Working Nomads). Indeed stays the official Indeed MCP.
+
+Use only with a human key or OAuth session, and skip when it is missing: Dice MCP, Reed Jobseeker API, USAJobs.
+
+Reject, and keep out of the default loop: JobSpy, `mcp-jobspy`, `python-jobspy`, proxy pools, Naukri jobapi, Instahyre, Cutshort, Shine, Hirist, Foundit, TimesJobs, Bayt, GulfTalent, Naukrigulf, SEEK, JobStreet, ZipRecruiter, Glassdoor, Built In, SimplyHired, iCIMS, Taleo, SuccessFactors as stable JSON, Apify indexes, TheirStack, Coresignal, Fantastic.jobs, Mantiks, Jooble as a platform default, Adzuna as a shared key, Remote Rocketship membership API, The Muse Jobs API (retired about 9 Nov 2026), Greenhouse Harvest, Lever keyed apply POST, SmartRecruiters partner API, Easy Apply or account creation on find, and republishing Remotive, Himalayas, RemoteOK, or 4dayweek as another board.
+
+Rejected, one line: Arbeitnow's API is real and stays off until a human accepts its personal non-commercial terms. Adzuna stays off as a shared key. EU-Startups is a gap because there is no dated feed. Welcome to the Jungle has no public marketplace jobs API.
 
 Build plan (what to install next, in order): [`docs/research/platform-mcp-build-plan.md`](../research/platform-mcp-build-plan.md).
 
@@ -84,7 +94,7 @@ Legend: **D** discovery, **R** research / hiring-manager lookup, **M** mail, **O
 | LinkedIn Jobs | [prakharagarwal-dev/linkedin-mcp-server](https://github.com/prakharagarwal-dev/linkedin-mcp-server) | y | y | | y | y | **reject** as discovery | Playwright + session | Combines search, publish, and messaging. Split or do not enable on discovery |
 | LinkedIn people | Exa `linkedin_search_exa` | | y | | | | **use** | Exa OAuth / API key | Index search, not a LinkedIn login |
 | LinkedIn DM | Playwright MCP or human paste | | | | y | | **use** | Logged-in browser on outreach bot | No PDF on DMs. Ask for a 15-minute chat |
-| LinkedIn skills.sh | `linkedin-job-scraper` (JobSpy) | y | | | | | **fork** | `python-jobspy` | Scraping library; do not treat as official API |
+| LinkedIn skills.sh | `linkedin-job-scraper` (JobSpy) | y | | | | | **reject** | `python-jobspy` | Scraping library. Not an official API. Out of the default loop |
 | LinkedIn skills.sh | `linkedin-profile-optimizer`, `linkedin-posts`, `linkedin-ghostwriting` | | | | y | | **reject** for this OS | | User said no resume/profile curation. Posts are marketing-for-content, not application outreach |
 | Indeed | Official Indeed MCP | y | y | | | | **use** | Indeed OAuth; Claude connector | Tools: Job Search, Job Detail, Get Resume, Get Company Data. Docs: https://docs.indeed.com/mcp/ . Cursor attach is unproven — fall back to public URLs |
 | Wellfound | No official MCP | y | | | | | **gap** | Session optional | Site search. Apify scrapers exist; treat as ToS-sensitive, not default |
@@ -174,6 +184,7 @@ When you vet one, append a `### <name>` block. 2026-09-06 verdicts:
 | 2026-09-06 | cursor-cloud-agent | skills.sh, skills-hub CLI, GitHub, PyPI, Indeed/Exa/Firecrawl/Tavily/Hunter/Apollo/Google Workspace docs, dzhng/deep-research clone | dzhng/open-deep-research local runner + cloud `environment.json`; ats-jobs-mcp; Hunter MCP; Playwright MCP; Google Calendar/Drive (already attached); platform MCP matrix | LinkedIn cookie messengers as discovery; Smartlead/Instantly sequences; Greenhouse Harvest recruiter MCP; resume-optimizer skills; jobpilot/jobhound combined apply; Apify scrapers as default |
 | 2026-09-06 | cursor-cloud-agent (maintainer) | npx skills add + hiringcafe.com public pages | Pinned uvx MCPs (no source trees); agent skills compose/draft-outreach + playwright-cli; Hiring Cafe public pages; mcp/hosted copy-paste configs | Apify HiringCafe scrapers; LinkedIn session MCPs not vendored; ats-jobs directory.json stays in the PyPI wheel |
 | 2026-09-15 | cursor-cloud-agent (maintainer) | Hub registry + memory solidify e2e (no new marketplace search) | In-process e2e for tagged skills, memory solidify, maintainer proctor/promote; catalog date refreshed so discovery.search is unblocked | no new rejections |
+| 2026-12-01 | cursor-cloud-agent | discovery-rules pass, no new marketplace scrape | Himalayas API and MCP, Remotive HTTP, Tier B public endpoints as use; Dice, Reed, USAJobs as use only with a human key | JobSpy and mcp-jobspy; Never list (proxy pools, Naukri jobapi, regional boards, Glassdoor, iCIMS, Taleo, SuccessFactors as stable JSON, Apify, TheirStack, Coresignal, Fantastic.jobs, Mantiks, Jooble default, Adzuna shared key, Remote Rocketship membership, The Muse Jobs API, Greenhouse Harvest, Lever keyed apply, SmartRecruiters partner API, Easy Apply on find). Arbeitnow stays off until terms. EU-Startups has no dated feed |
 
 ## Indeed MCP notes
 
