@@ -24,13 +24,15 @@ docker compose --profile data --profile cache --profile blobs up -d --build
 
 ### Database migrations (manual)
 
-The Hub process **does not** migrate Postgres on boot. Apply schema yourself before (or instead of) deploying a revision that needs new tables/indexes:
+The Hub process **does not** migrate Postgres on boot. `hub migrate` runs [goose](https://github.com/pressly/goose) (`goose_db_version`). Production applies it as a Cloud Run Job before the service image moves; see [`docs/deploy.md`](deploy.md).
 
 ```bash
-# local / CI
+# local
 DATABASE_URL='postgres://…' bash scripts/hub_migrate.sh
 # or
 DATABASE_URL='postgres://…' go run ./cmd/hub migrate   # from server/
+# hub migrate status
+# hub migrate down 1   # one version; 00001_baseline cannot go down
 
 # Compose one-shot (same image as hub)
 docker compose --profile migrate run --rm migrate
@@ -39,7 +41,7 @@ docker compose --profile migrate run --rm migrate
 # gcloud run jobs execute jobos-migrate --region=…
 ```
 
-Boot fails fast with `database schema missing; run: hub migrate` when `accounts` is absent, and when Python-era `INTEGER` flag columns remain (e.g. `invites.allow_multiple_owners`) — those break Create invite until coerced to `BOOLEAN`. Idempotent repair statements (column copies, bool coercion, remapping cross-account skill ids) live in the same `hub migrate` path.
+Boot fails fast with `database schema missing; run: hub migrate` when `accounts` is absent, and when Python-era `INTEGER` flag columns remain (e.g. `invites.allow_multiple_owners`) — those break Create invite until coerced to `BOOLEAN`. Idempotent repair statements (column copies, bool coercion, remapping cross-account skill ids) live in goose `00001_baseline`. Skill usage is `00002_skill_usage`. Later SQL files go in `server/internal/store/migrations/`.
 
 `HUB_PLUGINS` defaults to `auto` in Compose. When `postgres`, `redis`, or `minio` resolves on the API network, the empty driver switches to that service: Postgres at `postgres:5432`, Redis at `redis:6379`, and MinIO at `http://minio:9000` with bucket `jobos`. The API creates the bucket on startup and retries Postgres until it accepts connections. Set `DATABASE_URL`, `REDIS_URL`, or `BLOB_DRIVER` to keep a driver you chose yourself. Set `HUB_PLUGINS=off` to leave every optional service unused even when it is running.
 

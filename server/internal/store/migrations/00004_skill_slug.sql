@@ -1,7 +1,6 @@
--- [MIGRATION-OWNER] R2-05
+-- +goose Up
 -- One skill row per slug. Prefer scope=shared, then the longest body.
--- This deletes the losing duplicate rows. Review the preview query in the
--- pull request before running hub migrate on production.
+-- Deletes losing duplicate rows.
 DELETE FROM skills
 WHERE slug <> ''
   AND id IN (
@@ -21,3 +20,6 @@ WHERE slug <> ''
   );
 
 CREATE UNIQUE INDEX IF NOT EXISTS skills_slug_lower_uidx ON skills (lower(slug)) WHERE slug <> '';
+
+-- +goose Down
+DROP INDEX IF EXISTS skills_slug_lower_uidx;

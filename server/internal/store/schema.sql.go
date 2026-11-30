@@ -178,24 +178,11 @@ CREATE TABLE IF NOT EXISTS skills (
     body TEXT NOT NULL DEFAULT '',
     origin TEXT NOT NULL DEFAULT '',
     version INTEGER NOT NULL DEFAULT 1,
-    use_count INTEGER NOT NULL DEFAULT 0,
-    last_used_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS skill_uses (
-    account_id TEXT NOT NULL,
-    skill_id TEXT NOT NULL,
-    agent_user_id TEXT NOT NULL DEFAULT '',
-    agent_label TEXT NOT NULL DEFAULT '',
-    load_count INTEGER NOT NULL DEFAULT 0,
-    last_used_at TEXT NOT NULL,
-    PRIMARY KEY (account_id, skill_id, agent_user_id, agent_label)
-);
-CREATE INDEX IF NOT EXISTS skill_uses_skill_idx ON skill_uses (skill_id);
--- skills_last_used_idx is created in migrate() AFTER ADD COLUMN last_used_at.
--- Putting it here fails on existing DBs: CREATE TABLE IF NOT EXISTS is a no-op
--- for the old skills table that lacks last_used_at (SQLSTATE 42703).
+-- skills.use_count, skills.last_used_at, skill_uses, and skills_last_used_idx
+-- belong to goose 00002_skill_usage, not this baseline CREATE.
 CREATE TABLE IF NOT EXISTS mcps (
     account_id TEXT NOT NULL,
     id TEXT NOT NULL,

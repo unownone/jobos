@@ -1,6 +1,7 @@
--- [MIGRATION-OWNER] R2-04
--- Usernames are unique case-insensitively. This stops if two accounts already
+-- +goose Up
+-- Usernames are unique case-insensitively. Stops if two accounts already
 -- share a lower(username). Do not auto-merge those rows; resolve them first.
+-- +goose StatementBegin
 DO $migrate$
 DECLARE
   dup TEXT;
@@ -18,7 +19,11 @@ BEGIN
   END IF;
 END
 $migrate$;
+-- +goose StatementEnd
 
 UPDATE accounts SET username = lower(username) WHERE username <> lower(username);
 
 CREATE UNIQUE INDEX IF NOT EXISTS accounts_username_lower_uidx ON accounts (lower(username));
+
+-- +goose Down
+DROP INDEX IF EXISTS accounts_username_lower_uidx;
