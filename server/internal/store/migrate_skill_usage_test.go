@@ -111,7 +111,7 @@ func TestMigrateAddsSkillUsageOnLegacySkillsTable(t *testing.T) {
 func TestMigrateSkillUsageUpDownRoundTrip(t *testing.T) {
 	raw := postgresTestURL(t)
 	p := openIsolatedPostgres(t, raw)
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
 	seedLegacySkillsTable(t, p, ctx)
@@ -135,9 +135,10 @@ func TestMigrateSkillUsageUpDownRoundTrip(t *testing.T) {
 		t.Fatalf("use_count=%d want 1", useCount)
 	}
 
-	// DOWN version 00002 only. A second Migrate() without this would no-op.
-	if err := p.MigrateDown(ctx); err != nil {
-		t.Fatalf("down: %v", err)
+	// Roll back through every version after the baseline so 00002's down runs.
+	// Later migrations sit above it; one MigrateDown would only undo the latest.
+	if err := p.MigrateDownTo(ctx, 1); err != nil {
+		t.Fatalf("down to baseline: %v", err)
 	}
 	cols, usesTable, idx = skillUsageSchemaPresent(t, p, ctx)
 	if cols || usesTable || idx {

@@ -37,6 +37,16 @@ func (p *Postgres) MigrateDown(ctx context.Context) error {
 	})
 }
 
+// MigrateDownTo rolls back every version above version. version itself stays.
+func (p *Postgres) MigrateDownTo(ctx context.Context, version int64) error {
+	return p.withGoose(func(provider *goose.Provider) error {
+		if _, err := provider.DownTo(ctx, version); err != nil {
+			return fmt.Errorf("migrate down to %d: %w", version, err)
+		}
+		return nil
+	})
+}
+
 // MigrateStatus writes the goose version table to w.
 func (p *Postgres) MigrateStatus(ctx context.Context, w io.Writer) error {
 	return p.withGoose(func(provider *goose.Provider) error {

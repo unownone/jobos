@@ -47,7 +47,7 @@ The production Cloud Build check should be required for `main`.
 
 ## Migrations
 
-`hub migrate` applies goose versions (`goose_db_version`). `00001_baseline` is the Python→Go repair and cannot go down. `00002_skill_usage` is reversible. Round-2 username / skill-slug / a2a_peers repairs are `00003`–`00005`. Later SQL files go in [`server/internal/store/migrations/`](../server/internal/store/migrations/).
+`hub migrate` applies goose versions (`goose_db_version`). `00001_baseline` is the Python→Go repair and cannot go down. `00002_skill_usage` is reversible. Round-2 username / skill-slug / a2a_peers repairs are `00003`–`00005`. `00008_drop_python_leftovers` drops unused Python tables and columns; it keeps `hub_blobs`. Later SQL files go in [`server/internal/store/migrations/`](../server/internal/store/migrations/).
 
 ```bash
 DATABASE_URL='postgres://…' bash scripts/hub_migrate.sh
