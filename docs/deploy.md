@@ -7,7 +7,6 @@ The migrate job reads `DATABASE_URL` from Secret Manager (`database-url`). Cloud
 ```
 GitHub PR   ──► GitHub Actions CI (no database, no deploy)
 GitHub main ──► Cloud Build (cloudbuild.yaml) ──► migrate prod DB ──► production Cloud Run
-cloud-builds Pub/Sub ──► email notifier on FAILURE
 ```
 
 ## What runs
@@ -16,14 +15,12 @@ cloud-builds Pub/Sub ──► email notifier on FAILURE
 | --- | --- | --- |
 | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Pull request and `main` | Go tests, SPA build, image builds. No Postgres. |
 | [`cloudbuild.yaml`](../cloudbuild.yaml) | Push to `main` (concurrency 1) | Kaniko build → update+execute `jobos-migrate` → update production service |
-| [`deploy/notifiers/email.yaml`](../deploy/notifiers/email.yaml) | Any Cloud Build `FAILURE` | Email via the `cloud-builds` topic |
 
 ## Secrets
 
 | Name | Who reads it | Used for |
 | --- | --- | --- |
 | `database-url` | Production Hub service + `jobos-migrate` runtime SA | `DATABASE_URL` |
-| `smtp-password` | Notifier service (optional) | Failure email |
 
 Do not put `DATABASE_URL` in GitHub Actions secrets. Cloud Build must **not** have `secretmanager.secretAccessor` on `database-url`. Bind it on the Cloud Run Job and service:
 
@@ -40,12 +37,11 @@ Keep `HUB_PUBLIC_URL` on production (for example `https://ikr.one`).
 Fill project, region, and the live service name from the running Cloud Run service.
 
 1. Artifact Registry Docker repo (for example `jobos`) in the same region as Cloud Run.
-2. Secret Manager: `database-url` (the URL Hub already uses). Optional: `smtp-password`.
+2. Secret Manager: `database-url` (the URL Hub already uses).
 3. Runtime SA for Hub + `jobos-migrate`: `secretmanager.secretAccessor` on `database-url`, Cloud SQL client.
 4. Cloud Build identity for the **`main` trigger only**: Artifact Registry write, `run.admin` on the Hub service and `jobos-migrate`, `roles/iam.serviceAccountUser` on that runtime SA. Concurrent builds **1**. No Secret Manager access to `database-url`.
 5. Cloud Run Job `jobos-migrate`: same image family as Hub, args `migrate`, one task, no retries, timeout a few minutes, `--set-secrets=DATABASE_URL=database-url:latest`, Cloud SQL attachment.
 6. 2nd-gen Cloud Build repository connection, **push to `main` only** → [`cloudbuild.yaml`](../cloudbuild.yaml). Substitutions: `_REGION`, `_SERVICE`, `_MIGRATE_JOB`, `_AR_REPOSITORY`. Do not add a pull-request trigger.
-7. Optional: email notifier from [`deploy/notifiers/email.yaml`](../deploy/notifiers/email.yaml) on `cloud-builds`, filter `FAILURE`.
 
 The production Cloud Build check should be required for `main`.
 
