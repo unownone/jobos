@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -279,6 +279,26 @@ describe("loops page", () => {
     expect(screen.queryByRole("dialog", { name: "Reset to shipped?" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Leave" }));
     expect(screen.queryByRole("dialog", { name: "Edit Find" })).toBeNull();
+  });
+
+  it("zooms the canvas when two pointers pinch apart", async () => {
+    render(
+      <MemoryRouter>
+        <Loops me={{ actor: "ada", role: "admin" }} />
+      </MemoryRouter>,
+    );
+    const stage = await screen.findByTestId("loop-graph");
+    const point = (type: string, pointerId: number, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 40, button: 0 });
+      Object.defineProperty(event, "pointerId", { configurable: true, value: pointerId });
+      stage.dispatchEvent(event);
+    };
+    act(() => {
+      point("pointerdown", 1, 10);
+      point("pointerdown", 2, 110);
+      point("pointermove", 2, 210);
+    });
+    expect(within(stage).getByText("200%")).toBeInTheDocument();
   });
 
   it("saves only the selected lane", async () => {

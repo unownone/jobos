@@ -27,6 +27,29 @@ type Drag = {
   origY: number;
 };
 
+type Point = { x: number; y: number };
+
+type Pinch = {
+  dist: number;
+  midX: number;
+  midY: number;
+  cam: Cam;
+};
+
+function pinchCam(start: Pinch, a: Point, b: Point, rect: DOMRect): Cam {
+  const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  const midX = (a.x + b.x) / 2;
+  const midY = (a.y + b.y) / 2;
+  const scale = clamp(start.cam.scale * (dist / start.dist), 0.12, 2);
+  const wx = (start.midX - rect.left - start.cam.tx) / start.cam.scale;
+  const wy = (start.midY - rect.top - start.cam.ty) / start.cam.scale;
+  return {
+    scale,
+    tx: midX - rect.left - wx * scale,
+    ty: midY - rect.top - wy * scale,
+  };
+}
+
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
@@ -121,6 +144,8 @@ export function LoopGraph({
   const modeRef = useRef(mode);
   const pan = useRef<Pan | null>(null);
   const drag = useRef<Drag | null>(null);
+  const pointers = useRef(new Map<number, Point>());
+  const pinch = useRef<Pinch | null>(null);
   const suppressUntil = useRef(0);
   const [cam, setCam] = useState<Cam>(camRef.current);
   const [panning, setPanning] = useState(false);
@@ -223,11 +248,62 @@ export function LoopGraph({
     commit(fitAll(viewOf(el), nodesRef.current));
   }
 
+  function capturePointer(event: ReactPointerEvent<Element>) {
+    if (typeof event.currentTarget.setPointerCapture !== "function") return;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // jsdom has no pointer capture.
+    }
+  }
+
+  function notePointer(event: { pointerId: number; clientX: number; clientY: number; button?: number }): boolean {
+    if (event.button != null && event.button !== 0 && event.button !== 1) return false;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size < 2) return false;
+    const pts = [...pointers.current.values()];
+    pinch.current = {
+      dist: Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)),
+      midX: (pts[0].x + pts[1].x) / 2,
+      midY: (pts[0].y + pts[1].y) / 2,
+      cam: { ...camRef.current },
+    };
+    pan.current = null;
+    drag.current = null;
+    fittedRef.current = false;
+    return true;
+  }
+
+  function movePointer(event: { pointerId: number; clientX: number; clientY: number }): boolean {
+    if (!pointers.current.has(event.pointerId)) return false;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const active = pinch.current;
+    const el = stageRef.current;
+    if (!active || !el || pointers.current.size < 2) return false;
+    const pts = [...pointers.current.values()];
+    fittedRef.current = false;
+    suppressUntil.current = performance.now() + 80;
+    setPanning(true);
+    commit(pinchCam(active, pts[0], pts[1], el.getBoundingClientRect()));
+    return true;
+  }
+
+  function forgetPointer(pointerId: number) {
+    pointers.current.delete(pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pan.current?.pointer === pointerId) {
+      if (pan.current.moved) suppressUntil.current = performance.now() + 80;
+      pan.current = null;
+    }
+    if (!pan.current && !pinch.current) setPanning(false);
+  }
+
   function onStagePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0 && event.button !== 1) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest(".loop-graph-node, .loop-zoom")) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (target?.closest(".loop-zoom") || target?.closest(".loop-graph-node")) return;
+    capturePointer(event);
+    if (notePointer(event)) return;
     pan.current = {
       pointer: event.pointerId,
       x: event.clientX,
@@ -240,6 +316,7 @@ export function LoopGraph({
   }
 
   function onStagePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (movePointer(event)) return;
     const current = pan.current;
     if (!current || current.pointer !== event.pointerId) return;
     const dx = event.clientX - current.x;
@@ -252,16 +329,16 @@ export function LoopGraph({
   }
 
   function onStagePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
-    if (pan.current?.pointer !== event.pointerId) return;
-    if (pan.current.moved) suppressUntil.current = performance.now() + 80;
-    pan.current = null;
-    setPanning(false);
+    forgetPointer(event.pointerId);
   }
 
   function onNodePointerDown(event: ReactPointerEvent<HTMLButtonElement>, node: RecipeNode) {
-    if (mode !== "edit" || event.button !== 0 || !onMove) return;
+    if (event.button !== 0) return;
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    capturePointer(event);
+    if (notePointer(event)) return;
+    if (mode !== "edit" || !onMove) return;
+    capturePointer(event);
     drag.current = {
       id: node.id,
       pointer: event.pointerId,
@@ -274,8 +351,9 @@ export function LoopGraph({
   }
 
   function onNodePointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (movePointer(event) || !onMove) return;
     const current = drag.current;
-    if (!current || current.pointer !== event.pointerId || !onMove) return;
+    if (!current || current.pointer !== event.pointerId) return;
     const scale = camRef.current.scale || 1;
     if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 3) {
       suppressUntil.current = performance.now() + 80;
@@ -288,6 +366,7 @@ export function LoopGraph({
   }
 
   function onNodePointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
+    forgetPointer(event.pointerId);
     if (drag.current?.pointer === event.pointerId) drag.current = null;
   }
 
