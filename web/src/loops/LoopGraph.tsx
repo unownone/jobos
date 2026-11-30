@@ -1,8 +1,22 @@
-import { useRef, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { findEdge, kindLabel, numberedNodes, portsFor, type Recipe, type RecipeNode } from "./recipe";
 
 const NODE_W = 214;
 const NODE_H = 86;
+
+type Cam = { scale: number; tx: number; ty: number };
+type Size = { w: number; h: number };
+type Frame = { nonce: number; nodeId: string };
+
+type Pan = {
+  pointer: number;
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  scale: number;
+  moved: boolean;
+};
 
 type Drag = {
   id: string;
@@ -13,20 +27,68 @@ type Drag = {
   origY: number;
 };
 
+function clamp(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n));
+}
+
+function fitAll(view: Size, nodes: RecipeNode[]): Cam {
+  if (!nodes.length || view.w < 8 || view.h < 8) return { scale: 1, tx: 48, ty: 48 };
+  const minX = Math.min(...nodes.map((node) => node.x));
+  const minY = Math.min(...nodes.map((node) => node.y));
+  const maxX = Math.max(...nodes.map((node) => node.x + NODE_W));
+  const maxY = Math.max(...nodes.map((node) => node.y + NODE_H));
+  const pad = 28;
+  const scale = Math.min((view.w - pad * 2) / Math.max(1, maxX - minX), (view.h - pad * 2) / Math.max(1, maxY - minY));
+  const s = clamp(scale, 0.08, 1.35);
+  return {
+    scale: s,
+    tx: (view.w - (maxX - minX) * s) / 2 - minX * s,
+    ty: (view.h - (maxY - minY) * s) / 2 - minY * s,
+  };
+}
+
+function frameStart(view: Size, nodes: RecipeNode[], scale: number): Cam {
+  if (!nodes.length || view.w < 8) return { scale: 1, tx: 48, ty: 48 };
+  const minX = Math.min(...nodes.map((node) => node.x));
+  const minY = Math.min(...nodes.map((node) => node.y));
+  return { scale, tx: 64 - minX * scale, ty: 56 - minY * scale };
+}
+
+function frameNode(view: Size, node: RecipeNode, scale: number): Cam {
+  return {
+    scale,
+    tx: view.w / 2 - (node.x + NODE_W / 2) * scale,
+    ty: view.h / 2 - (node.y + NODE_H / 2) * scale,
+  };
+}
+
+function zoomAt(cam: Cam, rect: DOMRect, clientX: number, clientY: number, factor: number): Cam {
+  const scale = clamp(cam.scale * factor, 0.12, 2);
+  const px = clientX - rect.left;
+  const py = clientY - rect.top;
+  const wx = (px - cam.tx) / cam.scale;
+  const wy = (py - cam.ty) / cam.scale;
+  return { scale, tx: px - wx * scale, ty: py - wy * scale };
+}
+
+function worldBox(nodes: RecipeNode[]) {
+  const minX = (nodes.length ? Math.min(...nodes.map((node) => node.x)) : 0) - 1600;
+  const minY = (nodes.length ? Math.min(...nodes.map((node) => node.y)) : 0) - 1600;
+  const maxX = (nodes.length ? Math.max(...nodes.map((node) => node.x + NODE_W)) : 640) + 1600;
+  const maxY = (nodes.length ? Math.max(...nodes.map((node) => node.y + NODE_H)) : 320) + 1600;
+  return { minX, minY, width: maxX - minX, height: maxY - minY };
+}
+
 function portPoint(node: RecipeNode, port: string): { x: number; y: number } {
-  const left = node.x;
-  const top = node.y;
   switch (port) {
     case "in":
-      return { x: left, y: top + 43 };
+      return { x: node.x, y: node.y + 43 };
     case "yes":
-      return { x: left + NODE_W, y: top + 24 };
+      return { x: node.x + NODE_W, y: node.y + 24 };
     case "no":
-      return { x: left + NODE_W, y: top + 62 };
-    case "out":
-      return { x: left + NODE_W, y: top + 43 };
+      return { x: node.x + NODE_W, y: node.y + 62 };
     default:
-      return { x: left + NODE_W, y: top + 43 };
+      return { x: node.x + NODE_W, y: node.y + 43 };
   }
 }
 
@@ -38,21 +100,167 @@ function curve(from: { x: number; y: number }, to: { x: number; y: number }): st
 export function LoopGraph({
   loop,
   selectedId,
+  mode,
+  frame,
   onSelect,
+  onOpen,
   onMove,
 }: {
   loop: Recipe;
   selectedId: string;
+  mode: "snapshot" | "edit";
+  frame?: Frame | null;
   onSelect: (id: string) => void;
-  onMove: (id: string, x: number, y: number) => void;
+  onOpen?: (id: string) => void;
+  onMove?: (id: string, x: number, y: number) => void;
 }) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const camRef = useRef<Cam>({ scale: 1, tx: 48, ty: 48 });
+  const fittedRef = useRef(true);
+  const nodesRef = useRef(loop.nodes);
+  const modeRef = useRef(mode);
+  const pan = useRef<Pan | null>(null);
   const drag = useRef<Drag | null>(null);
-  const numbers = numberedNodes(loop);
-  const width = Math.max(640, ...loop.nodes.map((node) => node.x + NODE_W + 48));
-  const height = Math.max(280, ...loop.nodes.map((node) => node.y + NODE_H + 48));
+  const suppressUntil = useRef(0);
+  const [cam, setCam] = useState<Cam>(camRef.current);
+  const [panning, setPanning] = useState(false);
+  nodesRef.current = loop.nodes;
+  modeRef.current = mode;
 
-  function onPointerDown(event: PointerEvent<HTMLButtonElement>, node: RecipeNode) {
-    if (event.button !== 0) return;
+  function commit(next: Cam) {
+    camRef.current = next;
+    setCam(next);
+  }
+
+  function viewOf(el: HTMLDivElement): Size {
+    return { w: el.clientWidth, h: el.clientHeight };
+  }
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const apply = () => {
+      const view = viewOf(el);
+      if (modeRef.current !== "snapshot" || !fittedRef.current || view.w < 8 || view.h < 8) return;
+      commit(fitAll(view, nodesRef.current));
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const layoutKey = loop.nodes.map((node) => `${node.id}:${node.x}:${node.y}`).join("|");
+
+  useEffect(() => {
+    if (mode !== "snapshot") return;
+    fittedRef.current = true;
+  }, [mode, loop.id]);
+
+  useEffect(() => {
+    if (mode !== "snapshot" || !fittedRef.current) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const view = viewOf(el);
+    if (view.w > 8 && view.h > 8) commit(fitAll(view, nodesRef.current));
+  }, [mode, loop.id, layoutKey]);
+
+  useEffect(() => {
+    if (mode !== "edit") return;
+    const el = stageRef.current;
+    let frames = 0;
+    let raf = 0;
+    const place = () => {
+      frames += 1;
+      if (!el) return;
+      const view = viewOf(el);
+      if ((view.w < 8 || view.h < 8) && frames < 12) {
+        raf = requestAnimationFrame(place);
+        return;
+      }
+      if (view.w < 8 || view.h < 8) return;
+      const node = frame?.nodeId ? nodesRef.current.find((item) => item.id === frame.nodeId) : undefined;
+      commit(node ? frameNode(view, node, 1) : frameStart(view, nodesRef.current, 0.9));
+    };
+    raf = requestAnimationFrame(place);
+    return () => cancelAnimationFrame(raf);
+  }, [mode, loop.id, frame?.nonce]);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      const rect = el.getBoundingClientRect();
+      const zoomGesture = event.ctrlKey || event.metaKey;
+      const fittedSnapshot = modeRef.current === "snapshot" && fittedRef.current;
+      if (!zoomGesture && fittedSnapshot) return;
+      event.preventDefault();
+      if (zoomGesture) {
+        fittedRef.current = false;
+        commit(zoomAt(camRef.current, rect, event.clientX, event.clientY, event.deltaY > 0 ? 0.92 : 1.08));
+        return;
+      }
+      fittedRef.current = false;
+      const current = camRef.current;
+      commit({ ...current, tx: current.tx - event.deltaX, ty: current.ty - event.deltaY });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  function zoomBy(factor: number) {
+    const el = stageRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    fittedRef.current = false;
+    commit(zoomAt(camRef.current, rect, rect.left + rect.width / 2, rect.top + rect.height / 2, factor));
+  }
+
+  function fit() {
+    const el = stageRef.current;
+    if (!el) return;
+    fittedRef.current = mode === "snapshot";
+    commit(fitAll(viewOf(el), nodesRef.current));
+  }
+
+  function onStagePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 && event.button !== 1) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(".loop-graph-node, .loop-zoom")) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pan.current = {
+      pointer: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      tx: camRef.current.tx,
+      ty: camRef.current.ty,
+      scale: camRef.current.scale,
+      moved: false,
+    };
+  }
+
+  function onStagePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = pan.current;
+    if (!current || current.pointer !== event.pointerId) return;
+    const dx = event.clientX - current.x;
+    const dy = event.clientY - current.y;
+    if (!current.moved && Math.hypot(dx, dy) < 4) return;
+    current.moved = true;
+    fittedRef.current = false;
+    setPanning(true);
+    commit({ scale: current.scale, tx: current.tx + dx, ty: current.ty + dy });
+  }
+
+  function onStagePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    if (pan.current?.pointer !== event.pointerId) return;
+    if (pan.current.moved) suppressUntil.current = performance.now() + 80;
+    pan.current = null;
+    setPanning(false);
+  }
+
+  function onNodePointerDown(event: ReactPointerEvent<HTMLButtonElement>, node: RecipeNode) {
+    if (mode !== "edit" || event.button !== 0 || !onMove) return;
+    event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = {
       id: node.id,
@@ -65,34 +273,70 @@ export function LoopGraph({
     onSelect(node.id);
   }
 
-  function onPointerMove(event: PointerEvent<HTMLButtonElement>) {
+  function onNodePointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
     const current = drag.current;
-    if (!current || current.pointer !== event.pointerId) return;
-    const x = Math.max(8, current.origX + (event.clientX - current.startX));
-    const y = Math.max(8, current.origY + (event.clientY - current.startY));
-    onMove(current.id, x, y);
+    if (!current || current.pointer !== event.pointerId || !onMove) return;
+    const scale = camRef.current.scale || 1;
+    if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 3) {
+      suppressUntil.current = performance.now() + 80;
+    }
+    onMove(
+      current.id,
+      Math.round(current.origX + (event.clientX - current.startX) / scale),
+      Math.round(current.origY + (event.clientY - current.startY) / scale),
+    );
   }
 
-  function onPointerUp(event: PointerEvent<HTMLButtonElement>) {
+  function onNodePointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
     if (drag.current?.pointer === event.pointerId) drag.current = null;
   }
 
+  function onNodeClick(node: RecipeNode) {
+    if (performance.now() < suppressUntil.current) return;
+    if (mode === "snapshot") onOpen?.(node.id);
+    else onSelect(node.id);
+  }
+
+  const numbers = numberedNodes(loop);
+  const box = worldBox(loop.nodes);
+  const compact = cam.scale < 0.72;
+  const grid = cam.scale < 0.6 ? 56 : 22;
+  const stageStyle = {
+    backgroundPosition: `${cam.tx}px ${cam.ty}px`,
+    backgroundSize: `${grid * cam.scale}px ${grid * cam.scale}px`,
+    "--node-scale": String(Math.max(cam.scale, 0.05)),
+  } as CSSProperties;
+
   return (
-    <div className="loop-graph" data-testid="loop-graph">
-      <div className="loop-graph-world" style={{ width, height }}>
-        <svg className="loop-graph-edges" width={width} height={height} aria-hidden="true">
+    <div
+      ref={stageRef}
+      className={`loop-stage is-${mode}${panning ? " is-panning" : ""}${compact ? " is-compact" : ""}`}
+      data-testid={mode === "snapshot" ? "loop-graph" : "loop-graph-edit"}
+      style={stageStyle}
+      onPointerDown={onStagePointerDown}
+      onPointerMove={onStagePointerMove}
+      onPointerUp={onStagePointerUp}
+      onPointerCancel={onStagePointerUp}
+    >
+      <div className="loop-graph-world" style={{ transform: `translate(${cam.tx}px, ${cam.ty}px) scale(${cam.scale})` }}>
+        <svg
+          className="loop-graph-edges"
+          width={box.width}
+          height={box.height}
+          viewBox={`${box.minX} ${box.minY} ${box.width} ${box.height}`}
+          style={{ left: box.minX, top: box.minY }}
+          aria-hidden="true"
+        >
           {loop.edges.map((edge) => {
             const from = loop.nodes.find((node) => node.id === edge.from);
             const to = loop.nodes.find((node) => node.id === edge.to);
             if (!from || !to) return null;
-            const a = portPoint(from, edge.port);
-            const b = portPoint(to, "in");
             const back = (numbers.findIndex((node) => node.id === to.id) + 1) < (numbers.findIndex((node) => node.id === from.id) + 1);
             return (
               <path
                 key={edge.id}
                 className={`loop-wire${edge.from === selectedId || edge.to === selectedId ? " is-on" : ""}${back ? " is-back" : ""}`}
-                d={curve(a, b)}
+                d={curve(portPoint(from, edge.port), portPoint(to, "in"))}
               />
             );
           })}
@@ -100,29 +344,29 @@ export function LoopGraph({
         {loop.nodes.map((node) => {
           const n = node.kind === "start" ? 0 : numbers.findIndex((item) => item.id === node.id) + 1;
           const outs = portsFor(node.kind);
+          const sub = node.skill?.slug || node.ui?.tool || node.condition || node.outcome || "";
           return (
             <button
               key={node.id}
               type="button"
-              className={`loop-graph-node${selectedId === node.id ? " is-selected" : ""}${node.disabled ? " is-off" : ""}`}
+              className={`loop-graph-node${selectedId === node.id ? " is-selected" : ""}${node.disabled ? " is-off" : ""}${compact ? " is-compact" : ""}`}
               style={{ left: node.x, top: node.y }}
-              onPointerDown={(event) => onPointerDown(event, node)}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
+              onPointerDown={(event) => onNodePointerDown(event, node)}
+              onPointerMove={onNodePointerMove}
+              onPointerUp={onNodePointerUp}
+              onPointerCancel={onNodePointerUp}
+              onClick={() => onNodeClick(node)}
             >
               <span className="kicker">
                 <span>{node.kind === "start" ? "Start" : `${n}. ${kindLabel(node.kind)}`}</span>
                 {node.optional ? <span>opt</span> : null}
               </span>
               <strong>{node.title}</strong>
-              {(() => {
-                const sub = node.skill?.slug || node.ui?.tool || node.condition || node.outcome || "";
-                if (!sub || sub.trim().toLowerCase() === node.title.trim().toLowerCase()) return null;
-                return <span className="loop-graph-sub muted">{sub}</span>;
-              })()}
-              {outs.includes("yes") ? <span className="loop-port-label yes">YES {findEdge(loop, node.id, "yes") ? "" : "· unwired"}</span> : null}
-              {outs.includes("no") ? <span className="loop-port-label no">NO {findEdge(loop, node.id, "no") ? "" : "· unwired"}</span> : null}
+              {!compact && sub && sub.trim().toLowerCase() !== node.title.trim().toLowerCase() ? (
+                <span className="loop-graph-sub muted">{sub}</span>
+              ) : null}
+              {!compact && outs.includes("yes") ? <span className="loop-port-label yes">YES {findEdge(loop, node.id, "yes") ? "" : "· unwired"}</span> : null}
+              {!compact && outs.includes("no") ? <span className="loop-port-label no">NO {findEdge(loop, node.id, "no") ? "" : "· unwired"}</span> : null}
               <span className="loop-port in" />
               {outs.map((port) => (
                 <span key={port} className={`loop-port ${port}`} />
@@ -131,6 +375,15 @@ export function LoopGraph({
           );
         })}
       </div>
+      <div className="loop-zoom">
+        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.15)}>−</button>
+        <span>{Math.round(cam.scale * 100)}%</span>
+        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.15)}>+</button>
+        <button type="button" onClick={fit}>Fit</button>
+      </div>
+      {mode === "edit" ? (
+        <p className="loop-canvas-hint">Drag empty space to pan. Scroll to move. Pinch or ctrl-scroll to zoom. Drag a step to place it.</p>
+      ) : null}
     </div>
   );
 }

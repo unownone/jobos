@@ -261,18 +261,24 @@ describe("loops page", () => {
     expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
     await screen.findByTestId("loop-graph");
     expect(screen.getAllByRole("button", { name: /evaluate_lane/i }).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Add step" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^Steps/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add step" })).toBeNull();
     expect(screen.getByRole("button", { name: "Download graph JSON" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save fork" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Copy recipe" })).toBeNull();
 
+    await user.click(screen.getByRole("button", { name: "Expand" }));
+    expect(screen.getByRole("dialog", { name: "Edit Find" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add step" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Recipe" }));
     expect(screen.getByRole("button", { name: "Copy recipe" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Reset to shipped" }));
     expect(screen.getByRole("dialog", { name: "Reset to shipped?" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Reset to shipped?" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Leave" }));
+    expect(screen.queryByRole("dialog", { name: "Edit Find" })).toBeNull();
   });
 
   it("saves only the selected lane", async () => {
@@ -283,21 +289,26 @@ describe("loops page", () => {
       </MemoryRouter>,
     );
     await screen.findByTestId("loop-graph");
+    await user.click(screen.getByRole("button", { name: "Expand" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
     const goal = screen.getByDisplayValue("Submit from the packet.");
     await user.clear(goal);
     await user.type(goal, "Submit two jobs.");
     expect(screen.getByRole("button", { name: "Save fork" })).toBeEnabled();
-    expect(screen.getByText("unsaved")).toBeInTheDocument();
+    expect(screen.getAllByText("unsaved").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: "Find" }));
     expect(screen.getByRole("button", { name: "Save fork" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Save fork" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Save this fork?" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Apply" }));
     expect(screen.getByDisplayValue("Submit two jobs.")).toBeInTheDocument();
-    expect(screen.getByText("unsaved")).toBeInTheDocument();
+    expect(screen.getAllByText("unsaved").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Save fork" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Save fork" }));
+    expect(screen.getByRole("dialog", { name: "Save this fork?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Save this fork?" })).toBeNull();
+    expect(screen.getAllByText("unsaved").length).toBeGreaterThan(0);
   });
 });

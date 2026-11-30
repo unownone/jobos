@@ -10,10 +10,10 @@ import {
   blankNode,
   cloneRecipe,
   compileRecipe,
+  type CompiledRecipe,
   findEdge,
   kindLabel,
   normalizeRecipe,
-  numberedNodes,
   portsFor,
   setWire,
   sortNodes,
@@ -43,6 +43,12 @@ function parseTags(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.filter((item): item is string => typeof item === "string");
   if (typeof raw === "string") return raw.split(",").map((item) => item.trim()).filter(Boolean);
   return [];
+}
+
+function statusLabel(loop: Recipe, dirty: boolean): string {
+  if (dirty) return "unsaved";
+  if (loop.shipped === false) return "saved for agents";
+  return "shipped";
 }
 
 function errMessage(err: unknown): string {
@@ -102,6 +108,10 @@ export function LoopEditor() {
   const [booted, setBooted] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null);
   const [pendingImport, setPendingImport] = useState<Recipe | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [frame, setFrame] = useState<{ nonce: number; nodeId: string } | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [showStep, setShowStep] = useState(false);
 
   const loop = loops.find((item) => item.id === lane) || loops[0];
   const savedLoop = saved.find((item) => item.id === lane);
@@ -110,8 +120,6 @@ export function LoopEditor() {
   const selected = nodes.find((node) => node.id === selectedId) || nodes[0];
   const compiled = useMemo(() => (loop ? compileRecipe(loop) : null), [loop]);
   const problems = loop ? validateRecipe(loop) : [];
-  const numbered = loop ? numberedNodes(loop) : [];
-
   useEffect(() => {
     void busy.run("boot", async () => {
       try {
@@ -163,6 +171,40 @@ export function LoopEditor() {
     }).catch((err) => setError(errMessage(err)));
   }
 
+  function openEditor(nodeId = "") {
+    if (nodeId) setSelectedId(nodeId);
+    setFrame({ nonce: Date.now(), nodeId });
+    setShowStep(Boolean(nodeId));
+    setShowAdd(false);
+    setEditing(true);
+  }
+
+  function leaveEditor() {
+    setEditing(false);
+    setShowAdd(false);
+    setShowStep(false);
+  }
+
+  useEffect(() => {
+    if (!editing) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (confirm) {
+        setConfirm(null);
+        setPendingImport(null);
+        return;
+      }
+      leaveEditor();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [editing, confirm]);
+
   function patchSelected(patch: Partial<RecipeNode>) {
     if (!loop || !selected) return;
     patchLoop({
@@ -197,6 +239,8 @@ export function LoopEditor() {
     patchLoop({ ...loop, nodes: [...loop.nodes, node] });
     setSelectedId(id);
     setPane("step");
+    setFrame({ nonce: Date.now(), nodeId: id });
+    setShowStep(true);
   }
 
   function applyConfirm() {
@@ -314,27 +358,49 @@ export function LoopEditor() {
     );
   }
 
+  function switchLane(item: (typeof LANES)[number]) {
+    setLane(item);
+    setPane("step");
+    setFrame({ nonce: Date.now(), nodeId: "" });
+  }
+
+  function renderLanes() {
+    return LANES.map((item) => (
+      <button
+        key={item}
+        type="button"
+        className={lane === item ? undefined : "quiet"}
+        onClick={() => switchLane(item)}
+      >
+        {item === "find" ? "Find" : item === "apply" ? "Apply" : "Outreach"}
+      </button>
+    ));
+  }
+
+  function renderFileActions() {
+    return (
+      <>
+        <PendingButton disabled={!dirty} onClick={() => setConfirm("save")}>Save fork</PendingButton>
+        <PendingButton className="quiet" disabled={!booted || !loop} onClick={() => setConfirm("reset")}>Reset to shipped</PendingButton>
+        <PendingButton className="quiet" disabled={!loop} onClick={downloadGraph}>Download graph JSON</PendingButton>
+        <PendingButton className="quiet" onClick={() => fileRef.current?.click()}>Import graph JSON</PendingButton>
+      </>
+    );
+  }
+
   return (
-    <div className="card-panel" data-testid="loop-editor">
+    <>
+    <div className="card-panel" data-testid="loop-editor" aria-hidden={editing ? true : undefined}>
       <header className="board-head">
         <div>
           <p className="eyebrow">Recipes</p>
           <h2>Loops</h2>
-          <p className="muted">Find, apply, and outreach. Drag the graph to arrange it. Click a step to edit. The agent executes the recipe; this page does not run it.</p>
+          <p className="muted">The canvas is the flow, zoomed out. Expand it to pan, zoom, and edit. The agent executes the recipe; this page does not run it.</p>
         </div>
       </header>
 
       <div className="row board-toolbar">
-        {LANES.map((item) => (
-          <button
-            key={item}
-            type="button"
-            className={lane === item ? undefined : "quiet"}
-            onClick={() => { setLane(item); setPane("step"); }}
-          >
-            {item === "find" ? "Find" : item === "apply" ? "Apply" : "Outreach"}
-          </button>
-        ))}
+        {renderLanes()}
       </div>
       {copied ? <p className="live">{copied}</p> : null}
       {error ? <p className="error">{error}</p> : null}
@@ -351,241 +417,393 @@ export function LoopEditor() {
           <div className="loop-card">
             <div className="loop-head">
               <span>{loop.name.trim().toLowerCase() === loop.lane.trim().toLowerCase() ? loop.name : `${loop.name} · ${loop.lane}`}</span>
-              <span>{dirty ? "unsaved" : loop.shipped === false ? "saved for agents" : "shipped"}</span>
+              <span>{statusLabel(loop, dirty)}</span>
+              <button type="button" onClick={() => openEditor()}>Expand</button>
             </div>
             <LoopGraph
               loop={loop}
+              mode="snapshot"
               selectedId={selected?.id || ""}
-              onSelect={(id) => { setSelectedId(id); setPane("step"); }}
-              onMove={moveNode}
+              onSelect={(id) => setSelectedId(id)}
+              onOpen={openEditor}
             />
-            <div className="loop-notes">
-              <article>
-                <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
-                  <label>
-                    Goal
-                    <input value={loop.goal} onChange={(e) => patchLoop({ ...loop, goal: e.target.value })} />
-                  </label>
-                  {Object.keys(loop.caps).map((key) => (
-                    <label key={key}>
-                      {key}
-                      <input
-                        type="number"
-                        value={loop.caps[key]}
-                        onChange={(e) => patchLoop({ ...loop, caps: { ...loop.caps, [key]: Number(e.target.value) || 0 } })}
-                      />
-                    </label>
-                  ))}
-                  <div>
-                    <span className="field-label">Rules</span>
-                    <ul className="registry-use-list">
-                      {loop.must.map((rule, index) => (
-                        <li key={`${rule}-${index}`}>
-                          {rule}{" "}
-                          <button type="button" className="quiet" onClick={() => patchLoop({ ...loop, must: loop.must.filter((_, i) => i !== index) })}>
-                            Remove
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="row">
-                      <input value={ruleDraft} onChange={(e) => setRuleDraft(e.target.value)} placeholder="Add a rule" />
-                      <button
-                        type="button"
-                        className="quiet"
-                        onClick={() => {
-                          const text = ruleDraft.trim();
-                          if (!text) return;
-                          patchLoop({ ...loop, must: [...loop.must, text] });
-                          setRuleDraft("");
-                        }}
-                      >
-                        Add rule
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              </article>
-            </div>
+            {loop.goal ? <p className="loop-goal">{loop.goal}</p> : null}
           </div>
 
           <div className="row loop-file-actions">
-            <PendingButton disabled={!dirty} onClick={() => setConfirm("save")}>Save fork</PendingButton>
-            <PendingButton className="quiet" disabled={!booted} onClick={() => setConfirm("reset")}>Reset to shipped</PendingButton>
-            <PendingButton className="quiet" disabled={!loop} onClick={downloadGraph}>Download graph JSON</PendingButton>
-            <PendingButton className="quiet" onClick={() => fileRef.current?.click()}>Import graph JSON</PendingButton>
-            <input ref={fileRef} type="file" accept="application/json" hidden onChange={importLoop} />
+            {renderFileActions()}
           </div>
-          <p className="muted small">Save fork writes this lane to the Hub. Agents on this account get it from start_loop. Download graph JSON is the node/edge file.</p>
+          <p className="muted small">Save fork writes this lane to the Hub after you confirm. Expand the canvas to add or edit steps.</p>
+        </>
+      )}
+    </div>
+    {editing && loop ? (
+      <LoopStudio
+        loop={loop}
+        dirty={dirty}
+        lane={lane}
+        laneButtons={renderLanes()}
+        fileActions={renderFileActions()}
+        selected={selected}
+        nodes={nodes}
+        pane={pane}
+        setPane={setPane}
+        compiled={compiled}
+        frame={frame}
+        showAdd={showAdd}
+        showStep={showStep}
+        setShowAdd={setShowAdd}
+        setShowStep={setShowStep}
+        addKind={addKind}
+        setAddKind={setAddKind}
+        addSkill={addSkill}
+        setAddSkill={setAddSkill}
+        skillChoices={skillChoices}
+        skills={skills}
+        ruleDraft={ruleDraft}
+        setRuleDraft={setRuleDraft}
+        copied={copied}
+        problems={problems}
+        onLeave={leaveEditor}
+        onSelect={(id) => { setSelectedId(id); setPane("step"); setShowStep(true); }}
+        onMove={moveNode}
+        onAdd={addStep}
+        onPatchLoop={patchLoop}
+        onPatchSelected={patchSelected}
+        onCopy={() => { void copyRecipe(); }}
+        onDelete={() => setConfirm("delete")}
+      />
+    ) : null}
+    <input ref={fileRef} type="file" accept="application/json" hidden onChange={importLoop} />
+    {confirmDialog}
+    </>
+  );
+}
 
-          <div className="registry-layout">
-            <div className="registry-list-pane">
-              <h3>Steps <span className="muted mono small">{nodes.length}</span></h3>
-              <ul className="registry-list">
-                {nodes.map((node) => (
-                  <li key={node.id} className={selected?.id === node.id ? "is-selected" : undefined}>
-                    <button type="button" className="registry-row-btn" onClick={() => { setSelectedId(node.id); setPane("step"); }}>
-                      <span className="registry-row-title">
-                        <strong>{node.kind === "start" ? "Start" : `${numbered.findIndex((item) => item.id === node.id) + 1}. ${node.title}`}</strong>
-                        {kindLabel(node.kind).toLowerCase() === node.title.trim().toLowerCase() ? null : <span className="muted"> {kindLabel(node.kind)}</span>}
-                      </span>
-                      <span className="registry-row-meta muted" title={node.instruction || node.skill?.slug || node.ui?.tool || node.condition || node.outcome || ""}>
-                        {node.skill?.slug || node.ui?.tool || node.condition || node.outcome || node.instruction || "no instruction"}
-                      </span>
-                      <div className="tag-row">
-                        <span className="tag">{kindLabel(node.kind)}</span>
-                        {node.optional ? <span className="tag">optional</span> : null}
-                        {node.disabled ? <span className="tag">off</span> : null}
-                      </div>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <div className="row board-toolbar">
-                <label className="board-filter">
-                  <span className="sr-only">Kind</span>
-                  <select value={addKind} onChange={(e) => setAddKind(asKind(e.target.value))}>
-                    <option value="task">Task</option>
-                    <option value="skill">Skill</option>
-                    <option value="ui">UI call</option>
-                    <option value="if">If</option>
-                    <option value="end">End</option>
+function LoopStudio({
+  loop,
+  dirty,
+  lane,
+  laneButtons,
+  fileActions,
+  selected,
+  nodes,
+  pane,
+  setPane,
+  compiled,
+  frame,
+  showAdd,
+  showStep,
+  setShowAdd,
+  setShowStep,
+  addKind,
+  setAddKind,
+  addSkill,
+  setAddSkill,
+  skillChoices,
+  skills,
+  ruleDraft,
+  setRuleDraft,
+  copied,
+  problems,
+  onLeave,
+  onSelect,
+  onMove,
+  onAdd,
+  onPatchLoop,
+  onPatchSelected,
+  onCopy,
+  onDelete,
+}: {
+  loop: Recipe;
+  dirty: boolean;
+  lane: (typeof LANES)[number];
+  laneButtons: ReactNode;
+  fileActions: ReactNode;
+  selected: RecipeNode | undefined;
+  nodes: RecipeNode[];
+  pane: "step" | "recipe";
+  setPane: (pane: "step" | "recipe") => void;
+  compiled: CompiledRecipe | null;
+  frame: { nonce: number; nodeId: string } | null;
+  showAdd: boolean;
+  showStep: boolean;
+  setShowAdd: (open: boolean) => void;
+  setShowStep: (open: boolean) => void;
+  addKind: RecipeKind;
+  setAddKind: (kind: RecipeKind) => void;
+  addSkill: string;
+  setAddSkill: (slug: string) => void;
+  skillChoices: SkillOption[];
+  skills: SkillOption[];
+  ruleDraft: string;
+  setRuleDraft: (value: string) => void;
+  copied: string;
+  problems: string[];
+  onLeave: () => void;
+  onSelect: (id: string) => void;
+  onMove: (id: string, x: number, y: number) => void;
+  onAdd: () => void;
+  onPatchLoop: (next: Recipe) => void;
+  onPatchSelected: (patch: Partial<RecipeNode>) => void;
+  onCopy: () => void;
+  onDelete: () => void;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    dialogRef.current?.focus();
+  }, []);
+
+  return createPortal(
+    <div
+      ref={dialogRef}
+      className={`loop-studio${showAdd ? " is-left-open" : ""}${showStep ? " is-right-open" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Edit ${loop.name}`}
+      tabIndex={-1}
+      data-testid="loop-studio"
+    >
+      <header className="loop-studio-bar">
+        <div className="loop-studio-title">
+          <button type="button" className="quiet" onClick={onLeave}>Leave</button>
+          <div>
+            <p className="eyebrow">Edit</p>
+            <strong>{loop.name}</strong>
+            <span className={dirty ? "status" : "muted small"}>{statusLabel(loop, dirty)}</span>
+          </div>
+        </div>
+        <div className="row">
+          {laneButtons}
+          <button
+            type="button"
+            className="quiet loop-dock-toggle"
+            aria-label="Show add panel"
+            aria-expanded={showAdd}
+            onClick={() => { setShowAdd(!showAdd); setShowStep(false); }}
+          >
+            Add
+          </button>
+          <button
+            type="button"
+            className="quiet loop-dock-toggle"
+            aria-label="Show step panel"
+            aria-expanded={showStep}
+            onClick={() => { setShowStep(!showStep); setShowAdd(false); }}
+          >
+            Step
+          </button>
+        </div>
+        <div className="row loop-studio-actions">
+          {fileActions}
+        </div>
+      </header>
+      {copied ? <p className="live loop-studio-note">{copied}</p> : null}
+      {problems.length ? <p className="error loop-studio-note">{problems.join(" · ")}</p> : null}
+      <div className="loop-studio-body">
+        <aside className="loop-dock loop-dock-left" aria-label="Add and recipe">
+          <section className="loop-dock-section">
+            <h3>Add a step</h3>
+            <div className="registry-edit">
+              <label>
+                Kind
+                <select value={addKind} onChange={(e) => setAddKind(asKind(e.target.value))}>
+                  <option value="task">Task</option>
+                  <option value="skill">Skill</option>
+                  <option value="ui">UI call</option>
+                  <option value="if">If</option>
+                  <option value="end">End</option>
+                </select>
+              </label>
+              {addKind === "skill" ? (
+                <label>
+                  Skill
+                  <select value={addSkill} onChange={(e) => setAddSkill(e.target.value)}>
+                    <option value="">registry skill</option>
+                    {skillChoices.map((skill) => (
+                      <option key={skill.id || skill.slug} value={skill.slug}>{skill.slug}</option>
+                    ))}
                   </select>
                 </label>
-                {addKind === "skill" ? (
-                  <label className="board-filter">
-                    <span className="sr-only">Skill</span>
-                    <select value={addSkill} onChange={(e) => setAddSkill(e.target.value)}>
-                      <option value="">registry skill</option>
-                      {skillChoices.map((skill) => (
-                        <option key={skill.id || skill.slug} value={skill.slug}>{skill.slug}</option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
-                <button type="button" onClick={addStep}>Add step</button>
-              </div>
+              ) : null}
+              <button type="button" onClick={onAdd}>Add step</button>
               {!skills.length ? (
                 <p className="muted small">Skill steps can use the registry after <Link className="text-link" to="/admin/skills">Skills</Link> is seeded.</p>
               ) : null}
             </div>
-
-            <div className="registry-detail-pane">
-              <div className="row">
-                <button type="button" className={pane === "step" ? undefined : "quiet"} onClick={() => setPane("step")}>Step</button>
-                <button type="button" className={pane === "recipe" ? undefined : "quiet"} onClick={() => setPane("recipe")}>Recipe</button>
-              </div>
-              {pane === "recipe" && compiled ? (
-                <>
-                  <p className="muted">Compiled instruction for the agent. Not the graph JSON.</p>
-                  <PendingButton disabled={!compiled} onClick={() => { void copyRecipe(); }}>Copy recipe</PendingButton>
-                  <pre className="registry-preview">{compiled.full}</pre>
-                </>
-              ) : selected ? (
-                <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
-                  <h3>{selected.title}</h3>
-                  <p className="muted">{kindLabel(selected.kind)} · {selected.id}</p>
-                  <label>
-                    Title
-                    <input value={selected.title} onChange={(e) => patchSelected({ title: e.target.value })} />
-                  </label>
-                  <label>
-                    Instruction
-                    <textarea rows={6} value={selected.instruction} onChange={(e) => patchSelected({ instruction: e.target.value })} />
-                  </label>
-                  <label>
-                    Override (wins over instruction)
-                    <textarea rows={3} value={selected.override} onChange={(e) => patchSelected({ override: e.target.value })} />
-                  </label>
-                  {selected.kind === "skill" ? (
-                    <>
-                      <label>
-                        Skill slug
-                        <input
-                          value={selected.skill?.slug || ""}
-                          onChange={(e) => patchSelected({ skill: { slug: e.target.value, tag: selected.skill?.tag || LANE_TAG[lane] } })}
-                        />
-                      </label>
-                      <label>
-                        Tag
-                        <input
-                          value={selected.skill?.tag || ""}
-                          onChange={(e) => patchSelected({ skill: { slug: selected.skill?.slug || "", tag: e.target.value } })}
-                        />
-                      </label>
-                    </>
-                  ) : null}
-                  {selected.kind === "ui" ? (
-                    <>
-                      <label>
-                        Tool
-                        <select
-                          value={selected.ui?.tool || ""}
-                          onChange={(e) => {
-                            const pick = UI_TOOLS.find((item) => item.tool === e.target.value);
-                            patchSelected({ ui: { tool: e.target.value, args: pick?.args || selected.ui?.args || "" } });
-                          }}
-                        >
-                          {[selected.ui?.tool, ...UI_TOOLS.map((item) => item.tool)].filter((item, index, all) => item && all.indexOf(item) === index).map((tool) => (
-                            <option key={tool} value={tool}>{tool}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Args
-                        <input value={selected.ui?.args || ""} onChange={(e) => patchSelected({ ui: { tool: selected.ui?.tool || "", args: e.target.value } })} />
-                      </label>
-                    </>
-                  ) : null}
-                  {selected.kind === "if" ? (
-                    <label>
-                      YES when
-                      <input value={selected.condition} onChange={(e) => patchSelected({ condition: e.target.value })} />
-                    </label>
-                  ) : null}
-                  {selected.kind === "end" ? (
-                    <label>
-                      Outcome
-                      <select value={selected.outcome || "done"} onChange={(e) => patchSelected({ outcome: e.target.value })}>
-                        <option value="done">done</option>
-                        <option value="blocked">blocked</option>
-                      </select>
-                    </label>
-                  ) : null}
-                  {portsFor(selected.kind).map((port) => (
-                    <label key={port}>
-                      {port === "out" ? "Then" : port.toUpperCase()}
-                      <select
-                        value={findEdge(loop, selected.id, port)?.to || ""}
-                        onChange={(e) => patchLoop(setWire(loop, selected.id, port, e.target.value))}
-                      >
-                        <option value="">unwired</option>
-                        {nodes.filter((node) => node.id !== selected.id && node.kind !== "start").map((node) => (
-                          <option key={node.id} value={node.id}>{node.title}</option>
-                        ))}
-                      </select>
-                    </label>
+          </section>
+          <section className="loop-dock-section">
+            <h3>Lane</h3>
+            <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
+              <label>
+                Goal
+                <textarea rows={3} value={loop.goal} onChange={(e) => onPatchLoop({ ...loop, goal: e.target.value })} />
+              </label>
+              {Object.keys(loop.caps).map((key) => (
+                <label key={key}>
+                  {key}
+                  <input
+                    type="number"
+                    value={loop.caps[key]}
+                    onChange={(e) => onPatchLoop({ ...loop, caps: { ...loop.caps, [key]: Number(e.target.value) || 0 } })}
+                  />
+                </label>
+              ))}
+              <div>
+                <span className="field-label">Rules</span>
+                <ul className="registry-use-list">
+                  {loop.must.map((rule, index) => (
+                    <li key={`${rule}-${index}`}>
+                      {rule}{" "}
+                      <button type="button" className="quiet" onClick={() => onPatchLoop({ ...loop, must: loop.must.filter((_, i) => i !== index) })}>
+                        Remove
+                      </button>
+                    </li>
                   ))}
-                  <label>
-                    <input type="checkbox" checked={selected.optional} onChange={(e) => patchSelected({ optional: e.target.checked })} />
-                    {" "}Optional
-                  </label>
-                  <label>
-                    <input type="checkbox" checked={selected.disabled} onChange={(e) => patchSelected({ disabled: e.target.checked })} />
-                    {" "}Off
-                  </label>
-                  {selected.kind !== "start" ? (
-                    <button type="button" className="quiet" onClick={() => setConfirm("delete")}>Delete step</button>
-                  ) : null}
-                </form>
-              ) : (
-                <p className="muted">Select a step.</p>
-              )}
-            </div>
+                </ul>
+                <div className="row">
+                  <input value={ruleDraft} onChange={(e) => setRuleDraft(e.target.value)} placeholder="Add a rule" />
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={() => {
+                      const text = ruleDraft.trim();
+                      if (!text) return;
+                      onPatchLoop({ ...loop, must: [...loop.must, text] });
+                      setRuleDraft("");
+                    }}
+                  >
+                    Add rule
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
+        </aside>
+        <div className="loop-studio-canvas">
+          <LoopGraph
+            loop={loop}
+            mode="edit"
+            frame={frame}
+            selectedId={selected?.id || ""}
+            onSelect={onSelect}
+            onMove={onMove}
+          />
+        </div>
+        <aside className="loop-dock loop-dock-right" aria-label="Selected step">
+          <div className="row">
+            <button type="button" className={pane === "step" ? undefined : "quiet"} onClick={() => setPane("step")}>Step</button>
+            <button type="button" className={pane === "recipe" ? undefined : "quiet"} onClick={() => setPane("recipe")}>Recipe</button>
           </div>
-        </>
-      )}
-      {confirmDialog}
-    </div>
+          {pane === "recipe" && compiled ? (
+            <>
+              <p className="muted">Compiled instruction for the agent. This is the text start_loop returns.</p>
+              <PendingButton disabled={!compiled} onClick={onCopy}>Copy recipe</PendingButton>
+              <pre className="registry-preview">{compiled.full}</pre>
+            </>
+          ) : selected ? (
+            <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
+              <h3>{selected.title}</h3>
+              <p className="muted">{kindLabel(selected.kind)} · {selected.id}</p>
+              <label>
+                Title
+                <input value={selected.title} onChange={(e) => onPatchSelected({ title: e.target.value })} />
+              </label>
+              <label>
+                Instruction
+                <textarea rows={5} value={selected.instruction} onChange={(e) => onPatchSelected({ instruction: e.target.value })} />
+              </label>
+              <label>
+                Override (wins over instruction)
+                <textarea rows={3} value={selected.override} onChange={(e) => onPatchSelected({ override: e.target.value })} />
+              </label>
+              {selected.kind === "skill" ? (
+                <>
+                  <label>
+                    Skill slug
+                    <input
+                      value={selected.skill?.slug || ""}
+                      onChange={(e) => onPatchSelected({ skill: { slug: e.target.value, tag: selected.skill?.tag || LANE_TAG[lane] } })}
+                    />
+                  </label>
+                  <label>
+                    Tag
+                    <input
+                      value={selected.skill?.tag || ""}
+                      onChange={(e) => onPatchSelected({ skill: { slug: selected.skill?.slug || "", tag: e.target.value } })}
+                    />
+                  </label>
+                </>
+              ) : null}
+              {selected.kind === "ui" ? (
+                <>
+                  <label>
+                    Tool
+                    <select
+                      value={selected.ui?.tool || ""}
+                      onChange={(e) => {
+                        const pick = UI_TOOLS.find((item) => item.tool === e.target.value);
+                        onPatchSelected({ ui: { tool: e.target.value, args: pick?.args || selected.ui?.args || "" } });
+                      }}
+                    >
+                      {[selected.ui?.tool, ...UI_TOOLS.map((item) => item.tool)].filter((item, index, all) => item && all.indexOf(item) === index).map((tool) => (
+                        <option key={tool} value={tool}>{tool}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Args
+                    <input value={selected.ui?.args || ""} onChange={(e) => onPatchSelected({ ui: { tool: selected.ui?.tool || "", args: e.target.value } })} />
+                  </label>
+                </>
+              ) : null}
+              {selected.kind === "if" ? (
+                <label>
+                  YES when
+                  <input value={selected.condition} onChange={(e) => onPatchSelected({ condition: e.target.value })} />
+                </label>
+              ) : null}
+              {selected.kind === "end" ? (
+                <label>
+                  Outcome
+                  <select value={selected.outcome || "done"} onChange={(e) => onPatchSelected({ outcome: e.target.value })}>
+                    <option value="done">done</option>
+                    <option value="blocked">blocked</option>
+                  </select>
+                </label>
+              ) : null}
+              {portsFor(selected.kind).map((port) => (
+                <label key={port}>
+                  {port === "out" ? "Then" : port.toUpperCase()}
+                  <select
+                    value={findEdge(loop, selected.id, port)?.to || ""}
+                    onChange={(e) => onPatchLoop(setWire(loop, selected.id, port, e.target.value))}
+                  >
+                    <option value="">unwired</option>
+                    {nodes.filter((node) => node.id !== selected.id && node.kind !== "start").map((node) => (
+                      <option key={node.id} value={node.id}>{node.title}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <label className="check">
+                <input type="checkbox" checked={selected.optional} onChange={(e) => onPatchSelected({ optional: e.target.checked })} />
+                Optional
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={selected.disabled} onChange={(e) => onPatchSelected({ disabled: e.target.checked })} />
+                Off
+              </label>
+              {selected.kind !== "start" ? (
+                <button type="button" className="quiet" onClick={onDelete}>Delete step</button>
+              ) : null}
+            </form>
+          ) : (
+            <p className="muted">Select a step on the canvas.</p>
+          )}
+        </aside>
+      </div>
+    </div>,
+    document.body,
   );
 }
