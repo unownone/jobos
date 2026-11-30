@@ -518,7 +518,7 @@ func (m *Memory) AccountCounts(_ context.Context, accountID string) (AccountCoun
 		}
 	}
 	for _, s := range m.skills {
-		if s.Scope == "shared" || s.AccountID == accountID {
+		if SkillVisibleToAccount(s, accountID) {
 			out.Skills++
 		}
 	}
@@ -786,6 +786,17 @@ func (m *Memory) Message(_ context.Context, accountID, id string) (Message, erro
 func (m *Memory) SaveSkill(_ context.Context, s Skill) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	slug := strings.ToLower(strings.TrimSpace(s.Slug))
+	if slug != "" {
+		for id, other := range m.skills {
+			if id == s.ID {
+				continue
+			}
+			if other.AccountID == s.AccountID && other.OwnerID == s.OwnerID && strings.ToLower(other.Slug) == slug {
+				return ErrConflict
+			}
+		}
+	}
 	m.skills[s.ID] = s
 	return nil
 }
@@ -815,11 +826,7 @@ func (m *Memory) ListSkillsFiltered(_ context.Context, f SkillFilter) ([]Skill, 
 	q := strings.ToLower(strings.TrimSpace(f.Query))
 	var out []Skill
 	for _, s := range m.skills {
-		if s.Scope == "shared" {
-			if f.AccountID != "" && s.AccountID != "" && s.AccountID != f.AccountID && s.AccountID != "shared" {
-				continue
-			}
-		} else if s.AccountID != f.AccountID {
+		if !SkillVisibleToAccount(s, f.AccountID) {
 			continue
 		}
 		if f.Scope != "" && s.Scope != f.Scope {
@@ -928,9 +935,11 @@ func (m *Memory) RecordSkillUse(_ context.Context, accountID, skillID, agentUser
 	u.LoadCount++
 	u.LastUsedAt = at
 	m.skillUses[key] = u
-	sk.UseCount++
-	sk.LastUsedAt = at
-	m.skills[skillID] = sk
+	if sk.AccountID == accountID || sk.AccountID == "shared" || sk.AccountID == "" {
+		sk.UseCount++
+		sk.LastUsedAt = at
+		m.skills[skillID] = sk
+	}
 	return nil
 }
 
@@ -942,7 +951,7 @@ func (m *Memory) ListSkillUses(_ context.Context, accountID, skillID string) ([]
 		if u.SkillID != skillID {
 			continue
 		}
-		if accountID != "" && u.AccountID != accountID && u.AccountID != "shared" {
+		if accountID == "" || u.AccountID != accountID {
 			continue
 		}
 		out = append(out, u)
@@ -963,13 +972,22 @@ func (m *Memory) SaveMCP(_ context.Context, item MCP) error {
 func (m *Memory) MCP(_ context.Context, accountID, idOrSlug string) (MCP, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var shared MCP
+	foundShared := false
 	for _, item := range m.mcps {
-		if item.AccountID != accountID && item.AccountID != "shared" {
+		if item.ID != idOrSlug && item.Slug != idOrSlug {
 			continue
 		}
-		if item.ID == idOrSlug || item.Slug == idOrSlug {
+		if item.AccountID == accountID {
 			return item, nil
 		}
+		if item.AccountID == "shared" {
+			shared = item
+			foundShared = true
+		}
+	}
+	if foundShared {
+		return shared, nil
 	}
 	return MCP{}, ErrNotFound
 }

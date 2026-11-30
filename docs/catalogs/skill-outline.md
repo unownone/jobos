@@ -11,8 +11,9 @@ Hardcoded “sources / apply methods / outreach” do not scale. A Workday apply
 | Layer | Who writes | Who reads |
 | --- | --- | --- |
 | GitHub starters (`skills/*/SKILL.md`, `skills/starters/*.yaml`) | humans + maintainer in git | Hub seeder |
-| Shared registry rows (`scope=shared`, `status=approved`) | **maintainer only** after proctor | every bot on that role |
-| Local registry rows (`scope=local`) | the owning bot | **only** that bot |
+| Starter catalog (`account_id=shared`, `scope=shared`, `status=approved`) | Hub seed only. Tenants fork; they do not edit the row | every account, read-only |
+| Account shared rows (`scope=shared`, `status=approved`, caller's `account_id`) | **that account's** maintainer or admin after proctor | bots on that account |
+| Local registry rows (`scope=local`) | the owning user; same-account admin may correct | owner, plus admin and maintainer of that account |
 | Maintainer queue (`skill.record`) | any track may **push** | **only** maintainer / admin **consume** |
 
 Git is not deleted. Airgapped bots still load `skills/`. When `HUB_URL` is set, prefer `GET /api/registry/skills` and `GET /api/registry/mcps`. If you use something outside those tables, register it and add a Hub memory fact — do not treat git lists as the live inventory.
@@ -112,19 +113,19 @@ Auth: session, Bearer / `X-Hub-Key`, or compat role token. Unauthenticated → 4
 
 | Method | Path | Who |
 | --- | --- | --- |
-| GET | `/api/registry/skills` | any user: **shared approved** + **own local**. Query `tag`, `role`, `platform`, `ats`, `url`, `scope` |
-| GET | `/api/registry/skills/{id}` | same visibility |
-| GET | `/api/registry/mcps` | any user: seeded MCP/tool inventory (`skills/lists/` + `mcp.example.json`). Query `status`, `kind`, `role`, `capability`, `platform` |
-| GET | `/api/registry/mcps/{id}` | same; id or slug |
-| POST | `/api/registry/skills` | create **local** draft / mutation |
-| PATCH | `/api/registry/skills/{id}` | owner: local only. Maintainer/admin: shared |
-| POST | `/api/registry/skills/{id}/fork` | copy shared (or own) → new local |
+| GET | `/api/registry/skills` | any user: **approved starters** + **this account's approved shared** + **own local**. Admin and maintainer of the account also see that account's drafts. Query `tag`, `role`, `platform`, `ats`, `url`, `scope` |
+| GET | `/api/registry/skills/{id}` | same visibility. Another account's id is 404 |
+| GET | `/api/registry/mcps` | any user: starter MCP inventory plus this account's MCP rows. No write route |
+| GET | `/api/registry/mcps/{id}` | same; id or slug. Starter `auth` is omitted. Another account's id is 404 |
+| POST | `/api/registry/skills` | create **local** draft / mutation on the caller's account |
+| PATCH | `/api/registry/skills/{id}` | owner: own local. Same-account admin: locals and account-shared. Maintainer: account-shared. Starter catalog: 403, fork instead |
+| POST | `/api/registry/skills/{id}/fork` | copy a visible skill → new local draft on the caller's account. The copy keeps the slug. The same person forking it again is 409 |
 | POST | `/api/registry/recordings` | **any track** submits a recording; enqueues `skill.record` |
 | POST | `/api/memory/items/{id}/move` | author or inspector: move or copy onto another pod |
 | POST | `/api/memory/items/{id}/solidify` | author or maintainer: snapshot a track/common fact into a recording |
-| GET | `/api/registry/recordings` | submitter: own. Maintainer/admin: all |
-| POST | `/api/registry/recordings/{id}/proctor` | **maintainer/admin** after claim: `pass` \| `fail` |
-| POST | `/api/registry/recordings/{id}/promote` | **maintainer/admin**, only after pass |
+| GET | `/api/registry/recordings` | submitter: own, on this account. Maintainer/admin: all on this account. Another account is 404 |
+| POST | `/api/registry/recordings/{id}/proctor` | **maintainer/admin of that account** |
+| POST | `/api/registry/recordings/{id}/promote` | **maintainer/admin of that account**. Publishes the skill inside the account. A starter row is left unchanged |
 | POST | `/api/registry/seed` | maintainer/admin: re-seed GitHub starters + MCP lists (does not overwrite promoted non-github shared slugs) |
 
 Queue kind `skill.record`: produce = every track; consume = **maintenance** and admin only.
