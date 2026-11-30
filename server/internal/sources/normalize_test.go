@@ -384,6 +384,84 @@ func TestNormalizeFixtures(t *testing.T) {
 			},
 		},
 		{
+			name:   "indeed official iso date",
+			source: "indeed",
+			raw:    `{"postedDate":"2026-11-19T00:00:00Z","jobUrl":"https://www.indeed.com/viewjob?jk=1","applyUrl":"https://boards.greenhouse.io/acme/jobs/1","organicApplyStarts":40}`,
+			want: Hit{
+				PostedAt: "2026-11-19T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://boards.greenhouse.io/acme/jobs/1", ListingURL: "https://www.indeed.com/viewjob?jk=1", ATS: "greenhouse",
+			},
+		},
+		{
+			name:   "indeed without an iso date stays unknown",
+			source: "indeed",
+			raw:    `{"jobUrl":"https://www.indeed.com/viewjob?jk=2"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown",
+				ListingURL: "https://www.indeed.com/viewjob?jk=2", ATS: "other",
+			},
+		},
+		{
+			name:   "linkedin relative text",
+			source: "linkedin",
+			raw:    `{"posted_text":"2 days ago","url":"https://www.linkedin.com/jobs/view/1","apply_url":"https://jobs.lever.co/acme/1"}`,
+			want: Hit{
+				DateQuality: "relative_text", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://jobs.lever.co/acme/1", ListingURL: "https://www.linkedin.com/jobs/view/1", ATS: "lever",
+			},
+		},
+		{
+			name:   "hiring cafe does not keep applied_count or invent a date",
+			source: "hiringcafe",
+			raw:    `{"url":"https://hiringcafe.com/jobs/eng","apply_url":"https://boards.greenhouse.io/acme/jobs/3","applied_count":12,"datePosted":"2026-11-01T00:00:00Z"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://boards.greenhouse.io/acme/jobs/3", ListingURL: "https://hiringcafe.com/jobs/eng", ATS: "greenhouse",
+			},
+		},
+		{
+			name:   "weekday direct job link",
+			source: "weekday",
+			raw:    `{"url":"https://jobs.weekday.works/job/1","directJobLink":"https://jobs.ashbyhq.com/acme/1"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://jobs.ashbyhq.com/acme/1", ListingURL: "https://jobs.weekday.works/job/1", ATS: "ashby",
+			},
+		},
+		{
+			name:   "dice postedDate",
+			source: "dice",
+			raw:    `{"postedDate":"2026-11-21T00:00:00Z","detailsPageUrl":"https://www.dice.com/job-detail/abc","easyApply":true}`,
+			want: Hit{
+				PostedAt: "2026-11-21T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://www.dice.com/job-detail/abc", ListingURL: "https://www.dice.com/job-detail/abc", ATS: "other",
+			},
+		},
+		{
+			name:   "reed",
+			source: "reed",
+			raw:    `{"date":"2026-11-22T00:00:00Z","expirationDate":"2026-12-22T00:00:00Z","jobUrl":"https://www.reed.co.uk/jobs/eng/1","minimumSalary":40000,"maximumSalary":50000}`,
+			want: Hit{
+				PostedAt: "2026-11-22T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown", SalaryPresent: true,
+				Pay: "40000-50000 GBP / year", URL: "https://www.reed.co.uk/jobs/eng/1",
+				Deadline: "2026-12-22T00:00:00Z", ATS: "other",
+			},
+		},
+		{
+			name:   "usajobs",
+			source: "usajobs",
+			raw:    `{"MatchedObjectDescriptor":{"PublicationStartDate":"2026-11-23","ApplicationCloseDate":"2026-12-23","PositionURI":"https://www.usajobs.gov/job/1","PositionID":"US-1"}}`,
+			want: Hit{
+				PostedAt: "2026-11-23T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://www.usajobs.gov/job/1", ListingURL: "https://www.usajobs.gov/job/1",
+				ReqID: "US-1", Deadline: "2026-12-23T00:00:00Z", ATS: "other",
+			},
+		},
+		{
 			name:   "unknown source",
 			source: "glassdoor",
 			raw:    `{"date":"2026-11-01T00:00:00Z","url":"https://glassdoor.com/job/1","salary":"est. 100000"}`,

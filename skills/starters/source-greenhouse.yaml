@@ -1,0 +1,38 @@
+slug: source-greenhouse
+name: Greenhouse source
+kind: skill
+role: discovery
+tags: [source, ats, greenhouse]
+platform: greenhouse
+match:
+  ats: [greenhouse]
+  url_patterns:
+    - "boards.greenhouse.io/*"
+    - "job-boards.greenhouse.io/*"
+    - "boards.eu.greenhouse.io/*"
+    - "job-boards.eu.greenhouse.io/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Greenhouse source
+
+  Named-company JSON, before any aggregator. `normalize_hit` source string: `greenhouse_detail`.
+
+  ## Fetch
+
+  - List (discovery only): `GET https://boards-api.greenhouse.io/v1/boards/{token}/jobs`
+  - Detail: `GET https://boards-api.greenhouse.io/v1/boards/{token}/jobs/{id}?questions=true&pay_transparency=true`
+  - EU host `https://boards-api.eu.greenhouse.io` when the careers host is `job-boards.eu.greenhouse.io` or `boards.eu.greenhouse.io`. If the region is unknown, try the US host, then the EU host.
+  - Prefer local `ats-jobs` (`find_company_board`, `list_open_jobs`). Hosted companyfacts.dev stays off the default.
+
+  ## Fields
+
+  Pass one detail object to `normalize_hit`. `first_published` may become `posted_at` with `date_quality: employer_publish`. Never copy `updated_at` into `posted_at`. `application_deadline` is `apply_packet.deadline`. Pay comes from `pay_input_ranges` on that detail. Copy questions and `metadata` as text. Do not invent a visa boolean.
+
+  `updated_at` is an edit. `research.repost` is true only for a new posting id or a new `first_published`.
+
+  ## Hard no
+
+  Applying. POST to Greenhouse's application endpoint. Harvest. Copying `updated_at` into `posted_at`.

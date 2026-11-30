@@ -125,6 +125,20 @@ func adapt(source string, m map[string]any) Hit {
 		return adaptWeWorkRemotely(m)
 	case "workingnomads", "working_nomads":
 		return adaptWorkingNomads(m)
+	case "indeed":
+		return adaptIndeed(m)
+	case "linkedin":
+		return adaptLinkedIn(m)
+	case "hiringcafe":
+		return adaptHiringCafe(m)
+	case "weekday":
+		return adaptWeekday(m)
+	case "dice":
+		return adaptDice(m)
+	case "reed":
+		return adaptReed(m)
+	case "usajobs":
+		return adaptUSAJobs(m)
 	default:
 		return blank()
 	}

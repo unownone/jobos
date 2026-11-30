@@ -1,0 +1,30 @@
+slug: source-remotive
+name: Remotive source
+kind: skill
+role: discovery
+tags: [source, feed, remotive]
+platform: remotive
+match:
+  ats: []
+  url_patterns:
+    - "remotive.com/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # Remotive source
+
+  Tier A remote feed. `normalize_hit` source string: `remotive`.
+
+  ## Fetch
+
+  `GET https://remotive.com/api/remote-jobs`. About four calls a day. More than two a minute gets blocked. The feed is 24 hours late. Pass one job object, not the whole `jobs` array.
+
+  ## Fields
+
+  `publication_date` is `board_published_at` with `date_quality: board_publication`. `posted_at` stays empty. `job_type` is employment type and is often empty. `candidate_required_location` is the real location filter. Credit Remotive, link the Remotive `url`, and keep it on `apply_packet.listing_url`. Do not resubmit the rows to other boards.
+
+  ## Hard no
+
+  Applying. Republishing Remotive rows onto another board. Polling faster than the limit.

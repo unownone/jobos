@@ -449,6 +449,94 @@ func adaptWeWorkRemotely(m map[string]any) Hit {
 	return hit
 }
 
+func adaptIndeed(m map[string]any) Hit {
+	hit := blank()
+	if when, ok := firstISO(m, "datePublished", "postedDate"); ok {
+		hit.PostedAt = when
+		hit.DateQuality = "employer_publish"
+	}
+	hit.URL = firstStr(m, "applyUrl", "apply_url", "url", "link")
+	hit.ListingURL = firstStr(m, "jobUrl", "viewUrl", "url")
+	return hit
+}
+
+func adaptLinkedIn(m map[string]any) Hit {
+	hit := blank()
+	if when, ok := iso(m["posted_at"]); ok {
+		hit.PostedAt = when
+		hit.DateQuality = "employer_publish"
+	} else if str(m, "posted_text") != "" || str(m, "date") != "" {
+		hit.DateQuality = "relative_text"
+	}
+	hit.URL = firstStr(m, "apply_url", "applyUrl")
+	hit.ListingURL = firstStr(m, "url", "listing_url")
+	return hit
+}
+
+func adaptHiringCafe(m map[string]any) Hit {
+	hit := blank()
+	// applied_count is Hiring Cafe users, not the employer's applicants. Leave it out.
+	hit.URL = firstStr(m, "apply_url", "applyUrl")
+	hit.ListingURL = firstStr(m, "url", "listing_url")
+	return hit
+}
+
+func adaptWeekday(m map[string]any) Hit {
+	hit := blank()
+	hit.URL = firstStr(m, "directJobLink", "apply_url")
+	hit.ListingURL = firstStr(m, "url", "listing_url")
+	return hit
+}
+
+func adaptDice(m map[string]any) Hit {
+	hit := blank()
+	if when, ok := iso(m["postedDate"]); ok {
+		hit.PostedAt = when
+		hit.DateQuality = "employer_publish"
+	}
+	hit.URL = firstStr(m, "detailsPageUrl", "url")
+	hit.ListingURL = hit.URL
+	return hit
+}
+
+func adaptReed(m map[string]any) Hit {
+	hit := blank()
+	if when, ok := firstISO(m, "date", "datePosted"); ok {
+		hit.PostedAt = when
+		hit.DateQuality = "employer_publish"
+	}
+	if when, ok := iso(m["expirationDate"]); ok {
+		hit.Deadline = when
+	}
+	hit.URL = firstStr(m, "jobUrl", "url")
+	min, okMin := firstNum(m, "minimumSalary", "minSalary")
+	max, okMax := firstNum(m, "maximumSalary", "maxSalary")
+	if okMin && okMax && (min != 0 || max != 0) {
+		employerPay(&hit, rangePay(min, max, "GBP", "year"))
+	}
+	return hit
+}
+
+func adaptUSAJobs(m map[string]any) Hit {
+	desc := obj(m, "MatchedObjectDescriptor")
+	if desc == nil {
+		desc = m
+	}
+	hit := blank()
+	hit.ATS = "other"
+	if when, ok := firstISO(desc, "PublicationStartDate", "publicationStartDate"); ok {
+		hit.PostedAt = when
+		hit.DateQuality = "employer_publish"
+	}
+	if when, ok := firstISO(desc, "ApplicationCloseDate", "applicationCloseDate"); ok {
+		hit.Deadline = when
+	}
+	hit.ListingURL = firstStr(desc, "PositionURI", "url")
+	hit.URL = firstStr(desc, "ApplyURI", "PositionURI", "url")
+	hit.ReqID = firstStr(desc, "PositionID", "req_id")
+	return hit
+}
+
 func adaptWorkingNomads(m map[string]any) Hit {
 	hit := blank()
 	if when, ok := iso(m["pub_date"]); ok {

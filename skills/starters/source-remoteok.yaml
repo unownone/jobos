@@ -18,15 +18,16 @@ body: |
 
   # RemoteOK source
 
-  Public feed: `GET https://remoteok.com/api`.
+  Tier A remote feed. `normalize_hit` source string: `remoteok`.
 
-  ## Steps
+  ## Fetch
 
-  1. Fetch the API. Filter by candidate titles / tags.
-  2. Credit RemoteOK. Store the original job URL, not only the RemoteOK card.
-  3. Dedup. Packet. Ids: `remoteok__{id}`.
-  4. Same API for every cycle.
+  `GET https://remoteok.com/api`. Skip the leading legal object. Pass one job object, not the array. The public feed is about 24 hours behind.
+
+  ## Fields
+
+  `epoch` or `date` is the board clock until a live legal header says otherwise (`date_quality: board_publication`, `posted_at` empty). Keep the RemoteOK `url` as `listing_url` and `apply_url` as the packet URL. Credit RemoteOK. Do not republish the rows as another board.
 
   ## Hard no
 
-  Applying. Ignoring the original apply URL.
+  Applying. Sending the legal object to `normalize_hit` and treating it as a job. Dropping `apply_url`.

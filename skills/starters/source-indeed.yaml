@@ -9,7 +9,7 @@ match:
   url_patterns:
     - "*.indeed.com/*"
     - "indeed.com/*"
-  apply_kind: [ats, unknown]
+  apply_kind: [ats, indeed, unknown]
 reproducible: true
 inputs: [candidate, query]
 outputs: [job, apply_packet]
@@ -18,20 +18,16 @@ body: |
 
   # Indeed source
 
-  Search and packet. Do not apply.
+  Tier C. If the OAuth session is missing, skip the MCP and say so, then use the human's browser on public Indeed search. Do not scrape.
 
-  ## Match
+  ## Fetch
 
-  Indeed job search and job detail URLs. Official Indeed MCP when authenticated; else public job URLs.
+  Official MCP `https://mcp.indeed.com/claude/mcp`, tools `search_jobs` and `get_job_details`. No applicant-count tool.
 
-  ## Steps
+  ## Fields
 
-  1. Search with candidate titles. Prefer Indeed MCP Job Search + Job Detail.
-  2. Store the job detail URL and the employer apply URL when present.
-  3. Dedup. Create the job row. Enrich with deep-research if shortlisting.
-  4. Write apply_packet with the employer URL, not only the Indeed card.
-  5. Stop. Easy Apply / apply on Indeed is the apply role.
+  `normalize_hit` source string: `indeed`. Pass one job object. An ISO `postedDate` or `datePublished` may become `posted_at`. Anything else stays `date_quality: unknown`. `applyUrl` is the packet URL. `jobUrl` is `listing_url`. Do not store `organicApplyStarts`. JobSpy's `date_posted` is the day the job was added to Indeed, so it is not an employer publish time.
 
   ## Hard no
 
-  Submitting on Indeed. Inventing an unofficial scraper MCP.
+  Submitting on Indeed during find. JobSpy and `mcp-jobspy`. Inventing an applicant count.

@@ -62,9 +62,44 @@
         "outreach": { "type": "string" }
       }
     },
-    "apply_packet": { "type": "object" },
+    "ats": {
+      "type": "string",
+      "description": "Host from apply_packet.ats: greenhouse, lever, ashby, workday, workable, smartrecruiters, recruitee, teamtailor, pinpoint, gem, breezy, personio, bamboohr, rippling, eightfold, or other."
+    },
+    "apply_packet": {
+      "type": "object",
+      "description": "See handoffs/apply-packet.md and docs/catalogs/discovery-rules.md.",
+      "properties": {
+        "url": { "type": "string", "description": "Employer or hosted apply URL. Apply opens this. Do not POST Greenhouse or Lever's keyed apply endpoint." },
+        "listing_url": { "type": "string", "description": "Board page when attribution requires it. Keep both for Remotive, Himalayas, RemoteOK, We Work Remotely, and Jobicy." },
+        "ats": { "type": "string" },
+        "req_id": { "type": "string" },
+        "deadline": { "type": "string", "description": "Greenhouse application_deadline or Himalayas expiryDate. schema.org validThrough is expiry, not posted_at." },
+        "do_not_apply_yet": { "type": "boolean" }
+      }
+    },
     "outreach_packet": { "type": "object" },
-    "research": { "type": "object" },
+    "research": {
+      "type": "object",
+      "description": "Decision fields. normalize_hit fills these. Contract: docs/catalogs/discovery-rules.md.",
+      "properties": {
+        "date_quality": {
+          "type": "string",
+          "enum": ["employer_publish", "board_publication", "last_updated", "relative_text", "unknown"]
+        },
+        "board_published_at": { "type": "string", "description": "A real board clock that is not the employer's publish time." },
+        "employment_type": { "type": "string", "description": "The feed's own string, or unknown." },
+        "workplace": {
+          "type": "string",
+          "enum": ["on-site", "remote", "hybrid", "unspecified", "unknown"],
+          "description": "Lever's official value is on-site, with the hyphen. isRemote is not the workplace."
+        },
+        "salary_present": { "type": "boolean", "description": "True only for an employer-stated range. Glassdoor est. stays false." },
+        "applicant_count_text": { "type": "string" },
+        "applicant_count_source": { "type": "string" },
+        "repost": { "type": "boolean", "description": "True only for a LinkedIn Reposted label, a new Greenhouse or Lever posting id, or a new first_published." }
+      }
+    },
     "proof": { "type": "object" },
     "conflicts": { "type": "array" },
     "notes": { "type": "string" },
@@ -80,7 +115,7 @@
     "description": { "type": "string", "description": "Full job description from the posting. Empty if unknown." },
     "expectations": { "type": "string", "description": "What the posting says it expects (requirements, must-haves). Empty if unknown." },
     "pay": { "type": "string", "description": "Compensation as the posting states it. Empty if none mentioned." },
-    "posted_at": { "type": "string", "description": "When the employer posted the role (ISO-8601). Distinct from created_at (when we found it)." },
+    "posted_at": { "type": "string", "description": "ISO-8601 only when research.date_quality is employer_publish. Empty for board clocks, last-updated times, relative text, and unknown. Distinct from created_at." },
     "created_at": { "type": "string" },
     "updated_at": { "type": "string" }
   }

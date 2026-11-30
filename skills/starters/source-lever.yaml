@@ -1,0 +1,33 @@
+slug: source-lever
+name: Lever source
+kind: skill
+role: discovery
+tags: [source, ats, lever]
+platform: lever
+match:
+  ats: [lever]
+  url_patterns:
+    - "jobs.lever.co/*"
+    - "jobs.eu.lever.co/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Lever source
+
+  Named-company JSON, before any aggregator. `normalize_hit` source string: `lever_posting`.
+
+  ## Fetch
+
+  - `GET https://api.lever.co/v0/postings/{site}?mode=json`
+  - `GET https://api.eu.lever.co/v0/postings/{site}` when the board is `jobs.eu.lever.co`
+  - Or local `ats-jobs` (`find_company_board`, `list_open_jobs`).
+
+  ## Fields
+
+  Pass one posting object to `normalize_hit`. `workplaceType` is `unspecified`, `on-site`, `remote`, or `hybrid`. `salaryRange` is optional. `applyUrl` is the packet URL. `createdAt` is undocumented: a 13-digit value is milliseconds and may become `posted_at`; any other integer stays `date_quality: unknown`. No applicant count. No custom questions on this API. The questions are on the hosted form. Apply stops if a required answer is not in the profile.
+
+  ## Hard no
+
+  Applying. Lever's keyed apply POST (it returns 429 above two requests a second). Inventing an applicant count.

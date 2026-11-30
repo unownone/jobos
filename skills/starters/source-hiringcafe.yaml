@@ -18,14 +18,16 @@ body: |
 
   # Hiring Cafe source
 
-  Aggregated career pages. Public `/jobs/{slug}` via browser, Exa crawl, or WebFetch.
+  Tier D browser. `normalize_hit` source string: `hiringcafe`.
 
-  ## Steps
+  ## Fetch
 
-  1. Query for candidate titles. If Cloudflare 403, Exa crawl / WebFetch the same URL.
-  2. Always store employer `apply_url` when present, not only the Hiring Cafe card.
-  3. Dedup against other boards. Packet. Ids: `hiringcafe__{slug}`.
+  Public `https://hiringcafe.com/jobs/{slug}` in the human's browser. On HTTP 403, write `blocked` and do not invent listings. Do not add an Apify actor.
+
+  ## Fields
+
+  Pass one object with `url` (the Hiring Cafe card) and `apply_url` (the employer link). `normalize_hit` leaves `posted_at` empty. `applied_count` counts Hiring Cafe users, not the employer's applicants. Do not store it. Do not store `0`. Open the employer page before shortlisting, then use that employer's tier A or B rule for the date.
 
   ## Hard no
 
-  Applying from the card. Treating Hiring Cafe as the ATS.
+  Applying from the card. Treating Hiring Cafe as the ATS. Inventing listings after a 403.
