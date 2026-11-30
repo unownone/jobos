@@ -6,14 +6,14 @@ jobOS is the job harness. Agents curl `$HUB_URL/llms.txt` and `$HUB_URL/agents.t
 
 ## Preferred path
 
-One agent, connected with MCP. The human is the admin: they observe, steer, and pick lanes. The agent is not locked to a single track.
+One agent, connected with MCP. The human is the admin: they observe and steer. The agent is not locked to a single track. A vague ask is the trigger. `route_ask` picks the lane. The agent asks only when `route_ask` says `ask_user`, or a capability or onboarding fact is missing.
 
 1. Admin logs in and opens `/connect`.
 2. They add `{origin}/mcp` to their AI. The AI starts OAuth. The admin approves. Refresh keeps the connection up.
-3. The human says get started, find jobs, apply jobs, or outreach jobs.
-4. The agent asks which lanes this session should run and stores them on the agent session. jobOS does not pick the lanes.
-5. The agent reports whether it has a browser and an email connection, then evaluates the lane. Find and apply stop without a browser. Outreach stops without email.
-6. The agent starts a loop and keeps asking for the next step until the loop is done or blocked.
+3. On the human's message, the agent calls `route_ask` with `{text}` before hunting, applying, or emailing. It returns `lane` (`find` | `apply` | `outreach` | `""`), `enter_loop`, `ask_user`, `specific`, `question`, `skills_now` (one slug), `skills_later`, `mcps` (`[{slug, when, required, ask}]`), and `instruction`. The human does not have to say "start the loop."
+4. `enter_loop` true: do not ask which loop. `report_capabilities` if needed, `set_session_lanes` to include that lane, `evaluate_lane`, `start_loop`. "hey find me jobs", "get started", "search for roles", and "I need a job" enter find with no question. "apply to these" enters apply. "reach out to the hiring manager" enters outreach. If several lanes are named, the one that appears first in the text wins. `ask_user` true (hi, thanks, or text that is not a job ask): ask the question `route_ask` returns — which of find, apply, or outreach — and wait. Do not pick for them. `ask_session_lanes` only then. `specific` true (list jobs, update job, read a skill): use that tool. Do not start a loop.
+5. Find and apply need a browser. Outreach needs a mailbox. If `evaluate_lane` returns `can` false, tell the human the missing thing and stop that lane. That question is allowed. Asking "should I start the find loop?" is not. If the candidate is not onboarded, stop and tell them to finish `/onboarding`. Do not invent a candidate.
+6. Execute the recipe. `read_skill` only `skills_now` at the start (find: `job-discovery`, apply: `job-apply`, outreach: `job-outreach`). Load a `skills_later` skill only when that recipe step says so (catalog, deep-research, playwright-cli, draft-outreach). Then `record_use`. Do not load the other lanes' skills. Call `list_mcps` / `get_mcp`. Find uses Indeed when it is adopted; if it needs a login, ask, then keep searching public pages. Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF. Apply has no extra MCP; it needs the browser. If a step needs a human answer (captcha, work auth, OTP, send-or-not), ask. Do not guess. `next_loop` with `running`, `done`, or `blocked`. `end_loop` when finished. `end_loop` returns `nudge`. Tell the human that one next step. Do not start it until they say so. Find finished nudges apply. Apply finished nudges outreach. Outreach finished nudges find, or apply if packets are still open. Blocked: ask for the missing piece; the nudge says what to do next (find if nothing to apply or nobody to write). Easy Apply stays off during find.
 
 Details: [`docs/job-hub/agent-flow.md`](job-hub/agent-flow.md). The older invite and role API still works. New sessions should use MCP.
 

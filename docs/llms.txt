@@ -12,9 +12,15 @@ Repo: https://github.com/unownone/jobos
 
 Connect the AI at {{HUB_URL}}/mcp. The server answers 401 until OAuth completes. Refresh tokens keep it connected.
 
-The human says: get started, find jobs, apply jobs, or outreach jobs.
+On the human's message, call route_ask with {text} before hunting, applying, or emailing. It returns lane (find|apply|outreach|""), enter_loop, ask_user, specific, question, skills_now (one slug), skills_later, mcps [{slug, when, required, ask}], and instruction. A vague ask starts the matching loop. The human does not have to say "start the loop."
 
-The agent asks which lanes this session runs, stores them, and checks that it can actually do the work. Find and apply need a browser. Outreach needs email. Then it loops without waiting for another prompt.
+enter_loop true: do not ask which loop. report_capabilities if needed, set_session_lanes to include that lane, evaluate_lane, start_loop. "hey find me jobs", "get started", "search for roles", and "I need a job" enter find with no question. "apply to these" enters apply. "reach out to the hiring manager" enters outreach. If several lanes are named, the one that appears first in the text wins. ask_user true (hi, thanks, or text that is not a job ask): ask the question route_ask returns — which of find, apply, or outreach — and wait. Do not pick for them. ask_session_lanes only then. specific true (list jobs, update job, read a skill): use that tool. Do not start a loop.
+
+Find and apply need a browser. Outreach needs a mailbox. If evaluate_lane returns can false, tell the human the missing thing and stop that lane. That question is allowed. Asking "should I start the find loop?" is not. If the candidate is not onboarded, stop and tell them to finish /onboarding. Do not invent a candidate.
+
+read_skill only skills_now at the start (find: job-discovery, apply: job-apply, outreach: job-outreach). Load a skills_later skill only when that recipe step says so (catalog, deep-research, playwright-cli, draft-outreach). Then record_use. Do not load the other lanes' skills. Call list_mcps / get_mcp. Find uses Indeed when it is adopted; if it needs a login, ask, then keep searching public pages. Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF. Apply has no extra MCP; it needs the browser. If a step needs a human answer (captcha, work auth, OTP, send-or-not), ask. Do not guess.
+
+Execute the recipe. next_loop with running, done, or blocked. end_loop when finished. end_loop returns nudge. Tell the human that one next step. Do not start it until they say so. Find finished nudges apply. Apply finished nudges outreach. Outreach finished nudges find, or apply if packets are still open. Blocked: ask for the missing piece; the nudge says what to do next (find if nothing to apply or nobody to write). Easy Apply stays off during find.
 
 Humans watch /connect and leave steers. Signup creates the first admin and then closes. No team directory is required for this path. Logged-out /connect redirects to /login.
 
