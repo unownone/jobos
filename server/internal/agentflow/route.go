@@ -75,6 +75,8 @@ type UseSkill struct {
 var (
 	specificCmd = regexp.MustCompile(`\b(?:update|patch|delete|pause|resume|stop|show|list|read|export|import)\b.{0,40}\b(?:jobs?|skills?|mcp|memory|candidate|resume|invites?)\b`)
 	specificGet = regexp.MustCompile(`\bget\s+(?:jobs?|skills?|mcp|resume|candidate)\b`)
+	negWord     = regexp.MustCompile(`\b(?:don t|dont|do not|never|stop)\b`)
+	cmdVerb     = regexp.MustCompile(`\b(?:update|patch|delete|pause|resume|stop|show|list|read|export|import|get)\b`)
 
 	findVerb   = regexp.MustCompile(`\b(?:search for|look for|looking for|discover|shortlist|source|find)\b`)
 	findNoun   = regexp.MustCompile(`\b(?:jobs?|roles?|work|openings?|positions?)\b`)
@@ -107,7 +109,15 @@ func RouteAsk(text string) AskDecision {
 	if isGreeting(norm) {
 		return askDecision()
 	}
-	if specificCmd.MatchString(norm) || specificGet.MatchString(norm) {
+	if forbidden, specific := classifySpecific(norm); forbidden || specific {
+		if forbidden {
+			return AskDecision{
+				SkillsNow:   []string{},
+				SkillsLater: []string{},
+				MCPs:        []MCPNeed{},
+				Instruction: "The human forbade the action. The agent must not call the tool.",
+			}
+		}
 		return AskDecision{
 			Specific:    true,
 			SkillsNow:   []string{},
@@ -123,6 +133,65 @@ func RouteAsk(text string) AskDecision {
 		return enterDecision(LaneFind)
 	}
 	return askDecision()
+}
+
+// classifySpecific reports whether a tool command is present.
+// A negation that scopes over every match (don't, dont, do not, never, stop, or a leading no)
+// is a denial, not an instruction to call the tool.
+func classifySpecific(text string) (forbidden, specific bool) {
+	var spans [][]int
+	for _, re := range []*regexp.Regexp{specificCmd, specificGet} {
+		spans = append(spans, re.FindAllStringIndex(text, -1)...)
+	}
+	if len(spans) == 0 {
+		return false, false
+	}
+	leadingNo := text == "no" || strings.HasPrefix(text, "no ")
+	for _, span := range spans {
+		at := span[0]
+		if leadingNo || negationScopes(text, at) || stopNegatesCommand(text, at, span[1]) {
+			forbidden = true
+			continue
+		}
+		specific = true
+	}
+	if specific {
+		return false, true
+	}
+	return forbidden, false
+}
+
+func negationScopes(text string, verbAt int) bool {
+	from := verbAt - nearWindow
+	if from < 0 {
+		from = 0
+	}
+	segment := text[from:verbAt]
+	cut := 0
+	for _, br := range []string{" then ", " but "} {
+		if i := strings.LastIndex(segment, br); i >= 0 && i+len(br) > cut {
+			cut = i + len(br)
+		}
+	}
+	return negWord.MatchString(segment[cut:])
+}
+
+// stopNegatesCommand is true when this match's verb is "stop" and a later command
+// verb sits in the same match. "stop job" stays a command. "stop delete job" does not.
+func stopNegatesCommand(text string, verbAt, end int) bool {
+	if !strings.HasPrefix(text[verbAt:], "stop") {
+		return false
+	}
+	rest := text[verbAt+len("stop") : end]
+	for i, word := range strings.Fields(rest) {
+		if i >= 4 {
+			break
+		}
+		if word != "stop" && cmdVerb.MatchString(word) {
+			return true
+		}
+	}
+	return false
 }
 
 func askDecision() AskDecision {

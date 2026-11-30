@@ -59,6 +59,43 @@ func TestRouteAskPhrases(t *testing.T) {
 	}
 }
 
+func TestRouteAskHonorsNegation(t *testing.T) {
+	tests := []struct {
+		text     string
+		specific bool
+	}{
+		{"don't delete job abc", false},
+		{"do not update job abc", false},
+		{"delete job abc", true},
+		{"dont delete job abc", false},
+		{"Don't delete job abc", false},
+		{"never delete job abc", false},
+		{"no delete job abc", false},
+		{"stop delete job abc", false},
+		{"stop job abc", true},
+		{"please don't delete job abc", false},
+	}
+	for _, tc := range tests {
+		got := RouteAsk(tc.text)
+		if got.Specific != tc.specific || got.EnterLoop {
+			t.Fatalf("%q specific=%v enter=%v (%#v)", tc.text, got.Specific, got.EnterLoop, got)
+		}
+		if tc.specific {
+			if !strings.Contains(got.Instruction, "Use the matching tool") {
+				t.Fatalf("%q instruction %q", tc.text, got.Instruction)
+			}
+			continue
+		}
+		if got.AskUser {
+			t.Fatalf("%q should not ask which loop (%#v)", tc.text, got)
+		}
+		lower := strings.ToLower(got.Instruction)
+		if !strings.Contains(lower, "forbade") || !strings.Contains(lower, "must not call the tool") {
+			t.Fatalf("%q instruction %q", tc.text, got.Instruction)
+		}
+	}
+}
+
 func TestRouteAskEdges(t *testing.T) {
 	cases := []struct {
 		text     string

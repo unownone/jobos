@@ -78,8 +78,9 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 	if !ok || loop.SessionID != session.ID {
 		return nil, errString("loop not found")
 	}
-	// Nudge from the status before this call overwrites it. running and awaiting_skillify count as done.
-	nudge := agentflow.EndNudge(loop.Lane, loop.Status)
+	// Nudge from the outcome saved before skillify. A bare awaiting_skillify status
+	// would look done and send a blocked apply loop on to outreach.
+	nudge := agentflow.EndNudge(loop.Lane, nudgeOutcome(loop))
 	if answers, ok := args["answers"].([]any); ok && loop.Status == "awaiting_skillify" {
 		s.applySkillifyAnswers(c, grant, loop, answers)
 		loop, _ = s.flow().LoopByID(loop.ID)
@@ -98,6 +99,7 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 		s.flow().SaveLoop(loop)
 		return gin.H{"loop": loop, "status": "ended", "nudge": nudge}, nil
 	}
+	rememberEndOutcome(&loop)
 	loop.Status = "awaiting_skillify"
 	loop.AskUser = gin.H{"via": "native_question", "questions": questions}
 	s.flow().SaveLoop(loop)
@@ -105,6 +107,22 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 		"loop": loop, "status": "awaiting_skillify", "ask_user": loop.AskUser, "nudge": nudge,
 		"instruction": "Ask the human each question with this client's native question UI. Do not answer for them. Then call end_loop with answers: [{id, yes}].",
 	}, nil
+}
+
+// nudgeOutcome is the status EndNudge should see. Skillify questions replace
+// the status with awaiting_skillify; the saved outcome is the one that counts.
+func nudgeOutcome(loop agentflow.Loop) string {
+	if loop.Status == "awaiting_skillify" && loop.EndOutcome != "" {
+		return loop.EndOutcome
+	}
+	return loop.Status
+}
+
+func rememberEndOutcome(loop *agentflow.Loop) {
+	switch loop.Status {
+	case "blocked", "done", "running":
+		loop.EndOutcome = loop.Status
+	}
 }
 
 func (s *Server) skillifyQuestions(c *gin.Context, p principal, loop agentflow.Loop) []gin.H {

@@ -151,6 +151,87 @@ func TestRouteAskHTTPLoop(t *testing.T) {
 	}
 }
 
+func TestBlockedApplySkillifyKeepsBlockedNudge(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"skillifyblock","password":"long-enough"}`, "")
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	res.Body.Close()
+	created := postJSON(t, client, ts.URL+"/api/jobs", `{"company":"Obscura","title":"Engineer","status":"apply_ready","ats":"obscura-board","apply_url":"https://example.com/obscura"}`, csrf)
+	if created.StatusCode != 201 {
+		t.Fatalf("create job %d %s", created.StatusCode, readBody(created))
+	}
+	created.Body.Close()
+
+	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
+	_ = mcpToolText(t, ts.URL, access, session, 40, "set_session_lanes", `{"lanes":["apply"]}`)
+	_ = mcpToolText(t, ts.URL, access, session, 41, "report_capabilities", `{"browser":true,"email":false}`)
+	start := mcpToolText(t, ts.URL, access, session, 42, "start_loop", `{"lane":"apply"}`)
+	var started struct {
+		LoopID string `json:"loop_id"`
+	}
+	if err := json.Unmarshal([]byte(start), &started); err != nil || started.LoopID == "" {
+		t.Fatalf("start_loop %s", start)
+	}
+	_ = mcpToolText(t, ts.URL, access, session, 43, "next_loop", `{"loop_id":"`+started.LoopID+`","status":"blocked","note":"work auth answer missing","memory_report":{"nothing_new":true,"reason":"blocked on work auth"}}`)
+
+	askedText := mcpToolText(t, ts.URL, access, session, 44, "end_loop", `{"loop_id":"`+started.LoopID+`"}`)
+	var asked struct {
+		Status string `json:"status"`
+		Loop   struct {
+			Status     string `json:"status"`
+			EndOutcome string `json:"end_outcome"`
+		} `json:"loop"`
+		AskUser struct {
+			Questions []struct {
+				ID string `json:"id"`
+			} `json:"questions"`
+		} `json:"ask_user"`
+	}
+	if err := json.Unmarshal([]byte(askedText), &asked); err != nil {
+		t.Fatalf("end_loop ask %s", askedText)
+	}
+	if asked.Status != "awaiting_skillify" || asked.Loop.EndOutcome != "blocked" {
+		t.Fatalf("skillify ask status=%q outcome=%q %s", asked.Status, asked.Loop.EndOutcome, askedText)
+	}
+	if len(asked.AskUser.Questions) == 0 || asked.AskUser.Questions[0].ID != "portal:obscura-board" {
+		t.Fatalf("questions %#v", asked.AskUser.Questions)
+	}
+
+	ended := mcpToolText(t, ts.URL, access, session, 45, "end_loop", `{"loop_id":"`+started.LoopID+`","answers":[{"id":"portal:obscura-board","yes":false}]}`)
+	var finish struct {
+		Status string `json:"status"`
+		Nudge  struct {
+			Lane        string `json:"lane"`
+			Prompt      string `json:"prompt"`
+			Instruction string `json:"instruction"`
+		} `json:"nudge"`
+		Loop struct {
+			EndOutcome string `json:"end_outcome"`
+		} `json:"loop"`
+	}
+	if err := json.Unmarshal([]byte(ended), &finish); err != nil {
+		t.Fatalf("end_loop answers %s", ended)
+	}
+	if finish.Status != "ended" || finish.Loop.EndOutcome != "blocked" {
+		t.Fatalf("ended %#v %s", finish, ended)
+	}
+	if finish.Nudge.Lane != "find" {
+		t.Fatalf("blocked apply nudged %q, want find: %#v", finish.Nudge.Lane, finish.Nudge)
+	}
+	blob := finish.Nudge.Prompt + " " + finish.Nudge.Instruction
+	if !strings.Contains(finish.Nudge.Instruction, "nudge find") || !strings.Contains(blob, "ask for that") {
+		t.Fatalf("blocked guidance missing in %#v", finish.Nudge)
+	}
+	if strings.Contains(blob, "Next is outreach") || strings.Contains(blob, "Next lane is outreach") {
+		t.Fatalf("finished-apply nudge %#v", finish.Nudge)
+	}
+}
+
 func TestRouteAskReadOnlyAnnotation(t *testing.T) {
 	found := false
 	for _, tool := range annotateTools(toolCatalog()) {
