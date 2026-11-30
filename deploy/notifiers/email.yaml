@@ -1,0 +1,24 @@
+# Cloud Build email notifier. Subscribe this to the cloud-builds Pub/Sub topic.
+# SMTP password lives in Secret Manager (smtp-password). No database URL here.
+#
+# Deploy with the Google Cloud Build notifiers email image; see docs/deploy.md.
+
+apiVersion: cloud-build-notifiers/v1
+kind: EmailNotifier
+metadata:
+  name: jobos-build-failure
+spec:
+  notification:
+    filter: build.status == Build.Status.FAILURE
+    delivery:
+      server: smtp.gmail.com
+      port: "587"
+      sender: build-alerts@example.com
+      from: build-alerts@example.com
+      recipients:
+        - oncall@example.com
+      password:
+        secretRef: smtp-password
+  secrets:
+    - name: smtp-password
+      value: projects/PROJECT_ID/secrets/smtp-password/versions/latest

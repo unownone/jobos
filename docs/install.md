@@ -19,7 +19,7 @@ Full operator API: [`docs/job-hub/human.md`](job-hub/human.md). Agents: [`docs/j
 | **`docker build` / `docker run`** | One container, no Compose | See [Docker (no Compose)](#docker-no-compose) |
 | **Go / bare metal** | Cursor Cloud, no Docker | `bash scripts/hub_deploy.sh` |
 | **Coolify** | Self-hosted PaaS, Compose from GitHub | [`docs/coolify.md`](coolify.md) — named volumes, no `${...}` in volume sources |
-| **Push to `main`** | This OCI host (Traefik + Hub already up) | [Deploy on push](deploy.md) |
+| **Push to `main`** | Cloud Build → Cloud Run Job migrate → Cloud Run service | [Deploy on push](deploy.md) |
 
 Docker Desktop, Engine 24+, or Compose v2 is enough. Traefik is **optional**. This GitHub repo deploys to the hunt machine on every push to `main` — see [`docs/deploy.md`](deploy.md). Feature screenshots: [`docs/demo/README.md`](demo/README.md).
 
@@ -218,14 +218,9 @@ See [`docs/job-hub/a2a.md`](job-hub/a2a.md).
 | Docker healthcheck failing | `docker compose logs api`. `/health` must answer on port 8080 inside the API container. |
 | Traefik 404 | Confirm `traefik/dynamic.yml` service URL is `http://web:80` and the `web` service is healthy. |
 
-## Deploy on push (this host)
+## Deploy on push
 
-GitHub `unownone/jobos` is origin. A push to `main` rebuilds Job Hub on the OCI box (`/home/opc/jobos-live`, Docker Compose, named volumes `pgdata` / `blobs`). Pull requests run **Deploy check** first (SSH wiring; no ship). GitHub SSH uses `ssh.github.com:443` and `~/.ssh/jobos_deploy`. Details, systemd units, and the Actions **Deploy** button: [`docs/deploy.md`](deploy.md).
-
-```bash
-bash scripts/hub_host_deploy.sh   # manual ship of origin/main on the host
-make deploy
-```
+GitHub `unownone/jobos` is origin. A push to `main` builds the Hub image in Cloud Build, runs `hub migrate` as a Cloud Run Job (Secret Manager `database-url`), then updates the production Cloud Run service. Pull requests get a preview tag URL. Details: [`docs/deploy.md`](deploy.md).
 
 ## What not to do
 

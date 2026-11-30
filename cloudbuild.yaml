@@ -1,0 +1,67 @@
+# Production: build the root Dockerfile, migrate, then deploy Cloud Run.
+# Trigger substitutions override _REGION / _SERVICE / _MIGRATE_JOB / _AR_REPOSITORY
+# to match the live service. This file contains no secret values.
+#
+# Cloud Build SA: Artifact Registry write, Cloud Run admin, jobs.execute.
+# It must not have secretmanager.secretAccessor on database-url. The migrate
+# job runtime SA already binds DATABASE_URL=database-url:latest.
+
+substitutions:
+  _REGION: us-central1
+  _SERVICE: jobos
+  _MIGRATE_JOB: jobos-migrate
+  _AR_REPOSITORY: jobos
+
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 1200s
+
+steps:
+  - id: build
+    name: gcr.io/kaniko-project/executor:v1.23.2
+    args:
+      - --dockerfile=Dockerfile
+      - --context=dir://.
+      - --destination=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}
+      - --destination=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub:latest
+      - --digest-file=/workspace/image-digest
+      - --cache=true
+      - --cache-repo=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub-cache
+
+  - id: migrate
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        digest="$(tr -d '[:space:]' < /workspace/image-digest)"
+        image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}@$${digest}"
+        echo "image=$${image}"
+        gcloud run jobs update "${_MIGRATE_JOB}" \
+          --quiet \
+          --project="${PROJECT_ID}" \
+          --region="${_REGION}" \
+          --image="$${image}"
+        gcloud run jobs execute "${_MIGRATE_JOB}" \
+          --quiet \
+          --project="${PROJECT_ID}" \
+          --region="${_REGION}" \
+          --wait
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        digest="$(tr -d '[:space:]' < /workspace/image-digest)"
+        image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}@$${digest}"
+        gcloud run services update "${_SERVICE}" \
+          --quiet \
+          --project="${PROJECT_ID}" \
+          --region="${_REGION}" \
+          --image="$${image}"

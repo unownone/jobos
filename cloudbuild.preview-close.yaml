@@ -1,0 +1,30 @@
+# Pull-request close: drop the Cloud Run tag. Trigger must set
+#   _PR_NUMBER: $(pull_request.number)
+
+substitutions:
+  _REGION: us-central1
+  _PREVIEW_SERVICE: jobos-preview
+  _PR_NUMBER: "0"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 300s
+
+steps:
+  - id: remove-tag
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        if [[ "${_PR_NUMBER}" == "0" || -z "${_PR_NUMBER}" ]]; then
+          echo "set trigger substitution _PR_NUMBER from pull_request.number" >&2
+          exit 1
+        fi
+        gcloud run services update-traffic "${_PREVIEW_SERVICE}" \
+          --quiet \
+          --project="${PROJECT_ID}" \
+          --region="${_REGION}" \
+          --remove-tags="pr-${_PR_NUMBER}"

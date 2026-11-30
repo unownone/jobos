@@ -1,8 +1,6 @@
 # jobOS
 
 [![CI](https://github.com/unownone/jobos/actions/workflows/ci.yml/badge.svg)](https://github.com/unownone/jobos/actions/workflows/ci.yml)
-[![Deploy check](https://github.com/unownone/jobos/actions/workflows/deploy-check.yml/badge.svg)](https://github.com/unownone/jobos/actions/workflows/deploy-check.yml)
-[![Deploy](https://github.com/unownone/jobos/actions/workflows/deploy.yml/badge.svg)](https://github.com/unownone/jobos/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
 [![Open in Cursor](https://img.shields.io/badge/Open%20in-Cursor-000000?style=for-the-badge)](https://cursor.com/en/download)
@@ -48,7 +46,7 @@ The live coordination plane is **jobOS Hub**: the Go API and the React SPA. Main
    - Same stack with Postgres always on: `docker compose -f docker-compose.plain.yml up -d --build`
    - Traefik on 80/443: `HUB_PUBLIC_HOST=your.host bash scripts/hub_docker.sh`
    - `docker run` and uv/bare metal are in the same guide.
-   - **This GitHub repo’s OCI host** deploys on push to `main` — that is one machine, not every clone. Details: [`docs/deploy.md`](docs/deploy.md). Feature walkthrough of that host: [`docs/demo/README.md`](docs/demo/README.md).
+   - Production on this repo is Cloud Run (Cloud Build + Secret Manager). Details: [`docs/deploy.md`](docs/deploy.md). Feature walkthrough: [`docs/demo/README.md`](docs/demo/README.md).
 2. **Create the admin** at the printed `/admin/signup` URL (one-time).
 3. **Fill `/onboarding`** (identity, titles, locations, resume PDF). This is mandatory.
 4. Read [`docs/process.md`](docs/process.md). Pick a role in [`AGENTS.md`](AGENTS.md) / [`docs/roles.md`](docs/roles.md).
@@ -224,7 +222,7 @@ docs/catalogs/            Platforms, MCPs, career sites, research
 docs/catalogs/skill-outline.md  Skill registry contract
 docs/research/            Build plans (MCP coverage, deep-research wrap)
 docs/install.md           Docker / Compose / TLS
-docs/deploy.md            Optional: this GitHub repo’s OCI host deploy
+docs/deploy.md            Cloud Run + Cloud Build (migrate job, preview URLs)
 docs/demo/                Screenshots + video of that live Hub (when present)
 skills/                   Agent Skills (SKILL.md) — canonical OS skills
 skills/starters/          Tagged platform YAML seeded into the Hub registry
