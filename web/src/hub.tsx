@@ -464,20 +464,22 @@ function Who({ me, id }: { me: SessionMe; id: string }) {
   return <p id={id} className="who-line">Signed in as {name} · {role}</p>;
 }
 
-function Shell({ me, who = "who", narrow, children }: { me?: SessionMe; who?: string; narrow?: boolean; children: ReactNode }) {
+function Shell({ me, who = "who", narrow, wide, children }: { me?: SessionMe; who?: string; narrow?: boolean; wide?: boolean; children: ReactNode }) {
   const location = useLocation();
-  const links = [
-    { to: "/board", label: "Board" },
-    { to: "/onboarding", label: "Onboarding" },
-    { to: "/admin", label: "Invites", exact: true },
-    { to: "/admin/skills", label: "Skills" },
-    { to: "/admin/loops", label: "Loops" },
-    { to: "/admin/memory", label: "Memory" },
-  ] as const;
+  const links = me
+    ? ([
+        { to: "/board", label: "Board" },
+        { to: "/onboarding", label: "Onboarding" },
+        { to: "/admin", label: "Invites", exact: true },
+        { to: "/admin/skills", label: "Skills" },
+        { to: "/admin/loops", label: "Loops" },
+        { to: "/admin/memory", label: "Memory" },
+      ] as const)
+    : ([] as const);
   return (
-    <div className="shell">
+    <div className={wide ? "shell shell-wide" : "shell"}>
       <header className="top">
-        <Link to="/board" className="brand-lockup">
+        <Link to={me ? "/board" : "/"} className="brand-lockup">
           <h1>job<span className="accent">OS</span></h1>
         </Link>
         <nav>
@@ -520,6 +522,7 @@ export function Login() {
   const [params] = useSearchParams();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const busy = useKeyedPending();
 
@@ -556,8 +559,12 @@ export function Login() {
         </label>
         <label>
           Password
-          <input id="password" placeholder="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={busy.any} />
+          <input id="password" placeholder="password" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={busy.any} />
         </label>
+        <button type="button" className="quiet" onClick={() => setShowPassword((value) => !value)}>
+          {showPassword ? "Hide password" : "Show password"}
+        </button>
+        <p className="muted">Password reset is not offered. The Hub operator resets passwords.</p>
         <p id="err" className="error">{error}</p>
         <div className="row">
           <PendingButton id="loginBtn" type="submit" pending={busy.pending("login")} disabled={busy.any} pendingLabel="Logging in…">
@@ -576,7 +583,7 @@ export function AdminSignup() {
   const session = useSession();
   const [boot, setBoot] = useState<boolean | null>(null);
   useEffect(() => {
-    api<{ admin_bootstrapped?: boolean }>("/health").then((health) => setBoot(Boolean(health.admin_bootstrapped))).catch(() => setBoot(true));
+    api<{ admin_bootstrapped?: boolean }>("/api/auth/setup").then((health) => setBoot(Boolean(health.admin_bootstrapped))).catch(() => setBoot(true));
   }, []);
   if (session.status === "loading" || boot === null) {
     return (
@@ -952,7 +959,7 @@ export function Loops({ me }: { me: SessionMe }) {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
   }, []);
   return (
-    <Shell me={me} who="whoLabel">
+    <Shell me={me} who="whoLabel" wide>
       <CandidateGateBanner status={cand} />
       <LoopEditor />
     </Shell>

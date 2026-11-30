@@ -24,12 +24,12 @@ const (
 var ErrInvalidGrant = errors.New("invalid_grant")
 
 type Client struct {
-	ID          string
-	Name        string
-	Redirects   []string
-	AuthMethod  string
-	SecretHash  string
-	CreatedAt   string
+	ID         string
+	Name       string
+	Redirects  []string
+	AuthMethod string
+	SecretHash string
+	CreatedAt  string
 }
 
 type Code struct {
@@ -45,20 +45,20 @@ type Code struct {
 }
 
 type Grant struct {
-	ID                   string
-	AccountID            string
-	UserID               string
-	ClientID             string
-	ClientName           string
-	Scope                string
-	AccessHash           string
-	RefreshHash          string
-	PreviousRefreshHash  string
-	AccessExpiresAt      string
-	RefreshExpiresAt     string
-	SessionID            string
-	RevokedAt            string
-	LastUsedAt           string
+	ID                  string
+	AccountID           string
+	UserID              string
+	ClientID            string
+	ClientName          string
+	Scope               string
+	AccessHash          string
+	RefreshHash         string
+	PreviousRefreshHash string
+	AccessExpiresAt     string
+	RefreshExpiresAt    string
+	SessionID           string
+	RevokedAt           string
+	LastUsedAt          string
 }
 
 type AgentSession struct {
@@ -103,22 +103,23 @@ type Loop struct {
 }
 
 type Flow struct {
-	mu       sync.Mutex
-	backend  Backend
-	clients  map[string]Client
-	codes    map[string]Code
-	grants   map[string]Grant
-	sessions map[string]AgentSession
-	agents   map[string]AgentIdentity
-	steers   []Steer
-	uses     []Use
-	loops    []Loop
-	spent    map[string]map[string]bool
+	mu        sync.Mutex
+	backend   Backend
+	clients   map[string]Client
+	codes     map[string]Code
+	approvals map[string]bool
+	grants    map[string]Grant
+	sessions  map[string]AgentSession
+	agents    map[string]AgentIdentity
+	steers    []Steer
+	uses      []Use
+	loops     []Loop
+	spent     map[string]map[string]bool
 }
 
 func New() *Flow {
 	return &Flow{
-		clients: map[string]Client{}, codes: map[string]Code{}, grants: map[string]Grant{},
+		clients: map[string]Client{}, codes: map[string]Code{}, approvals: map[string]bool{}, grants: map[string]Grant{},
 		sessions: map[string]AgentSession{}, agents: map[string]AgentIdentity{}, spent: map[string]map[string]bool{},
 	}
 }
@@ -134,6 +135,9 @@ func (f *Flow) RegisterClient(name, method string, redirects []string) (map[stri
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "AI client"
+	}
+	if ImpersonatesClient(name) {
+		return nil, errors.New("client_name must not impersonate a known app")
 	}
 	if len(name) > 120 {
 		name = name[:120]
@@ -211,10 +215,13 @@ func (f *Flow) ExchangeCode(code, clientID, redirectURI, verifier string) (map[s
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	row, ok := f.codes[sha(code)]
-	if !ok || row.UsedAt != "" || row.ClientID != clientID || row.Redirect != redirectURI || row.ExpiresAt < now() {
+	if !ok || row.UsedAt != "" || row.ExpiresAt < now() {
 		return nil, ErrInvalidGrant
 	}
-	if !PKCEVerifierOK(verifier) || PKCSES256(verifier) != row.Challenge {
+	if row.ClientID != clientID || row.Redirect != redirectURI || !PKCEVerifierOK(verifier) || PKCSES256(verifier) != row.Challenge {
+		row.UsedAt = now()
+		f.codes[row.Hash] = row
+		f.persistCode(row)
 		return nil, ErrInvalidGrant
 	}
 	row.UsedAt = now()
@@ -275,9 +282,9 @@ func (f *Flow) mintLocked(accountID, userID, clientID, clientName, scopeValue, s
 	grant := Grant{
 		ID: id, AccountID: accountID, UserID: userID, ClientID: clientID, ClientName: clientName, Scope: scopeValue,
 		AccessHash: sha(access), RefreshHash: sha(refresh), PreviousRefreshHash: prev,
-		AccessExpiresAt: time.Now().UTC().Add(AccessTTL).Format(time.RFC3339),
+		AccessExpiresAt:  time.Now().UTC().Add(AccessTTL).Format(time.RFC3339),
 		RefreshExpiresAt: time.Now().UTC().Add(RefreshTTL).Format(time.RFC3339),
-		SessionID: sessionID, LastUsedAt: now(),
+		SessionID:        sessionID, LastUsedAt: now(),
 	}
 	f.grants[id] = grant
 	f.persistGrant(grant)
@@ -411,6 +418,49 @@ func (f *Flow) Uses() []Use {
 		return []Use{}
 	}
 	return append([]Use(nil), f.uses...)
+}
+
+func (f *Flow) RunningLoop(sessionID, lane string) (Loop, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, loop := range f.loops {
+		if loop.SessionID == sessionID && loop.Lane == lane && loop.Status != "ended" && loop.Status != "awaiting_skillify" {
+			return loop, true
+		}
+	}
+	return Loop{}, false
+}
+
+func (f *Flow) Consented(userID, clientID, scope string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.approvals[consentKey(userID, clientID, scope)]
+}
+
+func (f *Flow) RememberConsent(userID, clientID, scope string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.approvals == nil {
+		f.approvals = map[string]bool{}
+	}
+	f.approvals[consentKey(userID, clientID, scope)] = true
+}
+
+func consentKey(userID, clientID, scope string) string {
+	return userID + "\x00" + clientID + "\x00" + scope
+}
+
+func ImpersonatesClient(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if strings.Contains(n, "(official)") {
+		return true
+	}
+	switch n {
+	case "claude desktop", "claude", "chatgpt", "openai", "anthropic":
+		return true
+	default:
+		return false
+	}
 }
 
 func (f *Flow) StartLoop(sessionID, lane string) Loop {

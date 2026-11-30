@@ -407,9 +407,12 @@ func LoopContext(lane string, jobs []JobView) map[string]any {
 }
 
 func PlanLoop(lane, id string, jobs []JobView) map[string]any {
-	rec := ShippedRecipe(lane)
+	return PlanRecipe(ShippedRecipe(lane), id, jobs)
+}
+
+func PlanRecipe(rec Recipe, id string, jobs []JobView) map[string]any {
 	compiled := CompileRecipe(rec)
-	ctx := LoopContext(lane, jobs)
+	ctx := LoopContext(rec.Lane, jobs)
 	payload := map[string]any{
 		"status":      "running",
 		"continue":    true,

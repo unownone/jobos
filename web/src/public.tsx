@@ -24,10 +24,15 @@ function Tag({ children }: { children: ReactNode }) {
   return <span className="tag">{children}</span>;
 }
 
+function hubOrigin(): string {
+  if (typeof window !== "undefined" && window.location.origin) return window.location.origin;
+  return "https://jobs.ikr.one";
+}
+
 function AccountLink({ href, children, loading }: { href: string; children: ReactNode; loading: boolean }) {
   if (loading) {
     return (
-      <span className="button is-pending" aria-busy="true" aria-disabled="true">
+      <span className="button is-pending sr-only" aria-busy="true" aria-disabled="true">
         Checking session…
       </span>
     );
@@ -145,10 +150,10 @@ export function Landing() {
           <img src={mascot} width="320" height="320" alt="jobOS beetle mascot" />
           <div className="console-panel">
             <div>
-              <span className="accent">$</span> <code>curl -sS &quot;$HUB_URL/llms.txt&quot;</code>
+              <span className="accent">$</span> <code>curl -sS &quot;{hubOrigin()}/llms.txt&quot;</code>
             </div>
             <div>
-              <span className="accent">$</span> <code>curl -sS &quot;$HUB_URL/agents.txt&quot;</code>
+              <span className="accent">$</span> <code>curl -sS &quot;{hubOrigin()}/agents.txt&quot;</code>
             </div>
           </div>
         </aside>
@@ -331,19 +336,17 @@ export function Start() {
 
         <h2>Sequence</h2>
         <ol className="steps">
-          <Step n="1" title="Install Hub">
-            Default Compose binds <strong>8787</strong>:
-            <pre className="pre">
-              <code>docker compose up -d --build</code>
-            </pre>
+          <Step n="1" title="Open this Hub">
+            On the hosted site you are already here. A self-hosted Compose install binds <strong>8787</strong> and is
+            documented in <Ext href={`${DOCS}/install.md`}>docs/install.md</Ext>.
           </Step>
-          <Step n="2" title="Create the operator account">
+          <Step n="2" title="Create the account">
             Open{" "}
             <Link className="text-link" to="/login">
               /login
             </Link>
-            . Username + password. First-boot still prints <Mono>/admin/signup#bootstrap=jh_boot_…</Mono> on a fresh
-            database.
+            . The first account is the admin. Signup then closes. A self-hosted first boot can still use the printed{" "}
+            <Mono>/admin/signup</Mono> bootstrap URL.
           </Step>
           <Step n="3" title="Onboard the candidate">
             Fill identity, titles, locations, and a resume PDF on{" "}
@@ -366,13 +369,30 @@ export function Start() {
         <h2>What agents fetch</h2>
         <p>Do not scrape Hub HTML for the protocol.</p>
         <pre className="pre">
-          <code>{`curl -sS "$HUB_URL/llms.txt"
-curl -sS "$HUB_URL/agents.txt"`}</code>
+          <code>{`curl -sS "${hubOrigin()}/llms.txt"
+curl -sS "${hubOrigin()}/agents.txt"`}</code>
         </pre>
 
         <p className="callout">
           <strong>Need the source?</strong> The harness is <Ext href={GITHUB}>github.com/unownone/jobos</Ext>, made by{" "}
           <Ext href={AUTHOR}>unownone</Ext>.
+        </p>
+      </section>
+    </PublicChrome>
+  );
+}
+
+export function NotFound() {
+  return (
+    <PublicChrome page="landing">
+      <section className="public-section">
+        <p className="eyebrow">404</p>
+        <h1>That page is not on this Hub.</h1>
+        <p className="muted">The address does not match a board, onboarding, or account page.</p>
+        <p>
+          <Link className="button" to="/">
+            Back home
+          </Link>
         </p>
       </section>
     </PublicChrome>

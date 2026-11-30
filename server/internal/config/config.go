@@ -29,6 +29,11 @@ type Config struct {
 
 	CompatTokens   map[string]string
 	BootstrapToken string
+
+	// OpenSignup allows accounts after the first admin exists. Default false.
+	OpenSignup bool
+	// CORSOrigins is a strict allow-list. Empty means no cross-origin cookies.
+	CORSOrigins []string
 }
 
 func Load() Config {
@@ -49,6 +54,8 @@ func Load() Config {
 		S3UsePathStyle: env("S3_USE_PATH_STYLE", "true") != "false",
 		CompatTokens:   map[string]string{},
 		BootstrapToken: strings.TrimSpace(os.Getenv("HUB_BOOTSTRAP_TOKEN")),
+		OpenSignup:     envOn("OPEN_SIGNUP"),
+		CORSOrigins:    splitComma(os.Getenv("HUB_CORS_ORIGINS")),
 	}
 	for role, key := range map[string]string{
 		"discovery":   "BOARD_TOKEN_DISCOVERY",
@@ -62,6 +69,26 @@ func Load() Config {
 		}
 	}
 	return cfg
+}
+
+func envOn(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func splitComma(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func env(key, fallback string) string {

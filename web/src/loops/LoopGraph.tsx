@@ -116,9 +116,11 @@ export function LoopGraph({
                 {node.optional ? <span>opt</span> : null}
               </span>
               <strong>{node.title}</strong>
-              <span className="loop-graph-sub muted">
-                {node.skill?.slug || node.ui?.tool || node.condition || node.outcome || "step"}
-              </span>
+              {(() => {
+                const sub = node.skill?.slug || node.ui?.tool || node.condition || node.outcome || "";
+                if (!sub || sub.trim().toLowerCase() === node.title.trim().toLowerCase()) return null;
+                return <span className="loop-graph-sub muted">{sub}</span>;
+              })()}
               {outs.includes("yes") ? <span className="loop-port-label yes">YES {findEdge(loop, node.id, "yes") ? "" : "· unwired"}</span> : null}
               {outs.includes("no") ? <span className="loop-port-label no">NO {findEdge(loop, node.id, "no") ? "" : "· unwired"}</span> : null}
               <span className="loop-port in" />

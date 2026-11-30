@@ -27,7 +27,7 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	if err != nil {
 		return nil, err
 	}
-	step := agentflow.PlanLoop(loop.Lane, loop.ID, jobs)
+	step := agentflow.PlanRecipe(s.recipeFor(c, grant.AccountID, loop.Lane), loop.ID, jobs)
 	if loop.Status == "done" || loop.Status == "blocked" {
 		step["status"] = loop.Status
 		step["continue"] = false
@@ -52,12 +52,18 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	if len(use) > 0 {
 		tick = "read_skill the playbooks in use_skills before the task. " + tick
 	}
-	return gin.H{
+	graph := step["graph"]
+	delete(step, "graph")
+	out := gin.H{
 		"loop": loop, "loop_id": loop.ID, "step": step, "blocked_on_memory": false,
 		"memory":     gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
 		"use_skills": use, "instruction": recipe, "tick": tick,
-		"graph": step["graph"], "context": step["context"],
-	}, nil
+		"context": step["context"],
+	}
+	if !isNext {
+		out["graph"] = graph
+	}
+	return out, nil
 }
 
 func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) (gin.H, error) {

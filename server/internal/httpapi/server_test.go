@@ -88,13 +88,13 @@ func TestSignupOnboardJobQueueAndStream(t *testing.T) {
 		t.Fatalf("claim %d %s", res.StatusCode, body)
 	}
 
-	health, err := client.Get(ts.URL + "/health")
+	health, err := client.Get(ts.URL + "/api/auth/readiness")
 	if err != nil {
 		t.Fatal(err)
 	}
 	hb := readBody(health)
 	if !strings.Contains(hb, `"rabbitmq":false`) || !strings.Contains(hb, `"store":"memory"`) || !strings.Contains(hb, `"next_step":"ready"`) || !strings.Contains(hb, `"ready_for_agents":true`) {
-		t.Fatalf("health %s", hb)
+		t.Fatalf("readiness %s", hb)
 	}
 
 	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/stream", nil)

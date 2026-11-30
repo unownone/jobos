@@ -14,7 +14,7 @@ import {
   Skills,
   Users,
 } from "./hub";
-import { Landing, Start } from "./public";
+import { Landing, NotFound, Start } from "./public";
 
 export default function App() {
   return (
@@ -34,6 +34,7 @@ export default function App() {
       <Route path="/admin/data" element={<Gate>{(me) => <Data me={me} />}</Gate>} />
       <Route path="/admin/skills" element={<Gate>{(me) => <Skills me={me} />}</Gate>} />
       <Route path="/admin/memory" element={<Gate>{(me) => <Memory me={me} />}</Gate>} />
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

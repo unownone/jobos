@@ -17,7 +17,13 @@ type Postgres struct {
 }
 
 func OpenPostgres(ctx context.Context, url string) (*Postgres, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	// Transaction poolers (PgBouncer) reject named prepared statements (SQLSTATE 08P01).
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +175,10 @@ func (p *Postgres) migrate(ctx context.Context) error {
 			return fmt.Errorf("migrate: %w", err)
 		}
 	}
-	return p.migrateSkillUsageUp(ctx)
+	if err := p.migrateSkillUsageUp(ctx); err != nil {
+		return err
+	}
+	return p.migrateR2(ctx)
 }
 
 // skillUsageUpSQL is the reversible "up" for skill load tracking (#63).
@@ -869,7 +878,7 @@ func (p *Postgres) DeleteJob(ctx context.Context, accountID, id string) error {
 
 func (p *Postgres) FindDuplicate(ctx context.Context, accountID, applyURL, company, title, location string) (Job, bool, error) {
 	if strings.TrimSpace(applyURL) != "" {
-		j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND apply_url=$2 LIMIT 1`, accountID, applyURL))
+		j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND (apply_url=$2 OR url=$2) LIMIT 1`, accountID, applyURL))
 		if err == nil {
 			return j, true, nil
 		}
