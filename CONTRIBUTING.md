@@ -40,4 +40,4 @@ cd web && npm ci && npm run build
 
 Export snapshots (`GET /api/export/ledger`) may still write `ledger/jobs/*.yaml` for airgap copies. Those files are not the live list.
 
-Production ships from Cloud Build (`cloudbuild.yaml`). Preview URLs and failure email: [`docs/deploy.md`](docs/deploy.md).
+Production ships from Cloud Build (`cloudbuild.yaml`). Details: [`docs/deploy.md`](docs/deploy.md).

@@ -1,4 +1,4 @@
-Numbered SQL migrations after `00002_skill_usage` (a Go migration) go in this directory.
+Numbered SQL migrations after the Go files `00001_baseline` and `00002_skill_usage` go in this directory.
 
 Use goose headers:
 
@@ -7,4 +7,4 @@ Use goose headers:
 -- +goose Down
 ```
 
-Do not edit `00001_baseline` or `00002_skill_usage` in the parent package. Those are Go migrations.
+Wrap `DO` blocks with `-- +goose StatementBegin` / `-- +goose StatementEnd`.

@@ -99,6 +99,10 @@ button.quiet { background: transparent; color: var(--ink); border: 1px solid var
   padding: 1.25rem 1rem calc(2rem + env(safe-area-inset-bottom));
   min-height: 100dvh;
 }
+.shell-wide {
+  max-width: min(1680px, calc(100% - 2rem));
+  width: min(1680px, calc(100% - 2rem));
+}
 .shell::before {
   content: "";
   pointer-events: none;
@@ -810,7 +814,14 @@ a.icon-btn:focus-visible {
   font: inherit;
 }
 .registry-row-title { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: baseline; }
-.registry-row-meta { font-size: 0.85rem; }
+.registry-row-meta {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
 .registry-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
@@ -1086,6 +1097,8 @@ a.button.quiet, .button.quiet {
 }
 .loop-graph {
   margin-top: 1rem;
+  width: 100%;
+  max-width: 100%;
   min-height: 22rem;
   max-height: min(70dvh, 40rem);
   overflow: auto;

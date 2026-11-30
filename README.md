@@ -222,7 +222,7 @@ docs/catalogs/            Platforms, MCPs, career sites, research
 docs/catalogs/skill-outline.md  Skill registry contract
 docs/research/            Build plans (MCP coverage, deep-research wrap)
 docs/install.md           Docker / Compose / TLS
-docs/deploy.md            Cloud Run + Cloud Build (migrate job, preview URLs)
+docs/deploy.md            Cloud Run + Cloud Build (migrate job on main)
 docs/demo/                Screenshots + video of that live Hub (when present)
 skills/                   Agent Skills (SKILL.md) — canonical OS skills
 skills/starters/          Tagged platform YAML seeded into the Hub registry
@@ -237,7 +237,7 @@ vendor/mcp/PINNED.txt     uvx / git SHA pins for local MCPs (no source trees)
 mcp/hosted/               Copy-paste hosted MCP snippets
 mcp/SETUP.md              How to attach local vs hosted MCPs
 .cursor/environment.json  Cloud-agent install (clones open-deep-research)
-.github/workflows/        CI on PR; preview comment/close. Production: Cloud Build on main
+.github/workflows/        CI on PR. Production: Cloud Build on main
 ledger/                   Shared live list (airgap)
 ledger/schema/skill.schema.json  Skill JSON Schema
 profiles/                 Candidate profile (example committed; live file gitignored)

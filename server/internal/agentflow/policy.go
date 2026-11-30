@@ -30,9 +30,10 @@ var (
 )
 
 type Capabilities struct {
-	Browser  bool `json:"browser"`
-	Email    bool `json:"email"`
-	Reported bool `json:"reported"`
+	Browser   bool `json:"browser"`
+	WebSearch bool `json:"web_search"`
+	Email     bool `json:"email"`
+	Reported  bool `json:"reported"`
 }
 
 type SessionView struct {

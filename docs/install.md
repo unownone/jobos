@@ -220,7 +220,7 @@ See [`docs/job-hub/a2a.md`](job-hub/a2a.md).
 
 ## Deploy on push
 
-GitHub `unownone/jobos` is origin. A push to `main` builds the Hub image in Cloud Build, runs `hub migrate` as a Cloud Run Job (Secret Manager `database-url`), then updates the production Cloud Run service. Pull requests get a preview tag URL. Details: [`docs/deploy.md`](deploy.md).
+GitHub `unownone/jobos` is origin. A push to `main` builds the Hub image in Cloud Build, runs `hub migrate` as a Cloud Run Job (Secret Manager `database-url`), then updates the production Cloud Run service. Pull requests run CI only. Details: [`docs/deploy.md`](deploy.md).
 
 ## What not to do
 

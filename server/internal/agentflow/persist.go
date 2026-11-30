@@ -152,11 +152,6 @@ func (f *Flow) Identify(grantID, name, track string, meta json.RawMessage) Agent
 	}
 	row.LastSeen = now()
 	f.agents[key] = row
-	if grant, ok := f.grants[grantID]; ok {
-		grant.ClientName = name
-		f.grants[grantID] = grant
-		f.persistGrant(grant)
-	}
 	f.persistAgent(row)
 	return row
 }
@@ -213,21 +208,28 @@ func (f *Flow) LiveStatus(accountID string) map[string]any {
 			continue
 		}
 		live := grant.LastUsedAt >= cutoff
+		if !live && grant.LastUsedAt != "" && grant.LastUsedAt < time.Now().UTC().Add(-7*24*time.Hour).Format(time.RFC3339) {
+			continue
+		}
 		if live {
 			connections++
 		}
 		var named []map[string]any
+		worked := false
 		for _, a := range f.agents {
 			if a.GrantID != grant.ID {
 				continue
 			}
 			busy := a.LastWorkAt >= cutoff
 			if busy {
-				working++
+				worked = true
 			}
 			named = append(named, map[string]any{
 				"name": a.Name, "track": a.Track, "last_seen": a.LastSeen, "last_work_at": a.LastWorkAt, "working": busy,
 			})
+		}
+		if live && worked {
+			working++
 		}
 		item := map[string]any{
 			"id": grant.ID, "name": grant.ClientName, "client_name": grant.ClientName,

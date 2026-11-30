@@ -340,6 +340,7 @@ func (s *Server) toolListSkills(c *gin.Context, grant agentflow.Grant, args map[
 			visible = append(visible, sk)
 		}
 	}
+	visible = dedupeSkills(visible)
 	if visible == nil {
 		visible = []store.Skill{}
 	}

@@ -1,6 +1,9 @@
 package httpapi
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // readyCandidateYAML is a flat profile the SPA can save and the Hub accepts.
 const readyCandidateYAML = "name: Ada Lovelace\nemail: ada@lovelace.test\ntitles:\n  - Engineer\nlocations:\n  - Remote\n"
@@ -24,6 +27,47 @@ func profileMissing(text string) string {
 		missing = append(missing, "target.locations")
 	}
 	return strings.Join(missing, ", ")
+}
+
+func profileProblems(text string) string {
+	var problems []string
+	for _, line := range strings.Split(text, "\n") {
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "#") || !strings.Contains(trim, ":") {
+			continue
+		}
+		key, value, _ := strings.Cut(trim, ":")
+		key = strings.TrimSpace(key)
+		value = strings.Trim(strings.TrimSpace(value), `"'`)
+		switch key {
+		case "years", "years_experience":
+			if value == "" {
+				continue
+			}
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 0 || n > 60 {
+				problems = append(problems, "years must be an integer from 0 to 60")
+			}
+		case "linkedin_url", "website", "github", "github_url", "portfolio", "portfolio_url":
+			if value == "" {
+				continue
+			}
+			if !strings.HasPrefix(strings.ToLower(value), "https://") {
+				problems = append(problems, key+" must be an https URL")
+			}
+		}
+	}
+	return strings.Join(problems, ", ")
+}
+
+func resumePDF(body []byte) string {
+	if len(body) < 5 || len(body) > 8<<20 {
+		return "resume must be a PDF under 8MB"
+	}
+	if len(body) < 5 || string(body[:5]) != "%PDF-" {
+		return "resume must be a PDF"
+	}
+	return ""
 }
 
 func exampleName(name string) bool {
