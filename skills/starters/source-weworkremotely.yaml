@@ -1,0 +1,30 @@
+slug: source-weworkremotely
+name: We Work Remotely source
+kind: skill
+role: discovery
+tags: [source, feed, weworkremotely]
+platform: weworkremotely
+match:
+  ats: []
+  url_patterns:
+    - "weworkremotely.com/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # We Work Remotely source
+
+  Tier B. `normalize_hit` source string: `weworkremotely`.
+
+  ## Fetch
+
+  `https://weworkremotely.com/remote-jobs.rss` and the category RSS feeds. Convert one item to JSON with `link`, `pubDate`, and `description`. Pass that object.
+
+  ## Fields
+
+  `pubDate` is `board_publication`. `posted_at` stays empty. `link` is the WWR page (`listing_url`). The employer apply link is inside the description under "To apply" and becomes `apply_packet.url` when that URL is present.
+
+  ## Hard stop
+
+  Do not treat the WWR page as the only URL when "To apply" has an employer link. Do not invent a link that is not in the description.

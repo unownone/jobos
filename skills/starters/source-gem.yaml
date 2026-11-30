@@ -1,0 +1,30 @@
+slug: source-gem
+name: Gem ATS source
+kind: skill
+role: discovery
+tags: [source, ats, gem]
+platform: gem
+match:
+  ats: [gem]
+  url_patterns:
+    - "jobs.gem.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Gem source
+
+  Tier B. Gem ATS only, boards on `jobs.gem.com`. `normalize_hit` source string: `gem`.
+
+  ## Fetch
+
+  `GET https://api.gem.com/job_board/v0/{slug}/job_posts/`. Pass one job post.
+
+  ## Fields
+
+  `first_published_at` may become `posted_at`. `apply_url`, else `absolute_url`, is the packet URL.
+
+  ## Hard stop
+
+  Gem's sourcing CRM is not a seeker API. Do not use it. Do not invent a publish time when `first_published_at` is missing.

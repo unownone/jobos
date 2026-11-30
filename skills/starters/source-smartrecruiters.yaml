@@ -1,0 +1,30 @@
+slug: source-smartrecruiters
+name: SmartRecruiters source
+kind: skill
+role: discovery
+tags: [source, ats, smartrecruiters]
+platform: smartrecruiters
+match:
+  ats: [smartrecruiters]
+  url_patterns:
+    - "jobs.smartrecruiters.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # SmartRecruiters source
+
+  Tier B public Posting API. `normalize_hit` source string: `smartrecruiters_detail`.
+
+  ## Fetch
+
+  List: `GET https://api.smartrecruiters.com/v1/companies/{slug}/postings`. List rows have `ref`, not the apply link. Fetch the detail before `normalize_hit`. The public page is `https://jobs.smartrecruiters.com/{slug}/{id}`.
+
+  ## Fields
+
+  `releasedDate` may become `posted_at`. Detail `applyUrl` is the packet URL. `postingUrl` is `listing_url`. `ref` is `req_id`.
+
+  ## Hard stop
+
+  The partner Job Board API stays rejected. Do not invent an apply URL from a list row that only has `ref`.

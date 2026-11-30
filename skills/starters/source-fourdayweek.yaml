@@ -1,0 +1,30 @@
+slug: source-fourdayweek
+name: 4dayweek source
+kind: skill
+role: discovery
+tags: [source, feed, fourdayweek]
+platform: fourdayweek
+match:
+  ats: []
+  url_patterns:
+    - "4dayweek.io/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # 4dayweek source
+
+  Tier B. `normalize_hit` source string: `fourdayweek`.
+
+  ## Fetch
+
+  `GET https://4dayweek.io/api/v2/jobs` or MCP `https://4dayweek.io/api/mcp`. Pass one job. Credit and link back. Do not republish the rows as another board. The public feed can lag about 48 hours.
+
+  ## Fields
+
+  `published_at`, `date`, `pubDate`, or `created_at` is `board_publication` and `posted_at` stays empty, unless the payload has `employer_published_at` or `first_published`. Those may become `posted_at`. Keep the 4dayweek `url` as `listing_url` and `apply_url` as the packet URL.
+
+  ## Hard stop
+
+  Do not treat the board clock as an employer publish time. Do not republish.

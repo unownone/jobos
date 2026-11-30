@@ -1,0 +1,30 @@
+slug: source-breezy
+name: Breezy source
+kind: skill
+role: discovery
+tags: [source, ats, breezy]
+platform: breezy
+match:
+  ats: [breezy]
+  url_patterns:
+    - "*.breezy.hr/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Breezy source
+
+  Tier B. `normalize_hit` source string: `breezy`.
+
+  ## Fetch
+
+  `GET https://{slug}.breezy.hr/json`. Pass one position.
+
+  ## Fields
+
+  `published_date` may become `posted_at`. `location.is_remote` true is `remote`. False is not `on-site` (`workplace` stays `unknown`). `type.name` is employment type. `url` is the packet URL.
+
+  ## Hard stop
+
+  Do not treat `is_remote: false` as on-site. Do not invent a date when `published_date` is missing.

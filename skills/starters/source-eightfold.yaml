@@ -1,0 +1,30 @@
+slug: source-eightfold
+name: Eightfold source
+kind: skill
+role: discovery
+tags: [source, ats, eightfold]
+platform: eightfold
+match:
+  ats: [eightfold]
+  url_patterns:
+    - "*.eightfold.ai/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Eightfold source
+
+  Tier B. `normalize_hit` source string: `eightfold`.
+
+  ## Fetch
+
+  `GET {host}/api/apply/v2/jobs`, or `/api/pcsx/search` on migrated sites. 10 per page. Pass one job.
+
+  ## Fields
+
+  `t_create` is epoch seconds and may become `posted_at`. `canonicalPositionUrl` or `positionUrl` is the packet URL.
+
+  ## Hard stop
+
+  On a WAF block, record `blocked` and do not invent rows.

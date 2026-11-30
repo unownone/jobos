@@ -1,0 +1,30 @@
+slug: source-recruitee
+name: Recruitee source
+kind: skill
+role: discovery
+tags: [source, ats, recruitee]
+platform: recruitee
+match:
+  ats: [recruitee]
+  url_patterns:
+    - "*.recruitee.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Recruitee source
+
+  Tier B. `normalize_hit` source string: `recruitee`.
+
+  ## Fetch
+
+  `GET https://{company}.recruitee.com/api/offers/`. Pass one offer.
+
+  ## Fields
+
+  `published_at` may become `posted_at`. `careers_apply_url` is the packet URL. `employment_type_code` is employment type. `salary` is the pay tag when it has a min and max.
+
+  ## Hard stop
+
+  A careers-site token may be required after 10 February 2027. Stop on 401 and write that as a memory fact. Do not invent offers.

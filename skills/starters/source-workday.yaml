@@ -1,0 +1,30 @@
+slug: source-workday
+name: Workday source
+kind: skill
+role: discovery
+tags: [source, ats, workday]
+platform: workday
+match:
+  ats: [workday]
+  url_patterns:
+    - "*.myworkdayjobs.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Workday source
+
+  Tier B, known host only. `normalize_hit` source string: `workday_list`.
+
+  ## Fetch
+
+  `POST https://{tenant}.{wdN}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs`. Pass one list row. When you open the detail, include `jobPostingInfo` on the object you normalize.
+
+  ## Fields
+
+  `postedOn` is relative text (`Posted Today`, `Posted 30+ Days Ago`). `date_quality` is `relative_text`. `posted_at` stays empty. Do not invent an ISO time from "30+ days" or from "Posted Today". Detail `jobPostingInfo.jobReqId` is `apply_packet.req_id`. Apply stores that id and does not schedule from `postedOn`.
+
+  ## Hard stop
+
+  Do not guess a tenant. Do not turn relative text into a timestamp. Unknown legal or work-auth answers stop the submit later, on the apply lane.

@@ -1,0 +1,30 @@
+slug: source-teamtailor
+name: Teamtailor source
+kind: skill
+role: discovery
+tags: [source, ats, teamtailor]
+platform: teamtailor
+match:
+  ats: [teamtailor]
+  url_patterns:
+    - "*.teamtailor.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Teamtailor source
+
+  Tier B career host, not the keyed API. `normalize_hit` source string: `teamtailor`.
+
+  ## Fetch
+
+  `GET https://{host}/jobs.json`. Pass one job. `api.teamtailor.com` is keyed and is not this feed.
+
+  ## Fields
+
+  `date_published` may become `posted_at`. Remote is `_jobposting.jobLocationType == TELECOMMUTE`, otherwise `unknown`. When the JSON feed is missing that flag, RSS `remoteStatus` is `none`, `hybrid`, or `fully` (`none` → `on-site`, `hybrid` → `hybrid`, `fully` → `remote`). The item `url` is the apply page.
+
+  ## Hard stop
+
+  Do not call the keyed API. Do not invent a workplace when both signals are missing.
