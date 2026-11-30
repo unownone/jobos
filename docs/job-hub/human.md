@@ -68,7 +68,7 @@ Do not commit session cookies or passwords. Compat `X-Role` + `X-Token` still ex
 This is the first operator action after admin signup. The Hub does not proceed without it.
 
 - UI: `/onboarding` (identity, titles, locations, proof, resume PDF).
-- Or `PUT /api/candidate` as admin (JSON or YAML). Stored in Postgres `hub_blobs` (survives Hub container rebuilds).
+- Or `PUT /api/candidate` as admin (JSON or YAML). Stored through the blob driver (filesystem volume or S3), which is what the API reads.
 - Resume: `PUT /api/candidate/resume` or a PDF under `assets/resume/`. Apply and outreach may `GET /api/candidate/resume`. **Discovery cannot download the PDF** (403).
 - `GET /api/candidate/status` and `/health` expose `candidate_onboarded` / `ready_for_agents` without dumping PII.
 - Admin may `GET /api/candidate` for the YAML. 404 if still missing.
