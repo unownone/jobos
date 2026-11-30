@@ -1,4 +1,4 @@
-.PHONY: board hub deploy docker test
+.PHONY: board hub docker test
 
 # Local Hub (Go API + SPA from web/dist). Secrets stay under board/.
 board hub:
@@ -10,6 +10,3 @@ docker:
 test:
 	cd server && go test ./...
 
-deploy:
-	@echo "Production deploys via Cloud Build. See docs/deploy.md"
-	docker compose up -d --build

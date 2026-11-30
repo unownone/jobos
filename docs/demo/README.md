@@ -1,8 +1,8 @@
-# Feature demo — Job Hub on this host
+# Feature demo — Job Hub
 
-This is the live Job Hub after a GitHub `main` deploy on the OCI box. Tokens and passwords are **not** in these shots.
+These shots are the live Job Hub after a deploy. Tokens and passwords are **not** in these shots.
 
-Public origin: `http://129.225.116.58/` · local SPA: `http://127.0.0.1:8080/`
+Local SPA: `http://127.0.0.1:8080/` · production origin is `HUB_PUBLIC_URL` (see [`docs/deploy.md`](../deploy.md)).
 
 Walkthrough video: [job_hub_feature_demo.webm](job_hub_feature_demo.webm)
 
@@ -21,9 +21,7 @@ Job Hub is the live coordination plane for jobOS: a Go API and a React SPA. Post
 
 ## Buttons in the repo
 
-README (top): **CI**, **Deploy**, **Open in Cursor**, **Install Hub**, **Feature demo**.
-
-GitHub Actions tab: **Deploy** → **Run workflow** (`workflow_dispatch`) for a manual ship of `main`.
+README (top): **CI**, **Open in Cursor**, **Install Hub**, **Feature demo**. Production ships from Cloud Build on push to `main` ([`docs/deploy.md`](../deploy.md)).
 
 ## Reproduce the shots
 
