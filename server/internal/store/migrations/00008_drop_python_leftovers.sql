@@ -235,28 +235,73 @@ ALTER TABLE a2a_peers
 ALTER TABLE a2a_tasks ADD COLUMN IF NOT EXISTS track TEXT NOT NULL DEFAULT '';
 ALTER TABLE a2a_tasks ADD COLUMN IF NOT EXISTS payload_json TEXT NOT NULL DEFAULT '{}';
 
+-- A row can have both a request and a completed result. Copying the request
+-- first used to hide the result, and the next statement then dropped it.
+-- One field is copied as-is. Both are kept under request and result.
 -- +goose StatementBegin
 DO $migrate$
+DECLARE
+  rec RECORD;
+  has_request BOOLEAN;
+  has_result BOOLEAN;
+  req JSONB;
+  res JSONB;
 BEGIN
   IF to_regclass(current_schema() || '.a2a_tasks') IS NULL THEN
     RETURN;
   END IF;
-  IF EXISTS (
+  SELECT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = current_schema()
       AND table_name = 'a2a_tasks' AND column_name = 'request_json'
-  ) THEN
+  ) INTO has_request;
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND table_name = 'a2a_tasks' AND column_name = 'result_json'
+  ) INTO has_result;
+  IF NOT has_request AND NOT has_result THEN
+    RETURN;
+  END IF;
+  IF has_request AND has_result THEN
+    FOR rec IN
+      SELECT id, request_json, result_json
+      FROM a2a_tasks
+      WHERE payload_json IS NULL OR btrim(payload_json) IN ('', '{}')
+    LOOP
+      req := NULL;
+      res := NULL;
+      IF rec.request_json IS NOT NULL AND btrim(rec.request_json) <> '' THEN
+        BEGIN
+          req := rec.request_json::jsonb;
+        EXCEPTION WHEN others THEN
+          req := to_jsonb(rec.request_json);
+        END;
+      END IF;
+      IF rec.result_json IS NOT NULL AND btrim(rec.result_json) <> '' THEN
+        BEGIN
+          res := rec.result_json::jsonb;
+        EXCEPTION WHEN others THEN
+          res := to_jsonb(rec.result_json);
+        END;
+      END IF;
+      IF req IS NOT NULL AND res IS NOT NULL THEN
+        UPDATE a2a_tasks
+        SET payload_json = jsonb_build_object('request', req, 'result', res)::text
+        WHERE id = rec.id;
+      ELSIF req IS NOT NULL THEN
+        UPDATE a2a_tasks SET payload_json = rec.request_json WHERE id = rec.id;
+      ELSIF res IS NOT NULL THEN
+        UPDATE a2a_tasks SET payload_json = rec.result_json WHERE id = rec.id;
+      END IF;
+    END LOOP;
+  ELSIF has_request THEN
     UPDATE a2a_tasks
     SET payload_json = request_json
     WHERE (payload_json IS NULL OR btrim(payload_json) IN ('', '{}'))
       AND request_json IS NOT NULL
       AND btrim(request_json) <> '';
-  END IF;
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = current_schema()
-      AND table_name = 'a2a_tasks' AND column_name = 'result_json'
-  ) THEN
+  ELSE
     UPDATE a2a_tasks
     SET payload_json = result_json
     WHERE (payload_json IS NULL OR btrim(payload_json) IN ('', '{}'))

@@ -162,6 +162,24 @@ func TestMigrateDropsPythonLeftoversAndKeepsCopiedValues(t *testing.T) {
 	if payload != `{"kind":"old"}` {
 		t.Fatalf("payload=%q", payload)
 	}
+	var merged, resultOnly bool
+	if err := p.pool.QueryRow(ctx, `
+		SELECT payload_json::jsonb = jsonb_build_object(
+			'request', '{"q":1}'::jsonb,
+			'result', '{"done":true,"artifact":"notes"}'::jsonb
+		)
+		FROM a2a_tasks WHERE id='task_done'`).Scan(&merged); err != nil {
+		t.Fatalf("merged task: %v", err)
+	}
+	if !merged {
+		t.Fatal("completed task dropped result_json")
+	}
+	if err := p.pool.QueryRow(ctx, `SELECT payload_json = '{"done":true}' FROM a2a_tasks WHERE id='task_result'`).Scan(&resultOnly); err != nil {
+		t.Fatalf("result-only task: %v", err)
+	}
+	if !resultOnly {
+		t.Fatal("result-only task payload was not kept")
+	}
 	if err := p.pool.QueryRow(ctx, `SELECT content_hash FROM memory_items WHERE id='mem1'`).Scan(&hash); err != nil {
 		t.Fatalf("memory: %v", err)
 	}
@@ -348,10 +366,14 @@ func seedPythonLeftovers(t *testing.T, p *Postgres, ctx context.Context) {
 			context_id TEXT NOT NULL,
 			state TEXT NOT NULL,
 			request_json TEXT,
+			result_json TEXT,
 			created_at TEXT NOT NULL
 		);
-		INSERT INTO a2a_tasks (id, account_id, context_id, state, request_json, created_at)
-		VALUES ('task1', 'acc1', 'ctx1', 'submitted', '{"kind":"old"}', 't0');
+		INSERT INTO a2a_tasks (id, account_id, context_id, state, request_json, result_json, created_at)
+		VALUES
+			('task1', 'acc1', 'ctx1', 'submitted', '{"kind":"old"}', NULL, 't0'),
+			('task_done', 'acc1', 'ctx2', 'completed', '{"q":1}', '{"done":true,"artifact":"notes"}', 't0'),
+			('task_result', 'acc1', 'ctx3', 'completed', NULL, '{"done":true}', 't0');
 
 		CREATE TABLE jobs (
 			account_id TEXT NOT NULL,
