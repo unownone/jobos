@@ -20,11 +20,11 @@ body: |
 
   ## Fetch
 
-  Free key from developer.usajobs.gov. `GET https://data.usajobs.gov/api/search` with header `Authorization-Key` and `User-Agent` set to the signup email. `normalize_hit` source string: `usajobs`. Pass one `MatchedObject` or its `MatchedObjectDescriptor`.
+  Free key from developer.usajobs.gov. `GET https://data.usajobs.gov/api/search`. `Authorization-Key` is the API key. `User-Agent` is the signup email. `normalize_hit` source string: `usajobs`. Pass one `MatchedObject` or its `MatchedObjectDescriptor`.
 
   ## Fields
 
-  `PublicationStartDate` may become `posted_at`. `ApplicationCloseDate` is `apply_packet.deadline`. `PositionURI` is the listing. `ApplyURI` is the packet URL when present. `PositionID` is `req_id`.
+  `PublicationStartDate` may become `posted_at`. `ApplicationCloseDate` is `apply_packet.deadline`. `PositionURI` is the listing. `ApplyURI` is an array. The first nonempty URL in that array is the packet URL, before `PositionURI`. Keep its query parameters. `PositionID` is `req_id`.
 
   ## Hard stop
 

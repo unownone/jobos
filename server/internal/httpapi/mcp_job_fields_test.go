@@ -239,3 +239,91 @@ func TestMCPNormalizeHit(t *testing.T) {
 		t.Fatalf("unknown source guessed a date %s", unknown)
 	}
 }
+
+func TestMCPPostedAtOffsetSortsBeforeZ(t *testing.T) {
+	if got, ok := canonicalPostedAt("2026-11-20T01:00:00+02:00"); !ok || got != "2026-11-19T23:00:00Z" {
+		t.Fatalf("offset canonical %q ok=%v", got, ok)
+	}
+	if got, ok := canonicalPostedAt("2026-11-20T00:00:00Z"); !ok || got != "2026-11-20T00:00:00Z" {
+		t.Fatalf("z canonical %q ok=%v", got, ok)
+	}
+	if got, ok := canonicalPostedAt(""); !ok || got != "" {
+		t.Fatalf("empty %q ok=%v", got, ok)
+	}
+	if _, ok := canonicalPostedAt("not-a-date"); ok {
+		t.Fatal("invalid posted_at should not be stored")
+	}
+
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"offsetbot","password":"long-enough"}`, "")
+	if res.StatusCode != 200 {
+		t.Fatalf("signup %s", readBody(res))
+	}
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	if res.StatusCode != 200 {
+		t.Fatalf("candidate %s", readBody(res))
+	}
+	res.Body.Close()
+
+	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
+	_ = mcpToolText(t, ts.URL, access, session, 2, "set_session_lanes", `{"lanes":["find"]}`)
+	_ = mcpToolText(t, ts.URL, access, session, 3, "report_capabilities", `{"browser":true}`)
+
+	offset := mcpToolText(t, ts.URL, access, session, 4, "create_job", `{
+		"company":"Offset Co","title":"Engineer","location":"Remote",
+		"apply_url":"https://jobs.example/offset",
+		"posted_at":"2026-11-20T01:00:00+02:00"
+	}`)
+	if !strings.Contains(offset, "2026-11-19T23:00:00Z") {
+		t.Fatalf("stored offset %s", offset)
+	}
+	zulu := mcpToolText(t, ts.URL, access, session, 5, "create_job", `{
+		"company":"Zulu Co","title":"Engineer","location":"Remote",
+		"apply_url":"https://jobs.example/zulu",
+		"posted_at":"2026-11-20T00:00:00Z"
+	}`)
+	if !strings.Contains(zulu, "2026-11-20T00:00:00Z") {
+		t.Fatalf("stored z %s", zulu)
+	}
+	bad := mcpToolText(t, ts.URL, access, session, 6, "create_job", `{
+		"company":"Bad Co","title":"Engineer","location":"Remote",
+		"apply_url":"https://jobs.example/bad",
+		"posted_at":"not-a-date"
+	}`)
+	var badBody map[string]any
+	if err := json.Unmarshal([]byte(bad), &badBody); err != nil {
+		t.Fatal(err)
+	}
+	badJob, _ := badBody["job"].(map[string]any)
+	if posted, ok := badJob["posted_at"]; ok && posted != "" {
+		t.Fatalf("invalid posted_at stored %s", bad)
+	}
+
+	listed := mcpToolText(t, ts.URL, access, session, 7, "list_jobs", `{"sort":"posted_at","dir":"desc"}`)
+	var listBody struct {
+		Jobs []map[string]any `json:"jobs"`
+	}
+	if err := json.Unmarshal([]byte(listed), &listBody); err != nil {
+		t.Fatalf("list %v %s", err, listed)
+	}
+	var companies []string
+	for _, row := range listBody.Jobs {
+		companies = append(companies, row["company"].(string))
+	}
+	if strings.Join(companies, ",") != "Zulu Co,Offset Co,Bad Co" {
+		t.Fatalf("order %v body %s", companies, listed)
+	}
+
+	updated := mcpToolText(t, ts.URL, access, session, 8, "update_job", `{
+		"id":"`+badJob["id"].(string)+`","lane":"find",
+		"posted_at":"2026-11-18T12:00:00+02:00"
+	}`)
+	if !strings.Contains(updated, "2026-11-18T10:00:00Z") {
+		t.Fatalf("update offset %s", updated)
+	}
+}

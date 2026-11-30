@@ -905,8 +905,17 @@ func (p *Postgres) DeleteJob(ctx context.Context, accountID, id string) error {
 }
 
 func (p *Postgres) FindDuplicate(ctx context.Context, accountID, applyURL, company, title, location string) (Job, bool, error) {
-	if strings.TrimSpace(applyURL) != "" {
-		j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND (apply_url=$2 OR url=$2) LIMIT 1`, accountID, applyURL))
+	applyURL = strings.TrimSpace(applyURL)
+	if applyURL != "" {
+		j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND btrim(apply_url)=$2 LIMIT 1`, accountID, applyURL))
+		if err == nil {
+			return j, true, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return Job{}, false, err
+		}
+		// A listing URL matches only when that row has no apply URL.
+		j, err = scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND btrim(apply_url)='' AND btrim(url)=$2 LIMIT 1`, accountID, applyURL))
 		if err == nil {
 			return j, true, nil
 		}
@@ -914,8 +923,9 @@ func (p *Postgres) FindDuplicate(ctx context.Context, accountID, applyURL, compa
 			return Job{}, false, err
 		}
 	}
-	j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND lower(company)=lower($2) AND lower(title)=lower($3) AND lower(location)=lower($4) LIMIT 1`,
-		accountID, company, title, location))
+	// Name fallback only when the incoming apply URL is empty or the stored apply URL is empty.
+	j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND lower(company)=lower($2) AND lower(title)=lower($3) AND lower(location)=lower($4) AND ($5 = '' OR btrim(apply_url) = '') LIMIT 1`,
+		accountID, company, title, location, applyURL))
 	if errors.Is(err, ErrNotFound) {
 		return Job{}, false, nil
 	}

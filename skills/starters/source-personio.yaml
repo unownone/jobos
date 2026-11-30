@@ -20,11 +20,11 @@ body: |
 
   ## Fetch
 
-  `GET https://{tenant}.jobs.personio.de/xml?language=en`. Some tenants use `.personio.com`. Convert one offer to a JSON object before `normalize_hit`. Include `id`, `tenant` or `host`, and `createdAt`. `api.personio.de` is keyed and is not this feed.
+  `GET https://{tenant}.jobs.personio.de/xml?language=en`. Some tenants use `.personio.com`. Convert one offer to a JSON object before `normalize_hit`. Pass `id` plus `host` with no tenant, or `id` plus `tenant` with no host, and `createdAt`. `api.personio.de` is keyed and is not this feed.
 
   ## Fields
 
-  `createdAt` may become `posted_at`. Apply URL is `https://{tenant}.jobs.personio.de/job/{id}` (or the `.personio.com` host when that is the tenant). `office` is location text. Put it on the job `location`. It is not a workplace.
+  `createdAt` may become `posted_at`. `id` plus `host` and no tenant uses that host: `https://{host}/job/{id}`. Tenant-only, with no host, builds `https://{tenant}.jobs.personio.de/job/{id}`. `office` is location text. Put it on the job `location`. It is not a workplace.
 
   ## Hard stop
 

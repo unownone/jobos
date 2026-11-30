@@ -414,7 +414,7 @@ items:
     roles: [discovery]
     platforms: [usajobs]
     source: https://developer.usajobs.gov/
-    install: Authorization-Key and User-Agent set to the signup email
+    install: Authorization-Key is the API key. User-Agent is the signup email
     auth: api_key
     verdict: use
     notes: Use only with the human's free key. Skip and say so when the key is missing.

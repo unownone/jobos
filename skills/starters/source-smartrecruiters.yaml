@@ -23,7 +23,7 @@ body: |
 
   ## Fields
 
-  `releasedDate` may become `posted_at`. Detail `applyUrl` is the packet URL. `postingUrl` is `listing_url`. `ref` is `req_id`.
+  `releasedDate` may become `posted_at`. Detail `applyUrl` is the packet URL. `postingUrl` is `listing_url`. `refNumber` is `req_id`. `ref` is the detail API URL, never `req_id`. `req_id` stays empty when `refNumber` is absent.
 
   ## Hard stop
 

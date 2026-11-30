@@ -24,7 +24,7 @@ body: |
 
   ## Fields
 
-  `date` may become `posted_at` when it is an ISO time. `expirationDate` is `apply_packet.deadline`. `jobUrl` is the packet URL. `minimumSalary` and `maximumSalary` are the feed's yearly bounds when both are present.
+  `date` may become `posted_at` when it is an ISO time. `expirationDate` is `apply_packet.deadline`. `jobUrl` is the packet URL. `minimumSalary` and `maximumSalary` keep `currency` and `salaryType` when the payload has them. They are not labeled GBP per year unless those fields say so. `yearlyMinimumSalary` and `yearlyMaximumSalary` are yearly bounds only when those fields are the ones present.
 
   ## Hard stop
 

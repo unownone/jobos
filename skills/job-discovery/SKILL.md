@@ -12,7 +12,7 @@ outputs: [job, apply_packet]
 
 # Job discovery
 
-You find work. You do not apply. The field contract, the 30-day rule, and the source order are in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md). A starter that disagrees with that sheet is wrong. Fetch the public JSON or call the official MCP, pass one job object to `normalize_hit`, then `create_job` with that hit. Do not re-decide the date math.
+You find work. You do not apply. The field contract, the 30-day rule, and the source order are in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md). A starter that disagrees with that sheet is wrong. Fetch the public JSON or call the official MCP. When the source has a `normalize_hit` adapter, pass one job object to `normalize_hit`, then `create_job` with that hit. Work at a Startup has no adapter: store its direct payload, and use a real publish time when the payload has one, otherwise `date_quality: unknown`. Do not re-decide the date math.
 
 ## Run brief
 
@@ -51,7 +51,7 @@ Outline: `docs/catalogs/skill-outline.md`.
 
 For each source in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md) (user list, else Tier A then the rest of the sheet):
 
-1. Fetch the public JSON or call the official MCP. Pass one job object to `normalize_hit` with the starter's `source` string. Do not re-decide the date.
+1. Fetch the public JSON or call the official MCP. When the source has a `normalize_hit` adapter, pass one job object to `normalize_hit` with the starter's `source` string. Work at a Startup has no adapter: store its direct payload. Use a real publish time when that payload has one, otherwise `date_quality: unknown`. Do not re-decide the date.
 2. Dedup against Hub `GET /api/jobs`.
 3. `POST /api/jobs` from the example shape in `ledger/jobs/_example.yaml` (schema only).
 4. Run `skills/deep-research/SKILL.md` on shortlist candidates.

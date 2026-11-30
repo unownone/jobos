@@ -31,6 +31,33 @@ func firstStr(m map[string]any, keys ...string) string {
 	return ""
 }
 
+// firstURL returns the first nonempty string, including the first nonempty
+// entry when the field is an array. The string is kept as written, query included.
+func firstURL(m map[string]any, keys ...string) string {
+	if m == nil {
+		return ""
+	}
+	for _, key := range keys {
+		switch v := m[key].(type) {
+		case string:
+			if s := strings.TrimSpace(v); s != "" {
+				return s
+			}
+		case []any:
+			for _, item := range v {
+				text, ok := item.(string)
+				if !ok {
+					continue
+				}
+				if s := strings.TrimSpace(text); s != "" {
+					return s
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {

@@ -2,7 +2,7 @@
 
 Discovery fills this. Apply follows it. If a field is unknown, write `unknown` — do not omit.
 
-Copy the YAML block into `apply_packet` on the job file.
+`research` is stored on the job as `research`. `apply_packet` is stored on the job as `apply_packet`. They are separate fields, matching the MCP `create_job` payload. Do not nest `research` under `apply_packet`.
 
 The field contract is [`docs/catalogs/discovery-rules.md`](../docs/catalogs/discovery-rules.md). `normalize_hit` fills the date and the packet URL. `posted_at` on the job is ISO-8601 only when `research.date_quality` is `employer_publish`.
 

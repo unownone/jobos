@@ -21,7 +21,7 @@ body: |
   ## Fetch
 
   - `GET https://api.lever.co/v0/postings/{site}?mode=json`
-  - `GET https://api.eu.lever.co/v0/postings/{site}` when the board is `jobs.eu.lever.co`
+  - `GET https://api.eu.lever.co/v0/postings/{site}?mode=json` when the board is `jobs.eu.lever.co`
   - Or local `ats-jobs` (`find_company_board`, `list_open_jobs`).
 
   ## Fields

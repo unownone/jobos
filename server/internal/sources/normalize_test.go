@@ -3,7 +3,6 @@ package sources
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestNormalizeFixtures(t *testing.T) {
@@ -12,8 +11,6 @@ func TestNormalizeFixtures(t *testing.T) {
 		source  string
 		raw     string
 		want    Hit
-		posted  bool
-		unix    int64
 		payHas  string
 		payMiss string
 	}{
@@ -57,11 +54,11 @@ func TestNormalizeFixtures(t *testing.T) {
 				"salaryRange": {"min": 100000, "max": 140000, "currency": "USD", "interval": "per-year-salary"}
 			}`,
 			want: Hit{
-				DateQuality: "employer_publish", EmploymentType: "Full-time", Workplace: "on-site",
+				PostedAt: "2024-11-30T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "Full-time", Workplace: "on-site",
 				SalaryPresent: true, Pay: "100000-140000 USD / per-year-salary",
 				URL: "https://jobs.lever.co/acme/abc/apply", ListingURL: "https://jobs.lever.co/acme/abc", ATS: "lever",
 			},
-			posted: true, unix: 1732924800000,
 		},
 		{
 			name:   "lever other integer stays unknown",
@@ -109,6 +106,53 @@ func TestNormalizeFixtures(t *testing.T) {
 			},
 		},
 		{
+			name:   "ashby summary components when the summary string is absent",
+			source: "ashby_posting",
+			raw: `{
+				"publishedAt": "2026-11-03T00:00:00Z",
+				"applyUrl": "https://jobs.ashbyhq.com/acme/3/application",
+				"compensation": {
+					"summaryComponents": [
+						{"compensationType": "EquityPercentage", "minValue": 1, "maxValue": 2, "interval": "NONE"},
+						{"compensationType": "Salary", "minValue": 120000, "maxValue": 150000, "currencyCode": "USD", "interval": "1 YEAR"}
+					],
+					"compensationTiers": [
+						{"components": [
+							{"compensationType": "Salary", "minValue": 1, "maxValue": 2, "currencyCode": "EUR", "interval": "1 MONTH"}
+						]}
+					]
+				}
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-03T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown", SalaryPresent: true,
+				Pay: "120000-150000 USD / 1 YEAR",
+				URL: "https://jobs.ashbyhq.com/acme/3/application", ATS: "ashby",
+			},
+		},
+		{
+			name:   "ashby compensation tier salary when summary components are absent",
+			source: "ashby_posting",
+			raw: `{
+				"publishedAt": "2026-11-03T00:00:00Z",
+				"applyUrl": "https://jobs.ashbyhq.com/acme/4/application",
+				"compensation": {
+					"compensationTiers": [
+						{"components": [
+							{"compensationType": "Bonus", "minValue": null, "maxValue": null},
+							{"compensationType": "Salary", "minValue": 90000, "maxValue": 110000, "currencyCode": "EUR", "interval": "1 YEAR"}
+						]}
+					]
+				}
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-03T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown", SalaryPresent: true,
+				Pay: "90000-110000 EUR / 1 YEAR",
+				URL: "https://jobs.ashbyhq.com/acme/4/application", ATS: "ashby",
+			},
+		},
+		{
 			name:   "remotive board clock",
 			source: "remotive",
 			raw:    `{"url":"https://remotive.com/remote-jobs/software-dev/1","publication_date":"2026-11-01T00:00:00Z","job_type":"","salary":""}`,
@@ -145,10 +189,10 @@ func TestNormalizeFixtures(t *testing.T) {
 				"apply_url": "https://boards.greenhouse.io/acme/jobs/99"
 			}`,
 			want: Hit{
-				DateQuality: "board_publication", EmploymentType: "unknown", Workplace: "unknown",
+				DateQuality: "board_publication", BoardPublishedAt: "2023-11-14T22:13:20Z",
+				EmploymentType: "unknown", Workplace: "unknown",
 				URL: "https://boards.greenhouse.io/acme/jobs/99", ListingURL: "https://remoteok.com/remote-jobs/99", ATS: "greenhouse",
 			},
-			unix: 1700000000,
 		},
 		{
 			name:   "remoteok legal object is not a job",
@@ -170,7 +214,9 @@ func TestNormalizeFixtures(t *testing.T) {
 			name:   "smartrecruiters detail",
 			source: "smartrecruiters_detail",
 			raw: `{
-				"releasedDate": "2026-11-05T00:00:00Z", "ref": "REF-9",
+				"releasedDate": "2026-11-05T00:00:00Z",
+				"ref": "https://api.smartrecruiters.com/v1/companies/Acme/postings/1",
+				"refNumber": "REF-9",
 				"applyUrl": "https://jobs.smartrecruiters.com/Acme/1/apply",
 				"postingUrl": "https://jobs.smartrecruiters.com/Acme/1",
 				"typeOfEmployment": {"label": "Full-time"}
@@ -180,6 +226,20 @@ func TestNormalizeFixtures(t *testing.T) {
 				EmploymentType: "Full-time", Workplace: "unknown",
 				URL: "https://jobs.smartrecruiters.com/Acme/1/apply", ListingURL: "https://jobs.smartrecruiters.com/Acme/1",
 				ATS: "smartrecruiters", ReqID: "REF-9",
+			},
+		},
+		{
+			name:   "smartrecruiters ref is not the requisition id",
+			source: "smartrecruiters_detail",
+			raw: `{
+				"releasedDate": "2026-11-05T00:00:00Z",
+				"ref": "https://api.smartrecruiters.com/v1/companies/Acme/postings/2",
+				"applyUrl": "https://jobs.smartrecruiters.com/Acme/2/apply"
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-05T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://jobs.smartrecruiters.com/Acme/2/apply", ATS: "smartrecruiters",
 			},
 		},
 		{
@@ -276,6 +336,16 @@ func TestNormalizeFixtures(t *testing.T) {
 			},
 		},
 		{
+			name:   "personio host without a tenant",
+			source: "personio",
+			raw:    `{"id":"88","host":"jobs.acme.example","createdAt":"2026-11-12T00:00:00Z"}`,
+			want: Hit{
+				PostedAt: "2026-11-12T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://jobs.acme.example/job/88", ATS: "personio",
+			},
+		},
+		{
 			name:   "bamboohr detail ignores null isRemote",
 			source: "bamboohr_detail",
 			raw:    `{"datePosted":"2026-11-13T00:00:00Z","employmentStatusLabel":"Full-Time","locationType":"","isRemote":null,"url":"https://acme.bamboohr.com/careers/1"}`,
@@ -309,10 +379,10 @@ func TestNormalizeFixtures(t *testing.T) {
 			source: "eightfold",
 			raw:    `{"t_create":1700000000,"canonicalPositionUrl":"https://acme.eightfold.ai/careers/job/1"}`,
 			want: Hit{
-				DateQuality: "employer_publish", EmploymentType: "unknown", Workplace: "unknown",
+				PostedAt: "2023-11-14T22:13:20Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
 				URL: "https://acme.eightfold.ai/careers/job/1", ATS: "eightfold",
 			},
-			posted: true, unix: 1700000000,
 		},
 		{
 			name:   "workday relative text is not an ISO time",
@@ -361,6 +431,17 @@ func TestNormalizeFixtures(t *testing.T) {
 				EmploymentType: "Full-Time", Workplace: "unknown", SalaryPresent: true,
 				Pay: "100000-140000 USD / year",
 				URL: "https://jobicy.com/jobs/1-engineer", ListingURL: "https://jobicy.com/jobs/1-engineer", ATS: "other",
+			},
+		},
+		{
+			name:   "jobicy salary period is not forced to yearly",
+			source: "jobicy",
+			raw:    `{"url":"https://jobicy.com/jobs/2-designer","pubDate":"2026-11-16T00:00:00Z","salaryMin":40,"salaryMax":60,"salaryCurrency":"USD","salaryPeriod":"hourly","annualSalaryMin":80000,"annualSalaryMax":120000}`,
+			want: Hit{
+				DateQuality: "board_publication", BoardPublishedAt: "2026-11-16T00:00:00Z",
+				EmploymentType: "unknown", Workplace: "unknown", SalaryPresent: true,
+				Pay: "40-60 USD / hourly",
+				URL: "https://jobicy.com/jobs/2-designer", ListingURL: "https://jobicy.com/jobs/2-designer", ATS: "other",
 			},
 		},
 		{
@@ -446,8 +527,26 @@ func TestNormalizeFixtures(t *testing.T) {
 			want: Hit{
 				PostedAt: "2026-11-22T00:00:00Z", DateQuality: "employer_publish",
 				EmploymentType: "unknown", Workplace: "unknown", SalaryPresent: true,
-				Pay: "40000-50000 GBP / year", URL: "https://www.reed.co.uk/jobs/eng/1",
+				Pay: "40000-50000", URL: "https://www.reed.co.uk/jobs/eng/1",
 				Deadline: "2026-12-22T00:00:00Z", ATS: "other",
+			},
+		},
+		{
+			name:   "reed keeps currency and salary type",
+			source: "reed",
+			raw:    `{"jobUrl":"https://www.reed.co.uk/jobs/eng/2","minimumSalary":15,"maximumSalary":20,"currency":"GBP","salaryType":"Hourly"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown", SalaryPresent: true,
+				Pay: "15-20 GBP / Hourly", URL: "https://www.reed.co.uk/jobs/eng/2", ATS: "other",
+			},
+		},
+		{
+			name:   "reed yearly bounds only when those fields are present",
+			source: "reed",
+			raw:    `{"jobUrl":"https://www.reed.co.uk/jobs/eng/3","yearlyMinimumSalary":30000,"yearlyMaximumSalary":40000,"currency":"GBP"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown", SalaryPresent: true,
+				Pay: "30000-40000 GBP / year", URL: "https://www.reed.co.uk/jobs/eng/3", ATS: "other",
 			},
 		},
 		{
@@ -462,6 +561,25 @@ func TestNormalizeFixtures(t *testing.T) {
 			},
 		},
 		{
+			name:   "usajobs apply uri array keeps the query",
+			source: "usajobs",
+			raw: `{
+				"MatchedObjectDescriptor": {
+					"PublicationStartDate": "2026-11-24",
+					"ApplyURI": ["", "https://www.usajobs.gov/job/2/apply?agency=ABC&who=me"],
+					"PositionURI": "https://www.usajobs.gov/job/2",
+					"PositionID": "US-2"
+				}
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-24T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL:        "https://www.usajobs.gov/job/2/apply?agency=ABC&who=me",
+				ListingURL: "https://www.usajobs.gov/job/2",
+				ReqID:      "US-2", ATS: "other",
+			},
+		},
+		{
 			name:   "unknown source",
 			source: "glassdoor",
 			raw:    `{"date":"2026-11-01T00:00:00Z","url":"https://glassdoor.com/job/1","salary":"est. 100000"}`,
@@ -473,26 +591,6 @@ func TestNormalizeFixtures(t *testing.T) {
 			got, err := Normalize(tc.source, []byte(tc.raw))
 			if err != nil {
 				t.Fatal(err)
-			}
-			if tc.posted || tc.unix != 0 && tc.want.DateQuality == "employer_publish" {
-				parsed, err := time.Parse(time.RFC3339, got.PostedAt)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if tc.unix != 0 && parsed.UnixMilli() != tc.unix && parsed.Unix() != tc.unix {
-					t.Fatalf("unix got %s want %d", got.PostedAt, tc.unix)
-				}
-				tc.want.PostedAt = got.PostedAt
-			}
-			if tc.unix != 0 && tc.want.DateQuality == "board_publication" {
-				parsed, err := time.Parse(time.RFC3339, got.BoardPublishedAt)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if parsed.Unix() != tc.unix && parsed.UnixMilli() != tc.unix {
-					t.Fatalf("board unix got %s", got.BoardPublishedAt)
-				}
-				tc.want.BoardPublishedAt = got.BoardPublishedAt
 			}
 			if got != tc.want {
 				t.Fatalf("got %#v\nwant %#v", got, tc.want)
@@ -520,5 +618,49 @@ func TestNormalizeRejectsBadJSON(t *testing.T) {
 	}
 	if got.PostedAt != "" || got.DateQuality != "unknown" {
 		t.Fatalf("%#v", got)
+	}
+}
+
+func TestATSHostMatchesDomainNotSubstring(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"https://jobs.lever.co/acme", "lever"},
+		{"https://lever.co/acme", "lever"},
+		{"https://lever.co.example.org/jobs/1", ""},
+		{"https://notlever.co/jobs/1", ""},
+		{"https://boards.greenhouse.io/acme", "greenhouse"},
+		{"https://greenhouse.io.example.org/x", ""},
+		{"https://jobs.ashbyhq.com/acme", "ashby"},
+		{"https://ashbyhq.com.example.org/x", ""},
+		{"https://acme.wd5.myworkdayjobs.com/job", "workday"},
+		{"https://acme.myworkday.com/job", "workday"},
+		{"https://myworkdayjobs.com.example.org/x", ""},
+		{"https://apply.workable.com/acme", "workable"},
+		{"https://jobs.smartrecruiters.com/Acme/1", "smartrecruiters"},
+		{"https://smartrecruiters.com.example.org/x", ""},
+		{"https://acme.recruitee.com/o/eng", "recruitee"},
+		{"https://acme.teamtailor.com/jobs", "teamtailor"},
+		{"https://acme.teamtailor.se/jobs", "teamtailor"},
+		{"https://acme.teamtailor.co.uk/jobs", "teamtailor"},
+		{"https://teamtailor.example.org/jobs", ""},
+		{"https://notteamtailor.com/jobs", ""},
+		{"https://acme.pinpointhq.com/postings", "pinpoint"},
+		{"https://jobs.gem.com/acme", "gem"},
+		{"https://gem.com.example.org/x", ""},
+		{"https://acme.breezy.hr/p/1", "breezy"},
+		{"https://acme.jobs.personio.de/job/1", "personio"},
+		{"https://acme.jobs.personio.com/job/1", "personio"},
+		{"https://personio.de.example.org/x", ""},
+		{"https://acme.bamboohr.com/careers/1", "bamboohr"},
+		{"https://ats.rippling.com/acme/jobs/1", "rippling"},
+		{"https://acme.eightfold.ai/careers/job/1", "eightfold"},
+		{"https://eightfold.ai.example.org/x", ""},
+	}
+	for _, tc := range cases {
+		if got := atsFromURL(tc.raw); got != tc.want {
+			t.Errorf("%s got %q want %q", tc.raw, got, tc.want)
+		}
 	}
 }

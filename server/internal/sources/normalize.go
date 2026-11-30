@@ -151,37 +151,62 @@ func atsFromURL(raw string) string {
 	}
 	host := strings.ToLower(parsed.Hostname())
 	switch {
-	case strings.Contains(host, "greenhouse.io"):
+	case hostIs(host, "greenhouse.io"):
 		return "greenhouse"
-	case strings.Contains(host, "lever.co"):
+	case hostIs(host, "lever.co"):
 		return "lever"
-	case strings.Contains(host, "ashbyhq.com"):
+	case hostIs(host, "ashbyhq.com"):
 		return "ashby"
-	case strings.Contains(host, "myworkdayjobs.com"), strings.Contains(host, "myworkday.com"):
+	case hostIs(host, "myworkdayjobs.com"), hostIs(host, "myworkday.com"):
 		return "workday"
-	case strings.Contains(host, "workable.com"):
+	case hostIs(host, "workable.com"):
 		return "workable"
-	case strings.Contains(host, "smartrecruiters.com"):
+	case hostIs(host, "smartrecruiters.com"):
 		return "smartrecruiters"
-	case strings.Contains(host, "recruitee.com"):
+	case hostIs(host, "recruitee.com"):
 		return "recruitee"
-	case strings.Contains(host, "teamtailor."):
+	case hostIsTeamtailor(host):
 		return "teamtailor"
-	case strings.Contains(host, "pinpointhq.com"):
+	case hostIs(host, "pinpointhq.com"):
 		return "pinpoint"
-	case strings.Contains(host, "gem.com"):
+	case hostIs(host, "gem.com"):
 		return "gem"
-	case strings.Contains(host, "breezy.hr"):
+	case hostIs(host, "breezy.hr"):
 		return "breezy"
-	case strings.Contains(host, "personio.de"), strings.Contains(host, "personio.com"):
+	case hostIs(host, "personio.de"), hostIs(host, "personio.com"):
 		return "personio"
-	case strings.Contains(host, "bamboohr.com"):
+	case hostIs(host, "bamboohr.com"):
 		return "bamboohr"
-	case strings.Contains(host, "rippling.com"):
+	case hostIs(host, "rippling.com"):
 		return "rippling"
-	case strings.Contains(host, "eightfold.ai"):
+	case hostIs(host, "eightfold.ai"):
 		return "eightfold"
 	default:
 		return ""
 	}
+}
+
+func hostIs(host, domain string) bool {
+	host = strings.TrimSuffix(host, ".")
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+// hostIsTeamtailor matches teamtailor.com and teamtailor.<tld>, including a dotted subdomain.
+// teamtailor.example.org is a different registered domain and does not match.
+func hostIsTeamtailor(host string) bool {
+	host = strings.TrimSuffix(host, ".")
+	parts := strings.Split(host, ".")
+	for i := 0; i < len(parts)-1; i++ {
+		if parts[i] != "teamtailor" {
+			continue
+		}
+		rest := parts[i+1:]
+		if len(rest) == 1 && rest[0] != "" {
+			return true
+		}
+		if len(rest) == 2 && rest[0] != "" && len(rest[0]) <= 3 && rest[1] != "" {
+			return true
+		}
+	}
+	return false
 }

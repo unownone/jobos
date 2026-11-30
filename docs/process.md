@@ -80,9 +80,9 @@ Do not start the cycle at Indeed or LinkedIn. Do not Easy Apply.
 
 ### 3.2 For every raw hit
 
-1. Fetch the public JSON or call the official MCP. Pass one job object to `normalize_hit` with the starter's `source` string. Do not re-decide whether a timestamp is milliseconds.
+1. Fetch the public JSON or call the official MCP. When the source has a `normalize_hit` adapter, pass one job object to `normalize_hit` with the starter's `source` string. Do not re-decide whether a timestamp is milliseconds. Work at a Startup has no `normalize_hit` source. Store that starter's direct payload. Use a real publish time when the payload has one, otherwise `date_quality: unknown`.
 2. Dedup against Hub `GET /api/jobs?apply_url=` (and `company` / `title` / `location`). Feed rows also match on the employer URL when they have one, and store the board URL. Lists return 10 card rows. `POST /api/jobs` still 409s on a duplicate.
-3. `create_job` (or `POST /api/jobs`) with the `normalize_hit` fields: `posted_at` only when `research.date_quality` is `employer_publish`, plus `pay`, `ats`, `research`, and `apply_packet`. Write that decision on create. Do not treat git `ledger/jobs/` as the live list.
+3. `create_job` (or `POST /api/jobs`) with the `normalize_hit` fields, or the Work at a Startup direct payload: `posted_at` only when `research.date_quality` is `employer_publish`, plus `pay`, `ats`, `research`, and `apply_packet`. Write that decision on create. Do not treat git `ledger/jobs/` as the live list.
 4. If `date_quality` is `employer_publish` and `posted_at` is older than 30 days, and the company is not on the candidate's named list, set `skipped` with that reason. Do not run deep-research. Any other date quality stays eligible.
 5. Otherwise enrich with [`deep-research`](../skills/deep-research/SKILL.md): posting still live, company real, team sketch, red flags. `update_job` may fill `research` after that.
 6. Score 1–5 against the profile. Veto on deal-breakers.
@@ -123,7 +123,7 @@ The apply loop loads [`job-apply`](../skills/job-apply/SKILL.md) now. A tagged a
 
 ### 4.1 Claim
 
-Follow [`docs/catalogs/discovery-rules.md`](catalogs/discovery-rules.md). `list_jobs` with `status=apply_ready`, `sort=posted_at`, `dir=desc`. Claim the newest `employer_publish` first, inside the cap of 5. Undated `apply_ready` rows come after those. The card includes `posted_at`, `ats`, `pay`, `score`, and `apply_kind`. Set `owners.apply` and `status: applying` before touching a portal. Open `apply_packet.url`. Do not POST Greenhouse's application endpoint or Lever's keyed apply endpoint.
+Follow [`docs/catalogs/discovery-rules.md`](catalogs/discovery-rules.md). Claim `apply_ready` first by `posted_at` desc, then human-approved `shortlisted` the same way, still inside the cap of 5. Newest `employer_publish` first in each group. Undated rows come after those. `list_jobs` uses `sort=posted_at` and `dir=desc` for each status. The card includes `posted_at`, `ats`, `pay`, `score`, and `apply_kind`. Set `owners.apply` and `status: applying` before touching a portal. Open `apply_packet.url`. Do not POST Greenhouse's application endpoint or Lever's keyed apply endpoint.
 
 ### 4.2 Write
 

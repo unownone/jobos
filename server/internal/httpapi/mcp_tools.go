@@ -584,7 +584,14 @@ func applyJobToolPatch(job *store.Job, args map[string]any) {
 	setStr("description", &job.Description)
 	setStr("expectations", &job.Expectations)
 	setStr("pay", &job.Pay)
-	setStr("posted_at", &job.PostedAt)
+	if _, ok := args["posted_at"]; ok {
+		canon, valid := canonicalPostedAt(strAny(args["posted_at"]))
+		if !valid {
+			job.PostedAt = ""
+		} else {
+			job.PostedAt = canon
+		}
+	}
 	setStr("ats", &job.ATS)
 	setStr("req_id", &job.ReqID)
 	setStr("remote", &job.Remote)
@@ -605,6 +612,22 @@ func applyJobToolPatch(job *store.Job, args map[string]any) {
 		job.Research = mustJSON(raw)
 	}
 	syncPacketFields(job)
+}
+
+// canonicalPostedAt stores nonempty timestamps as UTC RFC3339 ending in Z.
+// Empty stays empty. A valid offset is converted. An invalid nonempty string is not stored.
+func canonicalPostedAt(raw string) (string, bool) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return "", true
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		parsed, err := time.Parse(layout, text)
+		if err == nil {
+			return parsed.UTC().Format(time.RFC3339), true
+		}
+	}
+	return "", false
 }
 
 func syncPacketFields(job *store.Job) {

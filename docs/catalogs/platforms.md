@@ -59,7 +59,7 @@ If the key or OAuth session is missing, skip the source and say so.
 | indeed | Indeed | board | `https://mcp.indeed.com/claude/mcp` | OAuth | `indeed` | Tools `search_jobs` and `get_job_details`. No applicant-count tool. Without OAuth, the human's browser on public search. | Do not scrape. JobSpy `date_posted` is not an employer publish time |
 | dice | Dice | board | `https://mcp.dice.com/mcp` | OAuth | `dice` | Tool `search_jobs`. ISO `postedDate` may become `posted_at`. | `detailsPageUrl`. `easyApply` stays unsubmitted on find |
 | reed | Reed | board | `GET /api/1.0/search` | free key | `reed` | HTTP Basic, key as the username. Detail `GET /api/1.0/jobs/{id}`. | Skip when the key is missing |
-| usajobs | USAJobs | board | `GET https://data.usajobs.gov/api/search` | free key | `usajobs` | `Authorization-Key` and `User-Agent` set to the signup email. | `PublicationStartDate` is `posted_at`. `ApplicationCloseDate` is the deadline |
+| usajobs | USAJobs | board | `GET https://data.usajobs.gov/api/search` | free key | `usajobs` | `Authorization-Key` is the API key. `User-Agent` is the signup email. | `PublicationStartDate` is `posted_at`. `ApplicationCloseDate` is the deadline |
 | levelsfyi | Levels.fyi | board | `https://mcp.levels.fyi/` | optional | none | Optional pay lookup, not a job feed. | Do not scrape the encrypted job-search XHR |
 
 ## Tier D, browser

@@ -104,6 +104,20 @@ func ashbyPay(m map[string]any) (string, bool) {
 	if summary != "" {
 		return summary, true
 	}
+	if pay, ok := ashbySalaryList(comp["summaryComponents"]); ok {
+		return pay, true
+	}
+	if tiers, ok := comp["compensationTiers"].([]any); ok {
+		for _, tier := range tiers {
+			row, ok := tier.(map[string]any)
+			if !ok {
+				continue
+			}
+			if pay, ok := ashbySalaryList(row["components"]); ok {
+				return pay, true
+			}
+		}
+	}
 	salary := obj(comp, "salary")
 	if salary == nil {
 		salary = obj(m, "salary")
@@ -114,6 +128,26 @@ func ashbyPay(m map[string]any) (string, bool) {
 		return "", false
 	}
 	return rangePay(min, max, firstStr(salary, "currency", "currencyCode"), firstStr(salary, "interval", "period")), true
+}
+
+func ashbySalaryList(raw any) (string, bool) {
+	rows, ok := raw.([]any)
+	if !ok {
+		return "", false
+	}
+	for _, item := range rows {
+		row, ok := item.(map[string]any)
+		if !ok || !strings.EqualFold(firstStr(row, "compensationType", "type"), "Salary") {
+			continue
+		}
+		min, okMin := firstNum(row, "min", "minValue")
+		max, okMax := firstNum(row, "max", "maxValue")
+		if !okMin || !okMax {
+			continue
+		}
+		return rangePay(min, max, firstStr(row, "currency", "currencyCode"), firstStr(row, "interval", "period")), true
+	}
+	return "", false
 }
 
 func adaptRemotive(m map[string]any) Hit {
@@ -202,7 +236,8 @@ func adaptSmartRecruiters(m map[string]any) Hit {
 	}
 	hit.URL = str(m, "applyUrl")
 	hit.ListingURL = str(m, "postingUrl")
-	hit.ReqID = str(m, "ref")
+	// ref is the detail API URL. refNumber is the requisition id.
+	hit.ReqID = str(m, "refNumber")
 	if kind := obj(m, "typeOfEmployment"); kind != nil {
 		hit.EmploymentType = employmentOf(firstNonEmpty(str(kind, "label"), str(kind, "id")))
 	} else {
@@ -313,13 +348,14 @@ func adaptPersonio(m map[string]any) Hit {
 	}
 	hit.URL = firstStr(m, "url", "jobUrl", "apply_url")
 	if hit.URL == "" {
-		tenant := str(m, "tenant")
 		id := str(m, "id")
-		if tenant != "" && id != "" {
-			host := str(m, "host")
-			if host == "" {
+		host := str(m, "host")
+		if host == "" {
+			if tenant := str(m, "tenant"); tenant != "" {
 				host = tenant + ".jobs.personio.de"
 			}
+		}
+		if host != "" && id != "" {
 			hit.URL = "https://" + host + "/job/" + id
 		}
 	}
@@ -426,10 +462,17 @@ func adaptJobicy(m map[string]any) Hit {
 	hit.URL = canonical
 	hit.ListingURL = canonical
 	hit.EmploymentType = employmentOf(m["jobType"])
-	min, okMin := num(m["annualSalaryMin"])
-	max, okMax := num(m["annualSalaryMax"])
-	if okMin && okMax && min > 0 && max > 0 {
-		employerPay(&hit, rangePay(min, max, str(m, "salaryCurrency"), "year"))
+	currency := str(m, "salaryCurrency")
+	min, okMin := num(m["salaryMin"])
+	max, okMax := num(m["salaryMax"])
+	if okMin && okMax && (min != 0 || max != 0) {
+		employerPay(&hit, rangePay(min, max, currency, str(m, "salaryPeriod")))
+	} else {
+		annualMin, okAnnualMin := num(m["annualSalaryMin"])
+		annualMax, okAnnualMax := num(m["annualSalaryMax"])
+		if okAnnualMin && okAnnualMax && annualMin > 0 && annualMax > 0 {
+			employerPay(&hit, rangePay(annualMin, annualMax, currency, "year"))
+		}
 	}
 	return hit
 }
@@ -509,12 +552,29 @@ func adaptReed(m map[string]any) Hit {
 		hit.Deadline = when
 	}
 	hit.URL = firstStr(m, "jobUrl", "url")
+	if pay, ok := reedPay(m); ok {
+		employerPay(&hit, pay)
+	}
+	return hit
+}
+
+func reedPay(m map[string]any) (string, bool) {
+	currency := firstStr(m, "currency", "salaryCurrency")
+	period := firstStr(m, "salaryType", "salaryPeriod", "period")
 	min, okMin := firstNum(m, "minimumSalary", "minSalary")
 	max, okMax := firstNum(m, "maximumSalary", "maxSalary")
 	if okMin && okMax && (min != 0 || max != 0) {
-		employerPay(&hit, rangePay(min, max, "GBP", "year"))
+		return rangePay(min, max, currency, period), true
 	}
-	return hit
+	ymin, okYMin := firstNum(m, "yearlyMinimumSalary")
+	ymax, okYMax := firstNum(m, "yearlyMaximumSalary")
+	if !okYMin || !okYMax || (ymin == 0 && ymax == 0) {
+		return "", false
+	}
+	if period == "" {
+		period = "year"
+	}
+	return rangePay(ymin, ymax, currency, period), true
 }
 
 func adaptUSAJobs(m map[string]any) Hit {
@@ -532,7 +592,10 @@ func adaptUSAJobs(m map[string]any) Hit {
 		hit.Deadline = when
 	}
 	hit.ListingURL = firstStr(desc, "PositionURI", "url")
-	hit.URL = firstStr(desc, "ApplyURI", "PositionURI", "url")
+	hit.URL = firstURL(desc, "ApplyURI")
+	if hit.URL == "" {
+		hit.URL = firstStr(desc, "PositionURI", "url")
+	}
 	hit.ReqID = firstStr(desc, "PositionID", "req_id")
 	return hit
 }

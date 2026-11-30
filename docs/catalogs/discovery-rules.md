@@ -37,7 +37,7 @@ Dedup order is apply URL, then company + title + location. Feed rows match on th
 
 `list_jobs` with `sort=posted_at` and `dir=desc` is the apply order. Empty `posted_at` sorts after real timestamps. The card includes `posted_at`, `ats`, `pay`, `score`, and `apply_kind`.
 
-Apply claims newest `employer_publish` first, inside the cap of 5. Undated `apply_ready` rows come after those. Apply opens `apply_packet.url`. It does not POST Greenhouse's application endpoint or Lever's keyed apply endpoint. Lever's keyed POST returns 429 above two requests a second. That client is not built.
+Apply claims `apply_ready` first by `posted_at` desc, then human-approved `shortlisted` the same way, still inside the cap of 5. Newest `employer_publish` first in each group. Undated rows come after those. Apply opens `apply_packet.url`. It does not POST Greenhouse's application endpoint or Lever's keyed apply endpoint. Lever's keyed POST returns 429 above two requests a second. That client is not built.
 
 Greenhouse questions are copied during find from detail `?questions=true`. Ashby questions are read from the public careers GraphQL `ApiJobPosting` (`applicationForm`) without submitting. Lever's questions are on the hosted form, and apply stops if a required answer is not in the profile.
 
@@ -55,7 +55,7 @@ List `GET https://boards-api.greenhouse.io/v1/boards/{token}/jobs` is for discov
 
 ### Lever — `source` `lever_posting`
 
-`GET https://api.lever.co/v0/postings/{site}?mode=json`, or `https://api.eu.lever.co/v0/postings/{site}` when the board is `jobs.eu.lever.co`. `workplaceType` is `unspecified`, `on-site`, `remote`, `hybrid`. `salaryRange` is optional. `applyUrl` is the packet URL. `createdAt` is undocumented: a 13-digit value is milliseconds and may become `posted_at`; any other integer stays raw with `date_quality: unknown`. No applicant count. No custom questions on this API.
+`GET https://api.lever.co/v0/postings/{site}?mode=json`, or `https://api.eu.lever.co/v0/postings/{site}?mode=json` when the board is `jobs.eu.lever.co`. `workplaceType` is `unspecified`, `on-site`, `remote`, `hybrid`. `salaryRange` is optional. `applyUrl` is the packet URL. `createdAt` is undocumented: a 13-digit value is milliseconds and may become `posted_at`; any other integer stays raw with `date_quality: unknown`. No applicant count. No custom questions on this API.
 
 ### Ashby — `source` `ashby_posting`
 
@@ -82,14 +82,14 @@ Cookieless `workatastartup-mcp` (`search_jobs`, `get_company_details`, `get_job_
 Run these when the company host is already known, or when the named company is not on Greenhouse, Lever, or Ashby. Each starter names the URL, the date field, and the `source` string. They are skills, not a new crawler.
 
 - Workable, `source` `workable`: `POST https://apply.workable.com/api/v3/accounts/{slug}/jobs`. Date is `published` or `published_on`. Workplace is `location.workplace` (`remote`, `hybrid`, `on_site`). Back off on HTTP 429. Documented pace is about 10 requests per 10 seconds.
-- SmartRecruiters public Posting API, `source` `smartrecruiters_detail`: `GET https://api.smartrecruiters.com/v1/companies/{slug}/postings`. `releasedDate` is `posted_at`. List rows have `ref`, not the apply link. Detail has `applyUrl` and `postingUrl`. The public page is `https://jobs.smartrecruiters.com/{slug}/{id}`. The partner Job Board API stays rejected.
+- SmartRecruiters public Posting API, `source` `smartrecruiters_detail`: `GET https://api.smartrecruiters.com/v1/companies/{slug}/postings`. `releasedDate` is `posted_at`. List rows have `ref`, not the apply link. `ref` is the detail API URL. `refNumber` is `req_id`, and `req_id` stays empty when `refNumber` is absent. Detail has `applyUrl` and `postingUrl`. The public page is `https://jobs.smartrecruiters.com/{slug}/{id}`. The partner Job Board API stays rejected.
 - Recruitee, `source` `recruitee`: `GET https://{company}.recruitee.com/api/offers/`. `published_at` is the publish time. `careers_apply_url` is the packet URL. `employment_type_code` and `salary` are the tags. A careers-site token may be required after 10 February 2027. Stop on 401 and write that as a memory fact.
 - Teamtailor career host, `source` `teamtailor`: `GET https://{host}/jobs.json`. `date_published` is the publish time. Remote is `_jobposting.jobLocationType == TELECOMMUTE`, otherwise `unknown`. RSS `remoteStatus` is `none`, `hybrid`, or `fully` when the JSON feed is missing it. The item `url` is the apply page. `api.teamtailor.com` is keyed and is not this feed.
 - Pinpoint, `source` `pinpoint`: `GET https://{slug}.pinpointhq.com/postings.json`. `published_at` may become `posted_at`. Pass one posting object.
 - Gem ATS only, boards on `jobs.gem.com`, `source` `gem`: `GET https://api.gem.com/job_board/v0/{slug}/job_posts/`. `first_published_at` is `posted_at`. Gem's sourcing CRM is not a seeker API.
 - Dover, `source` `dover`: public `GET .../api/v1/careers-page/{uuid}/jobs` is metadata only and has no posted date on the list. `date_quality: unknown`. Rank it behind dated rows. Do not invent a publish time.
 - Breezy, `source` `breezy`: `GET https://{slug}.breezy.hr/json`. `published_date` is `posted_at`. `location.is_remote` true is `remote`. False is not `on-site`. `type.name` is employment type.
-- Personio, `source` `personio`: `GET https://{tenant}.jobs.personio.de/xml?language=en` (some tenants use `.personio.com`). Convert one offer to JSON before `normalize_hit`. `createdAt` is the publish time. Apply URL is `https://{tenant}.jobs.personio.de/job/{id}`. `office` is location text. `api.personio.de` is keyed and is not this feed.
+- Personio, `source` `personio`: `GET https://{tenant}.jobs.personio.de/xml?language=en` (some tenants use `.personio.com`). Convert one offer to JSON before `normalize_hit`. `createdAt` is the publish time. Pass `id` plus `host` with no tenant, or `id` plus `tenant` with no host. Tenant-only builds `https://{tenant}.jobs.personio.de/job/{id}`. A host is used as given. `office` is location text. `api.personio.de` is keyed and is not this feed.
 - BambooHR, `source` `bamboohr_detail`: list `GET https://{company}.bamboohr.com/careers/list` for `employmentStatusLabel` and `locationType`. Detail `GET .../careers/{id}/detail` for `datePosted`. List `isRemote` is often null. Null is not a workplace.
 - Rippling, `source` `rippling_detail`: list `GET https://api.rippling.com/platform/api/ats/v1/board/{slug}/jobs` has no date. Detail `createdOn` is `posted_at`. List `url` is the apply page.
 - Eightfold, `source` `eightfold`: `GET {host}/api/apply/v2/jobs` (or `/api/pcsx/search` on migrated sites), 10 per page. `t_create` is epoch seconds and may become `posted_at`. `canonicalPositionUrl` or `positionUrl` is the apply URL. On a WAF block, record `blocked` and do not invent rows.
@@ -106,7 +106,7 @@ These starters begin with "if the key or OAuth session is missing, skip this sou
 - Indeed MCP `https://mcp.indeed.com/claude/mcp`, tools `search_jobs` and `get_job_details`. No applicant-count tool. If OAuth is missing, use the human's browser on public Indeed search. Do not scrape. JobSpy's `date_posted` is the day the job was added to Indeed, so it is not an employer publish time even if someone later opts into a fork.
 - Dice MCP `https://mcp.dice.com/mcp`, tool `search_jobs`. `postedDate` may become `posted_at` when it is an ISO time. `detailsPageUrl` is the packet URL. `easyApply` means the apply page is on Dice. Find still does not submit it.
 - Reed Jobseeker API, free key, HTTP Basic with the key as the username. `GET /api/1.0/search` and `GET /api/1.0/jobs/{id}`.
-- USAJobs, free key from developer.usajobs.gov. `GET https://data.usajobs.gov/api/search` with `Authorization-Key` and `User-Agent` set to the signup email. `PublicationStartDate` is `posted_at`. `ApplicationCloseDate` is `deadline`.
+- USAJobs, free key from developer.usajobs.gov. `GET https://data.usajobs.gov/api/search`. `Authorization-Key` is the API key. `User-Agent` is the signup email. `PublicationStartDate` is `posted_at`. `ApplicationCloseDate` is `deadline`. `ApplyURI` is an array; the first nonempty URL is the packet URL, before `PositionURI`.
 - Levels.fyi consumer MCP `https://mcp.levels.fyi/` is an optional pay lookup, not a job feed. Do not scrape the encrypted job-search XHR.
 
 ## Tier D, browser, already in the loop

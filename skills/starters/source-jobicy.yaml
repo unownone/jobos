@@ -23,7 +23,7 @@ body: |
 
   ## Fields
 
-  `pubDate` is `board_publication`. `posted_at` stays empty. `url` is the canonical URL and is kept on both `apply_packet.url` and `listing_url`. `jobType` is employment type. `annualSalaryMin` and `annualSalaryMax` are stored as the feed states them, with period `year`, only when both are present. They are not a converted monthly range.
+  `pubDate` is `board_publication`. `posted_at` stays empty. `url` is the canonical URL and is kept on both `apply_packet.url` and `listing_url`. `jobType` is employment type. `salaryMin`, `salaryMax`, and `salaryPeriod` are stored as the feed states them and are not forced to yearly. `annualSalaryMin` and `annualSalaryMax` are yearly only when those annual fields are the ones present.
 
   ## Hard stop
 
