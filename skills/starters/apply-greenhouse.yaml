@@ -18,13 +18,15 @@ body: |
 
   # Greenhouse apply
 
-  Same form flow for every `boards.greenhouse.io` job. Follow the packet. Do not invent a URL.
+  Same form flow for every `boards.greenhouse.io` job. Follow the packet. Do not invent a URL. Decision sheet: `docs/catalogs/discovery-rules.md`.
+
+  Find already copied the questions from `GET https://boards-api.greenhouse.io/v1/boards/{token}/jobs/{id}?questions=true`. Apply does not fetch them again and does not POST `https://boards-api.greenhouse.io/v1/boards/{token}/jobs/{id}`. Open the hosted URL in `apply_packet.url`.
 
   ## Steps
 
   1. Claim `owners.apply` and set `applying`.
-  2. Open the packet URL. Confirm company and title match the job row.
-  3. Upload the named resume PDF. Answer screening questions from the profile only.
+  2. Open `apply_packet.url`. Confirm company and title match the job row.
+  3. Upload the named resume PDF. Answer screening questions from the profile only. The question text is already on the packet.
   4. Write a short, specific note (first line = why this team; two proof bullets; close with availability).
   5. Submit. Save proof (timestamp, confirmation, uploaded files, answers_summary).
   6. Status `applied`. Seed outreach_packet.
@@ -33,4 +35,4 @@ body: |
 
   ## Hard no
 
-  Skipping the packet. Fabricating proof. Applying on a different req.
+  Skipping the packet. Fabricating proof. Applying on a different req. POSTing the Greenhouse application endpoint. Harvest.
