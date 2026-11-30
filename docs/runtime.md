@@ -14,7 +14,18 @@ RabbitMQ is not part of this runtime. Work leases live in the `queue_items` tabl
 | Concern | Off | On |
 | --- | --- | --- |
 | Database | empty `DATABASE_URL` → in-memory store | Postgres (`--profile data` or any `DATABASE_URL`) |
-| Cache | empty `REDIS_URL` and `CACHE_DRIVER` unset → nop | `REDIS_URL` selects Redis. `CACHE_DRIVER=memory` is the single-process cache. Job lists (15s), API keys and sessions (2m, dropped when a key is rotated or a user is disabled), the candidate flag (60s), and heartbeat recall cards (10s) stay off the database until a write drops them. |
+| Cache | empty `REDIS_URL` and `CACHE_DRIVER` unset → nop | `REDIS_URL` selects Redis. `CACHE_DRIVER=memory` is the single-process cache. Authenticated JSON uses the classes below. API keys and sessions (2m, dropped when a key is rotated or a user is disabled), the candidate flag (60s), and heartbeat recall cards (10s) stay off the database until a write drops them. |
+
+### HTTP cache classes
+
+Headers are set by the API.
+
+| Class | Routes | Server | Browser |
+| --- | --- | --- | --- |
+| Metrics | `GET /api/metrics` | 5s, key `metrics:{account}`, dropped on job, queue, registry, or memory writes. `ETag` is the account revision. | `Cache-Control: private, max-age=0, must-revalidate`. The SPA also keeps the last body in memory and polls every 15s while the tab is visible. |
+| Live lists | `GET /api/jobs`, skill/MCP/memory list, loop skeletons | 10s, key includes the query. Claims are attached after the cache read. Queue claim/ack/nack drop the jobs cache. | `Cache-Control: private, no-cache`. Responses include `revision` and `generated_at`. |
+| Details | job, skill, MCP, memory item, one loop lane | uncached | `Cache-Control: no-store` |
+| Never | auth, mutations, SSE, ledger export, candidate YAML, MCP OAuth | uncached | `no-store` or SSE `no-cache` |
 | Blobs | empty `BLOB_DRIVER` → memory | `filesystem` (`BLOB_ROOT`, persisted on the `blobs` volume) or `s3` (MinIO and any other S3 API). An empty value lets the `blobs` profile select MinIO. Resume PDFs and candidate YAML go through this seam. |
 
 ```bash

@@ -86,10 +86,24 @@ func TestMemoryGraphHidesPeopleFromDiscovery(t *testing.T) {
 	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
 	res.Body.Close()
 	created := postJSON(t, client, ts.URL+"/api/people", `{"name":"Secret Contact Name","company":"Acme","title":"VP Eng"}`, csrf)
+	body := readBody(created)
 	if created.StatusCode != 201 {
-		t.Fatalf("person %d %s", created.StatusCode, readBody(created))
+		t.Fatalf("person %d %s", created.StatusCode, body)
 	}
-	created.Body.Close()
+	var person struct {
+		Person struct {
+			ID string `json:"id"`
+		} `json:"person"`
+	}
+	if err := json.Unmarshal([]byte(body), &person); err != nil || person.Person.ID == "" {
+		t.Fatalf("person id %s", body)
+	}
+	note := `{"pod":"common","kind":"hub_note","title":"Hiring manager note","body":"Talked to the VP about the hiring bar for this team.","person_id":"` + person.Person.ID + `","company":"Acme"}`
+	mem := postJSON(t, client, ts.URL+"/api/memory/items", note, csrf)
+	if mem.StatusCode != 201 && mem.StatusCode != 200 {
+		t.Fatalf("memory %d %s", mem.StatusCode, readBody(mem))
+	}
+	mem.Body.Close()
 	adminGraph, err := client.Get(ts.URL + "/api/memory/graph")
 	if err != nil {
 		t.Fatal(err)

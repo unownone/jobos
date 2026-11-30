@@ -1,6 +1,6 @@
 # Loops
 
-A loop is a recipe. Open **Loops** on the Hub (`/admin/loops`, next to Skills). The page uses the same Hub shell, cards, registry lists, and form controls as Skills, plus a drag graph of the steps. It loads shipped recipes from `GET /api/loops/recipes` and skill steps from `GET /api/registry/skills`. `start_loop` still delivers the shipped recipe for that lane from `server/internal/agentflow/recipes/`. **Save fork** keeps a copy in this browser. **Download graph JSON** is the node/edge file. **Copy recipe** is the compiled instruction for an agent. Reset, save, import, and delete ask first. The Hub does not score jobs, pick If branches, submit forms, or send mail.
+A loop is a recipe. Open **Loops** on the Hub (`/admin/loops`, next to Skills). The page uses the same Hub shell, cards, registry lists, and form controls as Skills, plus a drag graph of the steps. It loads lane skeletons from `GET /api/loops/recipes` and the active lane from `GET /api/loops/recipes/:lane`. Skill steps come from `GET /api/registry/skills` summaries. `start_loop` still delivers the shipped recipe for that lane from `server/internal/agentflow/recipes/`. **Save fork** keeps a copy in this browser. **Download graph JSON** is the node/edge file. **Copy recipe** is the compiled instruction for an agent. Reset, save, import, and delete ask first. The Hub does not score jobs, pick If branches, submit forms, or send mail.
 
 ## Recipe
 

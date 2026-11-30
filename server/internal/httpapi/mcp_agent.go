@@ -933,14 +933,33 @@ func (s *Server) toolWriteMemory(c *gin.Context, grant agentflow.Grant, session 
 }
 
 func (s *Server) toolListJobs(c *gin.Context, grant agentflow.Grant, args map[string]any) (gin.H, error) {
-	jobs, _, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{AccountID: grant.AccountID, Status: strAny(args["status"]), Limit: 50})
+	limit := intAny(args["limit"], pageSizeDefault)
+	if limit < 1 {
+		limit = pageSizeDefault
+	}
+	if limit > pageSizeMax {
+		limit = pageSizeMax
+	}
+	offset := intAny(args["offset"], 0)
+	if offset < 0 {
+		offset = 0
+	}
+	jobs, matched, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{
+		AccountID: grant.AccountID, Status: strAny(args["status"]), ApplyURL: strAny(args["apply_url"]),
+		View: "card", Limit: limit, Offset: offset,
+	})
 	if err != nil {
 		return nil, err
 	}
 	if jobs == nil {
 		jobs = []store.Job{}
 	}
-	return gin.H{"jobs": jobs}, nil
+	jobs = jobCards(jobs)
+	next := 0
+	if offset+len(jobs) < matched {
+		next = offset + len(jobs)
+	}
+	return gin.H{"jobs": jobs, "matched": matched, "count": len(jobs), "limit": limit, "offset": offset, "next_offset": next}, nil
 }
 
 func (s *Server) toolGetJob(c *gin.Context, grant agentflow.Grant, id string) (gin.H, error) {

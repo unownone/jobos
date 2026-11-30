@@ -46,6 +46,7 @@ type Server struct {
 	Flow      *agentflow.Flow
 	authMu    sync.Mutex
 	authFails map[string]*authBucket
+	revs      sync.Map
 }
 
 func New(cfg config.Config, db store.Store, blobs blob.Store, c cache.Cache, rt *realtime.Hub) *Server {
@@ -123,6 +124,7 @@ func (s *Server) Router() *gin.Engine {
 	authed.POST("/api/import", s.importJobs)
 	authed.GET("/api/export/ledger", s.exportLedger)
 	authed.GET("/api/dashboard", s.dashboard)
+	authed.GET("/api/metrics", s.metrics)
 	authed.POST("/api/invites", s.createInvite)
 	authed.GET("/api/invites", s.listInvites)
 	authed.POST("/api/invites/:id/revoke", s.revokeInvite)
@@ -162,6 +164,7 @@ func (s *Server) Router() *gin.Engine {
 	authed.GET("/api/presence/:id", s.getPresence)
 	authed.GET("/api/users", s.listUsers)
 	authed.GET("/api/loops/recipes", s.listLoopRecipes)
+	authed.GET("/api/loops/recipes/:lane", s.getLoopRecipe)
 	authed.PUT("/api/loops/recipes/:lane", s.putLoopRecipe)
 	authed.GET("/api/registry/skills", s.listSkills)
 	authed.GET("/api/registry/skills/:id", s.getSkill)
@@ -949,7 +952,21 @@ func (s *Server) meta(c *gin.Context) {
 }
 
 func (s *Server) invalidateJobs(c *gin.Context, accountID string) {
+	s.bumpRev(accountID)
 	_ = s.Cache.DeletePrefix(c.Request.Context(), "jobs:"+accountID+":")
+	_ = s.Cache.DeletePrefix(c.Request.Context(), "metrics:"+accountID)
+}
+
+func (s *Server) invalidateRegistry(c *gin.Context, accountID string) {
+	s.bumpRev(accountID)
+	_ = s.Cache.DeletePrefix(c.Request.Context(), "skills:"+accountID+":")
+	_ = s.Cache.DeletePrefix(c.Request.Context(), "mcps:"+accountID+":")
+	_ = s.Cache.DeletePrefix(c.Request.Context(), "metrics:"+accountID)
+}
+
+func (s *Server) invalidateLoops(c *gin.Context, accountID string) {
+	s.bumpRev(accountID)
+	_ = s.Cache.DeletePrefix(c.Request.Context(), "loops:"+accountID)
 }
 
 var wsUpgrader = websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
