@@ -41,7 +41,7 @@ Fill project, region, and the live service name from the running Cloud Run servi
 3. Runtime SA for Hub + `jobos-migrate`: `secretmanager.secretAccessor` on `database-url`, Cloud SQL client.
 4. Cloud Build identity for the **`main` trigger only**: Artifact Registry write, `run.admin` on the Hub service and `jobos-migrate`, `roles/iam.serviceAccountUser` on that runtime SA. Concurrent builds **1**. No Secret Manager access to `database-url`.
 5. Cloud Run Job `jobos-migrate`: same image family as Hub, args `migrate`, one task, no retries, timeout a few minutes, `--set-secrets=DATABASE_URL=database-url:latest`, Cloud SQL attachment.
-6. 2nd-gen Cloud Build repository connection, **push to `main` only** → [`cloudbuild.yaml`](../cloudbuild.yaml). Substitutions: `_REGION`, `_SERVICE`, `_MIGRATE_JOB`, `_AR_REPOSITORY`. Do not add a pull-request trigger.
+6. 2nd-gen Cloud Build repository connection, **push to `main` only** → [`cloudbuild.yaml`](../cloudbuild.yaml). Substitutions match the Cloud Run GitHub trigger: `_AR_HOSTNAME` (for example `europe-west1-docker.pkg.dev`), `_AR_REPOSITORY`, `_DEPLOY_REGION`, `_SERVICE_NAME`, `_MIGRATE_JOB`. Do not add a pull-request trigger.
 
 The production Cloud Build check should be required for `main`.
 
@@ -65,3 +65,4 @@ The API process does not migrate on boot. Production rollback is the previous Cl
 | GitHub stays green while Cloud Build fails | Trigger is not a 2nd-gen GitHub repository connection, or the check is not required. |
 | Migrate job fails | Job logs. Secret / Cloud SQL attachment on the **job**, not on Cloud Build. Username collisions in `00003` must be fixed by hand before retrying. |
 | Intermittent image build | Root Dockerfile retries `npm ci`, `go mod download`, and `apt-get`. Kaniko cache is `hub-cache` in Artifact Registry. |
+| `NAME_UNKNOWN: Repository "cloud-run-source-deploy" not found` on `us-central1-docker.pkg.dev` | The yaml was using `_REGION` while the trigger sets `_DEPLOY_REGION` / `_AR_HOSTNAME`. Image destination is `${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/hub`. |

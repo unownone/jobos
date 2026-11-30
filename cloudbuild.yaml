@@ -1,6 +1,7 @@
 # Production: build the root Dockerfile, migrate, then deploy Cloud Run.
-# Trigger substitutions override _REGION / _SERVICE / _MIGRATE_JOB / _AR_REPOSITORY
-# to match the live service. This file contains no secret values.
+# Names match the Cloud Run "continuous deploy from GitHub" trigger substitutions
+# (_AR_HOSTNAME, _AR_REPOSITORY, _DEPLOY_REGION, _SERVICE_NAME, _MIGRATE_JOB).
+# This file contains no secret values.
 #
 # Cloud Build SA (production trigger only): Artifact Registry write,
 # run.admin, jobs.execute, roles/iam.serviceAccountUser on the Hub runtime SA.
@@ -10,10 +11,11 @@
 # migrate-then-deploy.
 
 substitutions:
-  _REGION: us-central1
-  _SERVICE: jobos
+  _AR_HOSTNAME: europe-west1-docker.pkg.dev
+  _AR_REPOSITORY: cloud-run-source-deploy
+  _DEPLOY_REGION: europe-west1
+  _SERVICE_NAME: jobos-command
   _MIGRATE_JOB: jobos-migrate
-  _AR_REPOSITORY: jobos
 
 options:
   machineType: E2_HIGHCPU_8
@@ -27,11 +29,11 @@ steps:
     args:
       - --dockerfile=Dockerfile
       - --context=dir://.
-      - --destination=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}
-      - --destination=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub:latest
+      - --destination=${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}
+      - --destination=${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/hub:latest
       - --digest-file=/workspace/image-digest
       - --cache=true
-      - --cache-repo=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub-cache
+      - --cache-repo=${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/hub-cache
 
   - id: migrate
     name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
@@ -41,17 +43,17 @@ steps:
       - |
         set -euo pipefail
         digest="$(tr -d '[:space:]' < /workspace/image-digest)"
-        image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}@$${digest}"
+        image="${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}@$${digest}"
         echo "image=$${image}"
         gcloud run jobs update "${_MIGRATE_JOB}" \
           --quiet \
           --project="${PROJECT_ID}" \
-          --region="${_REGION}" \
+          --region="${_DEPLOY_REGION}" \
           --image="$${image}"
         gcloud run jobs execute "${_MIGRATE_JOB}" \
           --quiet \
           --project="${PROJECT_ID}" \
-          --region="${_REGION}" \
+          --region="${_DEPLOY_REGION}" \
           --wait
 
   - id: deploy
@@ -62,9 +64,9 @@ steps:
       - |
         set -euo pipefail
         digest="$(tr -d '[:space:]' < /workspace/image-digest)"
-        image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}@$${digest}"
-        gcloud run services update "${_SERVICE}" \
+        image="${_AR_HOSTNAME}/${PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}@$${digest}"
+        gcloud run services update "${_SERVICE_NAME}" \
           --quiet \
           --project="${PROJECT_ID}" \
-          --region="${_REGION}" \
+          --region="${_DEPLOY_REGION}" \
           --image="$${image}"
