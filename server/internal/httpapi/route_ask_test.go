@@ -151,6 +151,82 @@ func TestRouteAskHTTPLoop(t *testing.T) {
 	}
 }
 
+func TestStartLoopStopsWhenCandidateMissing(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"unboarded","password":"long-enough"}`, "")
+	if res.StatusCode != 200 {
+		t.Fatalf("signup %d %s", res.StatusCode, readBody(res))
+	}
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
+	_ = mcpToolText(t, ts.URL, access, session, 2, "set_session_lanes", `{"lanes":["find"]}`)
+	_ = mcpToolText(t, ts.URL, access, session, 3, "report_capabilities", `{"browser":true,"email":false}`)
+
+	text, isErr := mcpToolResult(t, ts.URL, access, session, 4, "start_loop", `{"lane":"find"}`)
+	if !isErr {
+		t.Fatalf("start_loop ran without a candidate: %s", text)
+	}
+	var stopped map[string]any
+	if err := json.Unmarshal([]byte(text), &stopped); err != nil {
+		t.Fatalf("start_loop error shape %v %s", err, text)
+	}
+	const onboardingStop = "The candidate profile is not onboarded. Tell the human to finish /onboarding. Do not invent one."
+	if stopped["error"] != onboardingStop {
+		t.Fatalf("onboarding stop %#v", stopped)
+	}
+	if _, ok := stopped["loop_id"]; ok {
+		t.Fatalf("start_loop claimed a loop: %s", text)
+	}
+	if _, ok := stopped["loop"]; ok {
+		t.Fatalf("start_loop claimed a loop: %s", text)
+	}
+	if status, _ := stopped["status"].(string); status == "running" {
+		t.Fatalf("start_loop claimed a running loop: %s", text)
+	}
+	if strings.Contains(text, `"status": "running"`) || strings.Contains(text, `"status":"running"`) {
+		t.Fatalf("start_loop claimed a running loop: %s", text)
+	}
+
+	statusReq, err := http.NewRequest(http.MethodGet, ts.URL+"/api/agent/status", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusReq.Header.Set("X-CSRF", csrf)
+	statusRes, err := client.Do(statusReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusBody := readBody(statusRes)
+	if statusRes.StatusCode != 200 {
+		t.Fatalf("status %d %s", statusRes.StatusCode, statusBody)
+	}
+	var live struct {
+		Onboarded bool `json:"candidate_onboarded"`
+		Grants    []struct {
+			Session struct {
+				Loop *struct {
+					Status string `json:"status"`
+				} `json:"loop"`
+			} `json:"session"`
+		} `json:"grants"`
+	}
+	if err := json.Unmarshal([]byte(statusBody), &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Onboarded {
+		t.Fatalf("fixture onboarded a candidate: %s", statusBody)
+	}
+	for _, grant := range live.Grants {
+		if grant.Session.Loop != nil {
+			t.Fatalf("status claims a loop is running: %s", statusBody)
+		}
+	}
+}
+
 func TestBlockedApplySkillifyKeepsBlockedNudge(t *testing.T) {
 	ts := testServer(t)
 	defer ts.Close()
