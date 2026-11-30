@@ -8,11 +8,13 @@ Local no-key servers are launched with `bash scripts/mcp/*.sh` (`uvx` pins; job-
 
 1. **Exa** — deep research (strongly recommended)
 2. **Firecrawl / Tavily / Parallel Search** — fallbacks (`https://search.parallel.ai/mcp` needs no key on the free tier)
-3. **Indeed** — official OAuth MCP if your client can add the Indeed connector (`https://mcp.indeed.com/claude/mcp`, historically Claude)
-4. **workatastartup-mcp** — `bash scripts/mcp/workatastartup.sh` (`uvx` pin)
-5. **ats-jobs-mcp** — `bash scripts/mcp/ats-jobs.sh` (`uvx` pin; directory.json is in the wheel)
-6. **job-scout-mcp** — `bash scripts/mcp/job-scout.sh` (clone to `agent-tools/` on first run)
-7. **Hiring Cafe** — public hiringcafe.com pages (not an MCP)
+3. **Indeed** — official OAuth MCP if your client can add the Indeed connector (`https://mcp.indeed.com/claude/mcp`, historically Claude). Dice (`https://mcp.dice.com/mcp`) is the same kind of opt-in: skip it when the human has not connected it.
+4. **Himalayas** — `https://mcp.himalayas.app/mcp` (no key; an optional free key raises the limit)
+5. **4dayweek** — `https://4dayweek.io/api/mcp`
+6. **workatastartup-mcp** — `bash scripts/mcp/workatastartup.sh` (`uvx` pin)
+7. **ats-jobs-mcp** — `bash scripts/mcp/ats-jobs.sh` (`uvx` pin; directory.json is in the wheel)
+8. **job-scout-mcp** — `bash scripts/mcp/job-scout.sh` (clone to `agent-tools/` on first run). Do not send Adzuna through it unless the human has accepted those terms.
+9. **Hiring Cafe** — public hiringcafe.com pages (not an MCP)
 
 Local recursive research is **not** an MCP: `.cursor/environment.json` clones [dzhng/deep-research](https://github.com/dzhng/deep-research) and operators run `npm --prefix agent-tools/open-deep-research run api`. See [`docs/catalogs/deep-research.md`](../docs/catalogs/deep-research.md).
 

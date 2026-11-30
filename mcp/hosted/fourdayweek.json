@@ -1,0 +1,6 @@
+{
+  "fourdayweek": {
+    "type": "http",
+    "url": "https://4dayweek.io/api/mcp"
+  }
+}

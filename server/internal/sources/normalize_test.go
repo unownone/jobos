@@ -1,0 +1,446 @@
+package sources
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNormalizeFixtures(t *testing.T) {
+	cases := []struct {
+		name    string
+		source  string
+		raw     string
+		want    Hit
+		posted  bool
+		unix    int64
+		payHas  string
+		payMiss string
+	}{
+		{
+			name:   "greenhouse detail publish time",
+			source: "greenhouse_detail",
+			raw: `{
+				"id": 1,
+				"first_published": "2026-11-02T15:04:05Z",
+				"updated_at": "2026-11-20T00:00:00Z",
+				"absolute_url": "https://boards.greenhouse.io/acme/jobs/1",
+				"requisition_id": "GH-1",
+				"application_deadline": "2026-12-01T00:00:00Z",
+				"pay_input_ranges": [{"min_cents": 10000000, "max_cents": 15000000, "currency_type": "USD"}]
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-02T15:04:05Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown", SalaryPresent: true,
+				Pay: "100000-150000 USD", URL: "https://boards.greenhouse.io/acme/jobs/1",
+				ATS: "greenhouse", ReqID: "GH-1", Deadline: "2026-12-01T00:00:00Z",
+			},
+		},
+		{
+			name:   "greenhouse updated_at is not posted_at",
+			source: "greenhouse_detail",
+			raw:    `{"updated_at":"2026-11-20T00:00:00Z","absolute_url":"https://boards.greenhouse.io/acme/jobs/2"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://boards.greenhouse.io/acme/jobs/2", ATS: "greenhouse",
+			},
+		},
+		{
+			name:   "lever 13 digit createdAt",
+			source: "lever_posting",
+			raw: `{
+				"createdAt": 1732924800000,
+				"workplaceType": "on-site",
+				"applyUrl": "https://jobs.lever.co/acme/abc/apply",
+				"hostedUrl": "https://jobs.lever.co/acme/abc",
+				"categories": {"commitment": "Full-time"},
+				"salaryRange": {"min": 100000, "max": 140000, "currency": "USD", "interval": "per-year-salary"}
+			}`,
+			want: Hit{
+				DateQuality: "employer_publish", EmploymentType: "Full-time", Workplace: "on-site",
+				SalaryPresent: true, Pay: "100000-140000 USD / per-year-salary",
+				URL: "https://jobs.lever.co/acme/abc/apply", ListingURL: "https://jobs.lever.co/acme/abc", ATS: "lever",
+			},
+			posted: true, unix: 1732924800000,
+		},
+		{
+			name:   "lever other integer stays unknown",
+			source: "lever_posting",
+			raw:    `{"createdAt": 1732924800, "applyUrl": "https://jobs.lever.co/acme/abc/apply", "workplaceType": "hybrid"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "hybrid",
+				URL: "https://jobs.lever.co/acme/abc/apply", ATS: "lever",
+			},
+		},
+		{
+			name:   "ashby publishedAt and opted-in pay",
+			source: "ashby_posting",
+			raw: `{
+				"publishedAt": "2026-11-03T00:00:00Z",
+				"applyUrl": "https://jobs.ashbyhq.com/acme/1/application",
+				"jobUrl": "https://jobs.ashbyhq.com/acme/1",
+				"workplaceType": "Remote",
+				"isRemote": false,
+				"employmentType": "FullTime",
+				"compensationTierSummary": "120000-150000 USD",
+				"shouldDisplayCompensationOnJobPostings": true
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-03T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "FullTime", Workplace: "remote", SalaryPresent: true,
+				Pay: "120000-150000 USD", URL: "https://jobs.ashbyhq.com/acme/1/application",
+				ListingURL: "https://jobs.ashbyhq.com/acme/1", ATS: "ashby",
+			},
+		},
+		{
+			name:   "ashby isRemote is not the workplace and hidden pay stays off",
+			source: "ashby_posting",
+			raw: `{
+				"publishedAt": "2026-11-03T00:00:00Z",
+				"isRemote": true,
+				"shouldDisplayCompensationOnJobPostings": false,
+				"compensationTierSummary": "120000-150000 USD",
+				"applyUrl": "https://jobs.ashbyhq.com/acme/2/application"
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-03T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://jobs.ashbyhq.com/acme/2/application", ATS: "ashby",
+			},
+		},
+		{
+			name:   "remotive board clock",
+			source: "remotive",
+			raw:    `{"url":"https://remotive.com/remote-jobs/software-dev/1","publication_date":"2026-11-01T00:00:00Z","job_type":"","salary":""}`,
+			want: Hit{
+				DateQuality: "board_publication", BoardPublishedAt: "2026-11-01T00:00:00Z",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://remotive.com/remote-jobs/software-dev/1", ListingURL: "https://remotive.com/remote-jobs/software-dev/1", ATS: "other",
+			},
+		},
+		{
+			name:   "himalayas last updated is not posted_at",
+			source: "himalayas",
+			raw: `{
+				"pubDate": "2026-11-18T00:00:00Z",
+				"expiryDate": "2026-12-18T00:00:00Z",
+				"employmentType": "Full Time",
+				"applicationLink": "https://himalayas.app/companies/acme/jobs/eng",
+				"minSalary": 80000, "maxSalary": 120000, "salaryCurrency": "USD", "salaryPeriod": "month"
+			}`,
+			want: Hit{
+				DateQuality: "last_updated", EmploymentType: "Full Time", Workplace: "unknown",
+				SalaryPresent: true, Pay: "80000-120000 USD / month",
+				ListingURL: "https://himalayas.app/companies/acme/jobs/eng",
+				Deadline:   "2026-12-18T00:00:00Z", ATS: "other",
+			},
+			payHas: "month", payMiss: "960000",
+		},
+		{
+			name:   "remoteok epoch is the board clock",
+			source: "remoteok",
+			raw: `{
+				"id": "99", "epoch": 1700000000, "position": "Engineer",
+				"url": "https://remoteok.com/remote-jobs/99",
+				"apply_url": "https://boards.greenhouse.io/acme/jobs/99"
+			}`,
+			want: Hit{
+				DateQuality: "board_publication", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://boards.greenhouse.io/acme/jobs/99", ListingURL: "https://remoteok.com/remote-jobs/99", ATS: "greenhouse",
+			},
+			unix: 1700000000,
+		},
+		{
+			name:   "remoteok legal object is not a job",
+			source: "remoteok",
+			raw:    `{"legal":"Please credit Remote OK.","last_updated":1700000000}`,
+			want:   Hit{DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown"},
+		},
+		{
+			name:   "workable published_on and on_site",
+			source: "workable",
+			raw:    `{"published_on":"2026-11-04","url":"https://apply.workable.com/acme/j/ABC","location":{"workplace":"on_site"}}`,
+			want: Hit{
+				PostedAt: "2026-11-04T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "on-site",
+				URL: "https://apply.workable.com/acme/j/ABC", ATS: "workable",
+			},
+		},
+		{
+			name:   "smartrecruiters detail",
+			source: "smartrecruiters_detail",
+			raw: `{
+				"releasedDate": "2026-11-05T00:00:00Z", "ref": "REF-9",
+				"applyUrl": "https://jobs.smartrecruiters.com/Acme/1/apply",
+				"postingUrl": "https://jobs.smartrecruiters.com/Acme/1",
+				"typeOfEmployment": {"label": "Full-time"}
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-05T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "Full-time", Workplace: "unknown",
+				URL: "https://jobs.smartrecruiters.com/Acme/1/apply", ListingURL: "https://jobs.smartrecruiters.com/Acme/1",
+				ATS: "smartrecruiters", ReqID: "REF-9",
+			},
+		},
+		{
+			name:   "recruitee",
+			source: "recruitee",
+			raw: `{
+				"published_at": "2026-11-06T00:00:00Z",
+				"careers_apply_url": "https://acme.recruitee.com/o/eng",
+				"employment_type_code": "fulltime",
+				"salary": {"min": 4000, "max": 6000, "currency": "EUR", "period": "month"}
+			}`,
+			want: Hit{
+				PostedAt: "2026-11-06T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "fulltime", Workplace: "unknown", SalaryPresent: true,
+				Pay: "4000-6000 EUR / month", URL: "https://acme.recruitee.com/o/eng", ATS: "recruitee",
+			},
+		},
+		{
+			name:   "teamtailor telecommute",
+			source: "teamtailor",
+			raw:    `{"date_published":"2026-11-07T00:00:00Z","url":"https://careers.acme.com/jobs/1","_jobposting":{"jobLocationType":"TELECOMMUTE"}}`,
+			want: Hit{
+				PostedAt: "2026-11-07T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "remote",
+				URL: "https://careers.acme.com/jobs/1", ATS: "teamtailor",
+			},
+		},
+		{
+			name:   "teamtailor rss remoteStatus",
+			source: "teamtailor",
+			raw:    `{"url":"https://careers.acme.com/jobs/2","remoteStatus":"hybrid"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "hybrid",
+				URL: "https://careers.acme.com/jobs/2", ATS: "teamtailor",
+			},
+		},
+		{
+			name:   "pinpoint",
+			source: "pinpoint",
+			raw:    `{"published_at":"2026-11-08T00:00:00Z","url":"https://acme.pinpointhq.com/postings/1","employment_type":"full_time","workplace_type":"hybrid","deadline_at":"2026-12-08T00:00:00Z"}`,
+			want: Hit{
+				PostedAt: "2026-11-08T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "full_time", Workplace: "hybrid",
+				URL: "https://acme.pinpointhq.com/postings/1", ATS: "pinpoint", Deadline: "2026-12-08T00:00:00Z",
+			},
+		},
+		{
+			name:   "gem first published",
+			source: "gem",
+			raw:    `{"first_published_at":"2026-11-09T00:00:00Z","absolute_url":"https://jobs.gem.com/acme/1"}`,
+			want: Hit{
+				PostedAt: "2026-11-09T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://jobs.gem.com/acme/1", ATS: "gem",
+			},
+		},
+		{
+			name:   "dover never invents a date",
+			source: "dover",
+			raw:    `{"created_at":"2026-11-10T00:00:00Z","updated_at":"2026-11-11T00:00:00Z","url":"https://app.dover.com/jobs/1"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://app.dover.com/jobs/1", ATS: "other",
+			},
+		},
+		{
+			name:   "breezy",
+			source: "breezy",
+			raw:    `{"published_date":"2026-11-11T00:00:00Z","url":"https://acme.breezy.hr/p/1","location":{"is_remote":true},"type":{"name":"Full-Time"}}`,
+			want: Hit{
+				PostedAt: "2026-11-11T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "Full-Time", Workplace: "remote",
+				URL: "https://acme.breezy.hr/p/1", ATS: "breezy",
+			},
+		},
+		{
+			name:   "breezy is_remote false is not on-site",
+			source: "breezy",
+			raw:    `{"published_date":"2026-11-11T00:00:00Z","url":"https://acme.breezy.hr/p/2","location":{"is_remote":false}}`,
+			want: Hit{
+				PostedAt: "2026-11-11T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://acme.breezy.hr/p/2", ATS: "breezy",
+			},
+		},
+		{
+			name:   "personio",
+			source: "personio",
+			raw:    `{"id":"77","tenant":"acme","createdAt":"2026-11-12T00:00:00Z","office":"Berlin","employmentType":"permanent"}`,
+			want: Hit{
+				PostedAt: "2026-11-12T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "permanent", Workplace: "unknown",
+				URL: "https://acme.jobs.personio.de/job/77", ATS: "personio",
+			},
+		},
+		{
+			name:   "bamboohr detail ignores null isRemote",
+			source: "bamboohr_detail",
+			raw:    `{"datePosted":"2026-11-13T00:00:00Z","employmentStatusLabel":"Full-Time","locationType":"","isRemote":null,"url":"https://acme.bamboohr.com/careers/1"}`,
+			want: Hit{
+				PostedAt: "2026-11-13T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "Full-Time", Workplace: "unknown",
+				URL: "https://acme.bamboohr.com/careers/1", ATS: "bamboohr",
+			},
+		},
+		{
+			name:   "rippling detail createdOn",
+			source: "rippling_detail",
+			raw:    `{"createdOn":"2026-11-14T00:00:00Z","url":"https://ats.rippling.com/acme/jobs/1"}`,
+			want: Hit{
+				PostedAt: "2026-11-14T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://ats.rippling.com/acme/jobs/1", ATS: "rippling",
+			},
+		},
+		{
+			name:   "rippling list has no date",
+			source: "rippling_detail",
+			raw:    `{"url":"https://ats.rippling.com/acme/jobs/2"}`,
+			want: Hit{
+				DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://ats.rippling.com/acme/jobs/2", ATS: "rippling",
+			},
+		},
+		{
+			name:   "eightfold epoch seconds",
+			source: "eightfold",
+			raw:    `{"t_create":1700000000,"canonicalPositionUrl":"https://acme.eightfold.ai/careers/job/1"}`,
+			want: Hit{
+				DateQuality: "employer_publish", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://acme.eightfold.ai/careers/job/1", ATS: "eightfold",
+			},
+			posted: true, unix: 1700000000,
+		},
+		{
+			name:   "workday relative text is not an ISO time",
+			source: "workday_list",
+			raw:    `{"postedOn":"Posted 30+ Days Ago","jobPostingInfo":{"jobReqId":"R-30","externalUrl":"https://acme.wd5.myworkdayjobs.com/en-US/job/R-30"}}`,
+			want: Hit{
+				DateQuality: "relative_text", EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://acme.wd5.myworkdayjobs.com/en-US/job/R-30", ATS: "workday", ReqID: "R-30",
+			},
+		},
+		{
+			name:   "workday posted today still has no ISO time",
+			source: "workday_list",
+			raw:    `{"postedOn":"Posted Today","jobPostingInfo":{"jobReqId":"R-1"}}`,
+			want: Hit{
+				DateQuality: "relative_text", EmploymentType: "unknown", Workplace: "unknown",
+				ATS: "workday", ReqID: "R-1",
+			},
+		},
+		{
+			name:   "fourdayweek board clock",
+			source: "fourdayweek",
+			raw:    `{"published_at":"2026-11-15T00:00:00Z","url":"https://4dayweek.io/job/1","apply_url":"https://acme.example/jobs/1"}`,
+			want: Hit{
+				DateQuality: "board_publication", BoardPublishedAt: "2026-11-15T00:00:00Z",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://acme.example/jobs/1", ListingURL: "https://4dayweek.io/job/1", ATS: "other",
+			},
+		},
+		{
+			name:   "fourdayweek employer publish wins",
+			source: "fourdayweek",
+			raw:    `{"published_at":"2026-11-15T00:00:00Z","employer_published_at":"2026-11-10T00:00:00Z","url":"https://4dayweek.io/job/2"}`,
+			want: Hit{
+				PostedAt: "2026-11-10T00:00:00Z", DateQuality: "employer_publish",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://4dayweek.io/job/2", ListingURL: "https://4dayweek.io/job/2", ATS: "other",
+			},
+		},
+		{
+			name:   "jobicy canonical url",
+			source: "jobicy",
+			raw:    `{"url":"https://jobicy.com/jobs/1-engineer","pubDate":"2026-11-16T00:00:00Z","jobType":"Full-Time","annualSalaryMin":100000,"annualSalaryMax":140000,"salaryCurrency":"USD"}`,
+			want: Hit{
+				DateQuality: "board_publication", BoardPublishedAt: "2026-11-16T00:00:00Z",
+				EmploymentType: "Full-Time", Workplace: "unknown", SalaryPresent: true,
+				Pay: "100000-140000 USD / year",
+				URL: "https://jobicy.com/jobs/1-engineer", ListingURL: "https://jobicy.com/jobs/1-engineer", ATS: "other",
+			},
+		},
+		{
+			name:   "weworkremotely",
+			source: "weworkremotely",
+			raw:    `{"link":"https://weworkremotely.com/remote-jobs/acme-engineer","pubDate":"Mon, 02 Nov 2026 00:00:00 +0000","description":"<p>To apply: https://boards.greenhouse.io/acme/jobs/8</p>"}`,
+			want: Hit{
+				DateQuality: "board_publication", BoardPublishedAt: "2026-11-02T00:00:00Z",
+				EmploymentType: "unknown", Workplace: "unknown",
+				URL: "https://boards.greenhouse.io/acme/jobs/8", ListingURL: "https://weworkremotely.com/remote-jobs/acme-engineer", ATS: "greenhouse",
+			},
+		},
+		{
+			name:   "working nomads has no separate apply url",
+			source: "workingnomads",
+			raw:    `{"url":"https://www.workingnomads.com/jobs/1","pub_date":"2026-11-17T00:00:00Z","category":"development"}`,
+			want: Hit{
+				DateQuality: "board_publication", BoardPublishedAt: "2026-11-17T00:00:00Z",
+				EmploymentType: "development", Workplace: "unknown",
+				URL: "https://www.workingnomads.com/jobs/1", ListingURL: "https://www.workingnomads.com/jobs/1", ATS: "other",
+			},
+		},
+		{
+			name:   "unknown source",
+			source: "glassdoor",
+			raw:    `{"date":"2026-11-01T00:00:00Z","url":"https://glassdoor.com/job/1","salary":"est. 100000"}`,
+			want:   Hit{DateQuality: "unknown", EmploymentType: "unknown", Workplace: "unknown"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Normalize(tc.source, []byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.posted || tc.unix != 0 && tc.want.DateQuality == "employer_publish" {
+				parsed, err := time.Parse(time.RFC3339, got.PostedAt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.unix != 0 && parsed.UnixMilli() != tc.unix && parsed.Unix() != tc.unix {
+					t.Fatalf("unix got %s want %d", got.PostedAt, tc.unix)
+				}
+				tc.want.PostedAt = got.PostedAt
+			}
+			if tc.unix != 0 && tc.want.DateQuality == "board_publication" {
+				parsed, err := time.Parse(time.RFC3339, got.BoardPublishedAt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if parsed.Unix() != tc.unix && parsed.UnixMilli() != tc.unix {
+					t.Fatalf("board unix got %s", got.BoardPublishedAt)
+				}
+				tc.want.BoardPublishedAt = got.BoardPublishedAt
+			}
+			if got != tc.want {
+				t.Fatalf("got %#v\nwant %#v", got, tc.want)
+			}
+			if tc.payHas != "" && !strings.Contains(got.Pay, tc.payHas) {
+				t.Fatalf("pay %q missing %q", got.Pay, tc.payHas)
+			}
+			if tc.payMiss != "" && strings.Contains(got.Pay, tc.payMiss) {
+				t.Fatalf("pay %q contains %q", got.Pay, tc.payMiss)
+			}
+		})
+	}
+}
+
+func TestNormalizeRejectsBadJSON(t *testing.T) {
+	if _, err := Normalize("lever_posting", []byte(`[`)); err == nil {
+		t.Fatal("expected error")
+	}
+	if _, err := Normalize("lever_posting", []byte(`[]`)); err == nil {
+		t.Fatal("expected object")
+	}
+	got, err := Normalize("nope", []byte(`{"postedOn":"Posted Today"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PostedAt != "" || got.DateQuality != "unknown" {
+		t.Fatalf("%#v", got)
+	}
+}

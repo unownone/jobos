@@ -136,3 +136,33 @@ func TestMCPCreateJobPersistsDecisionAndListSortsPostedAt(t *testing.T) {
 		t.Fatalf("update deadline %s", updated)
 	}
 }
+
+func TestMCPNormalizeHit(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"normbot","password":"long-enough"}`, "")
+	if res.StatusCode != 200 {
+		t.Fatalf("signup %s", readBody(res))
+	}
+	res.Body.Close()
+	access, session := mcpOAuthSession(t, client, ts.URL, res.Header.Get("X-CSRF"))
+	body := mcpToolText(t, ts.URL, access, session, 2, "normalize_hit", `{
+		"source":"lever_posting",
+		"raw":{"createdAt":1732924800000,"workplaceType":"on-site","applyUrl":"https://jobs.lever.co/acme/abc/apply"}
+	}`)
+	if !strings.Contains(body, `"date_quality": "employer_publish"`) && !strings.Contains(body, `"date_quality":"employer_publish"`) {
+		t.Fatalf("normalize %s", body)
+	}
+	if !strings.Contains(body, `"posted_at"`) || strings.Contains(body, "1732924800000") {
+		t.Fatalf("posted_at should be ISO, not the raw integer: %s", body)
+	}
+	unknown := mcpToolText(t, ts.URL, access, session, 3, "normalize_hit", `{"source":"glassdoor","raw":{"date":"2026-11-01T00:00:00Z"}}`)
+	if !strings.Contains(unknown, `"date_quality": "unknown"`) && !strings.Contains(unknown, `"date_quality":"unknown"`) {
+		t.Fatalf("unknown source %s", unknown)
+	}
+	if strings.Contains(unknown, "2026-11-01") {
+		t.Fatalf("unknown source guessed a date %s", unknown)
+	}
+}

@@ -8,8 +8,70 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/unownone/jobos/server/internal/agentflow"
+	"github.com/unownone/jobos/server/internal/sources"
 	"github.com/unownone/jobos/server/internal/store"
 )
+
+func (s *Server) toolNormalizeHit(args map[string]any) (gin.H, error) {
+	source := strings.TrimSpace(strAny(args["source"]))
+	if source == "" {
+		return nil, errString("source is required")
+	}
+	raw, ok := args["raw"]
+	if !ok || raw == nil {
+		return nil, errString("raw is required")
+	}
+	body, err := json.Marshal(raw)
+	if err != nil {
+		return nil, errString("raw must be one job object")
+	}
+	hit, err := sources.Normalize(source, body)
+	if err != nil {
+		return nil, errString(err.Error())
+	}
+	return gin.H{"source": source, "hit": hit, "create_job": createJobFromHit(hit)}, nil
+}
+
+func createJobFromHit(hit sources.Hit) gin.H {
+	research := gin.H{
+		"date_quality":    hit.DateQuality,
+		"employment_type": hit.EmploymentType,
+		"workplace":       hit.Workplace,
+		"salary_present":  hit.SalaryPresent,
+	}
+	if hit.BoardPublishedAt != "" {
+		research["board_published_at"] = hit.BoardPublishedAt
+	}
+	packet := gin.H{}
+	if hit.ATS != "" {
+		packet["ats"] = hit.ATS
+	}
+	if hit.URL != "" {
+		packet["url"] = hit.URL
+	}
+	if hit.ListingURL != "" {
+		packet["listing_url"] = hit.ListingURL
+	}
+	if hit.ReqID != "" {
+		packet["req_id"] = hit.ReqID
+	}
+	if hit.Deadline != "" {
+		packet["deadline"] = hit.Deadline
+	}
+	job := gin.H{
+		"posted_at":    hit.PostedAt,
+		"pay":          hit.Pay,
+		"ats":          hit.ATS,
+		"req_id":       hit.ReqID,
+		"research":     research,
+		"apply_packet": packet,
+	}
+	switch hit.Workplace {
+	case "remote", "hybrid", "on-site":
+		job["remote"] = hit.Workplace
+	}
+	return job
+}
 
 func (s *Server) toolWhoami(c *gin.Context, grant agentflow.Grant) (gin.H, error) {
 	p, err := s.principalFromGrant(c, grant)

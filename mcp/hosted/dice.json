@@ -1,0 +1,6 @@
+{
+  "dice": {
+    "type": "http",
+    "url": "https://mcp.dice.com/mcp"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "himalayas": {
+    "type": "http",
+    "url": "https://mcp.himalayas.app/mcp"
+  }
+}

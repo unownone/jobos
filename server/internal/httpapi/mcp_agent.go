@@ -550,6 +550,8 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		payload, err = s.toolGetJob(c, grant, strAny(args["id"]))
 	case "create_job":
 		payload, err = s.toolCreateJob(c, grant, *session, args)
+	case "normalize_hit":
+		payload, err = s.toolNormalizeHit(args)
 	case "update_job":
 		payload, err = s.toolUpdateJob(c, grant, *session, args)
 	case "list_people":
@@ -1183,6 +1185,7 @@ func toolCatalog() []gin.H {
 		{"name": "solidify_memory", "description": "Mark a memory item for solidify/playbook promotion.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "list_jobs", "description": "List jobs. sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "apply_url": gin.H{"type": "string"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
+		{"name": "normalize_hit", "description": "Normalize one public job object into the shared hit. Pass the starter's source string and the raw object. Does not guess a publish time. Pass the returned create_job object to create_job with company and title.", "inputSchema": obj(gin.H{"source": gin.H{"type": "string"}, "raw": gin.H{"type": "object"}}, "source", "raw")},
 		{"name": "create_job", "description": "Create a discovered job. Find lane only. Write posted_at only when research.date_quality is employer_publish. Pass research and apply_packet on this call.", "inputSchema": obj(jobWriteProps(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}), "company", "title")},
 		{"name": "update_job", "description": "Patch a job from the owning lane. Can fill posted_at, research, and apply_packet after deep-research.", "inputSchema": obj(jobWriteProps(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "proof": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}), "id")},
 		{"name": "delete_job", "description": "Delete a job (admin).", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},

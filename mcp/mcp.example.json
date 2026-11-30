@@ -38,6 +38,18 @@
       "type": "http",
       "url": "https://mcp.indeed.com/claude/mcp"
     },
+    "himalayas": {
+      "type": "http",
+      "url": "https://mcp.himalayas.app/mcp"
+    },
+    "dice": {
+      "type": "http",
+      "url": "https://mcp.dice.com/mcp"
+    },
+    "fourdayweek": {
+      "type": "http",
+      "url": "https://4dayweek.io/api/mcp"
+    },
     "hunter": {
       "type": "http",
       "url": "https://mcp.hunter.io/mcp",
