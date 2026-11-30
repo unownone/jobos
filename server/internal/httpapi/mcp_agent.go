@@ -817,7 +817,11 @@ func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session age
 }
 
 func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, name string) (gin.H, error) {
-	skills, err := s.DB.ListSkills(c.Request.Context(), grant.AccountID, "", "", "")
+	p, err := s.principalFromGrant(c, grant)
+	if err != nil {
+		return nil, err
+	}
+	skills, _, err := s.DB.ListSkillsFiltered(c.Request.Context(), viewerSkillFilter(p, grant.AccountID))
 	if err != nil {
 		return nil, err
 	}
@@ -840,7 +844,7 @@ func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session ag
 		return nil, err
 	}
 	for _, rec := range recs {
-		if rec.ID == name || rec.SkillID == name {
+		if (rec.ID == name || rec.SkillID == name) && canSeeRecording(p, rec) {
 			return gin.H{"id": rec.ID, "origin": rec.Origin, "status": rec.Status, "body": rec.Body, "pending": rec.Status == "pending"}, nil
 		}
 	}

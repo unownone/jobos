@@ -35,7 +35,7 @@ One-time `POST /api/auth/bootstrap` remains for the first operator on a fresh de
 
 ## Isolation
 
-SQL and blob keys are namespaced by `account_id`. Queue rows carry the same account id. Live updates on `GET /api/stream` and `GET /ws` are fanned out per account. Tenant A cannot list Tenant B jobs, files, skills, memory, or queue items.
+SQL and blob keys are namespaced by `account_id`. Queue rows carry the same account id. Live updates on `GET /api/stream` and `GET /ws` are fanned out per account. Tenant A cannot list Tenant B jobs, files, skills, memory, or queue items. The approved starter catalog (`account_id` `shared`) is readable by every account and is not writable. A fork, a promoted skill, an MCP row, and a saved loop recipe stay on the account that wrote them.
 
 ## Run locally
 

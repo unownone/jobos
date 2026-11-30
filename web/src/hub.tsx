@@ -366,6 +366,7 @@ function loopWorkLabel(row: AgentDeskRow): string {
 
 type SkillRow = {
   id: string;
+  account_id?: string;
   slug?: string;
   name?: string;
   tags?: string[];
@@ -387,6 +388,7 @@ type SkillUseRow = {
 };
 type McpRow = {
   id: string;
+  account_id?: string;
   slug?: string;
   name?: string;
   kind?: string;
@@ -966,7 +968,7 @@ export function Loops({ me }: { me: SessionMe }) {
   return (
     <Shell me={me} who="whoLabel" wide>
       <CandidateGateBanner status={cand} />
-      <LoopEditor />
+      <LoopEditor me={me} />
     </Shell>
   );
 }
@@ -2355,10 +2357,20 @@ export function Skills({ me }: { me: SessionMe }) {
 
   async function saveSkill() {
     if (!detail) return;
+    const starter = detail.account_id === "shared";
     await busy.run("save-skill", async () => {
       try {
         const tags = editTags.split(",").map((t) => t.trim()).filter(Boolean);
-        const data = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(detail.id)}`, {
+        let id = detail.id;
+        if (starter) {
+          const forked = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(detail.id)}/fork`, {
+            method: "POST",
+            body: "{}",
+          });
+          id = forked.skill?.id || "";
+          if (!id) throw new Error("Fork did not return a skill");
+        }
+        const data = await api<{ skill?: SkillRow }>(`/api/registry/skills/${encodeURIComponent(id)}`, {
           method: "PATCH",
           body: JSON.stringify({
             name: editName.trim(),
@@ -2367,10 +2379,12 @@ export function Skills({ me }: { me: SessionMe }) {
             tags,
           }),
         });
-        setMsg(`Saved ${data.skill?.slug || data.skill?.name || detail.id}`);
+        setMsg(starter
+          ? `Saved a private copy of ${data.skill?.slug || data.skill?.name || id}`
+          : `Saved ${data.skill?.slug || data.skill?.name || id}`);
         setEditing(false);
         await loadSkills({ page: currentSkillPage });
-        await openSkill(detail.id);
+        await openSkill(id);
       } catch (err) {
         setError(errMessage(err));
       }
@@ -2391,7 +2405,7 @@ export function Skills({ me }: { me: SessionMe }) {
       <CandidateGateBanner status={cand} />
       <div className="card-panel">
         <h2>Skills & MCPs</h2>
-        <p className="muted">Search, filter, preview, and edit registry entries. Usage counts rise when agents load a skill.</p>
+        <p className="muted">Starter skills and MCPs are a read-only catalog shared by every account. Saving a starter writes a private copy on this account. Another account cannot see or change it.</p>
         {needsCandidate ? (
           <div className="empty-state">
             <p className="error">{error}</p>
@@ -2631,8 +2645,11 @@ export function Skills({ me }: { me: SessionMe }) {
                           Body
                           <textarea rows={16} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
                         </label>
+                        {detail.account_id === "shared" ? (
+                          <p className="muted small">This starter is read-only. Saving writes a private copy. Other accounts keep the original.</p>
+                        ) : null}
                         <PendingButton type="submit" pending={busy.pending("save-skill")} pendingLabel="Saving…">
-                          Save skill
+                          {detail.account_id === "shared" ? "Save private copy" : "Save skill"}
                         </PendingButton>
                       </form>
                     ) : (
@@ -2660,6 +2677,9 @@ export function Skills({ me }: { me: SessionMe }) {
                     {mcpDetail.source ? <p className="mono small">{mcpDetail.source}</p> : null}
                     {mcpDetail.install ? <pre className="registry-preview">{mcpDetail.install}</pre> : null}
                     {mcpDetail.notes ? <p>{mcpDetail.notes}</p> : null}
+                    {mcpDetail.account_id === "shared" ? (
+                      <p className="muted small">Starter MCPs are read-only. Auth material on the catalog is hidden. There is no way to edit another account&apos;s MCP.</p>
+                    ) : null}
                     {mcpDetail.auth ? <p className="muted">Auth: {mcpDetail.auth}</p> : null}
                   </>
                 ) : (

@@ -46,7 +46,11 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	}
 	loop.LastTickAt = now()
 	s.flow().SaveLoop(loop)
-	use := s.nudgeSkills(c, grant.AccountID, company, jobID)
+	p, err := s.principalFromGrant(c, grant)
+	if err != nil {
+		return nil, err
+	}
+	use := s.nudgeSkills(c, p, company, jobID)
 	recipe := strAny(step["instruction"])
 	tick := "Read memory.ranked. Write the share_now fact or report nothing_new. Execute the recipe. You decide every If. Call next_loop with status running, done, or blocked. A blocked report names the missing thing. After a break, call next_loop again. When the run is finished, call end_loop."
 	if len(use) > 0 {
@@ -79,7 +83,11 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 		s.flow().SaveLoop(loop)
 		return gin.H{"loop": loop, "status": "ended"}, nil
 	}
-	questions := s.skillifyQuestions(c, grant.AccountID, loop)
+	p, err := s.principalFromGrant(c, grant)
+	if err != nil {
+		return nil, err
+	}
+	questions := s.skillifyQuestions(c, p, loop)
 	if len(questions) == 0 {
 		loop.Status = "ended"
 		s.flow().SaveLoop(loop)
@@ -94,9 +102,17 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 	}, nil
 }
 
-func (s *Server) skillifyQuestions(c *gin.Context, accountID string, loop agentflow.Loop) []gin.H {
-	skills, _ := s.DB.ListSkills(c.Request.Context(), accountID, "", "", "")
+func (s *Server) skillifyQuestions(c *gin.Context, p principal, loop agentflow.Loop) []gin.H {
+	accountID := p.AccountID
+	skills, _, _ := s.DB.ListSkillsFiltered(c.Request.Context(), viewerSkillFilter(p, accountID))
 	recordings, _ := s.DB.ListRecordings(c.Request.Context(), accountID, "")
+	visibleRecs := recordings[:0]
+	for _, rec := range recordings {
+		if canSeeRecording(p, rec) {
+			visibleRecs = append(visibleRecs, rec)
+		}
+	}
+	recordings = visibleRecs
 	jobs, _, _, _ := s.DB.ListJobs(c.Request.Context(), store.JobFilter{AccountID: accountID, Limit: 200})
 	jobByID := map[string]store.Job{}
 	for _, job := range jobs {
@@ -224,8 +240,9 @@ func skillCovers(skills []store.Skill, recordings []store.Recording, portal, tit
 	return false
 }
 
-func (s *Server) nudgeSkills(c *gin.Context, accountID, company, jobID string) []gin.H {
-	skills, _ := s.DB.ListSkills(c.Request.Context(), accountID, "", "", "")
+func (s *Server) nudgeSkills(c *gin.Context, p principal, company, jobID string) []gin.H {
+	accountID := p.AccountID
+	skills, _, _ := s.DB.ListSkillsFiltered(c.Request.Context(), viewerSkillFilter(p, accountID))
 	recs, _ := s.DB.ListRecordings(c.Request.Context(), accountID, "pending")
 	ats := ""
 	if jobID != "" {
@@ -248,7 +265,7 @@ func (s *Server) nudgeSkills(c *gin.Context, accountID, company, jobID string) [
 		}
 	}
 	for _, rec := range recs {
-		if rec.Origin != "memory" {
+		if !canSeeRecording(p, rec) || rec.Origin != "memory" {
 			continue
 		}
 		out = append(out, gin.H{"kind": "recording", "id": rec.ID, "status": rec.Status, "origin": rec.Origin})

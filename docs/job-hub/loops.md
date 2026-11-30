@@ -14,6 +14,8 @@ Caps travel inside the recipe (`max_shortlist_per_cycle`, `max_applies_per_day`,
 
 The recipe is the definition. The in-memory `Loop` row is the run: session, `running` / `done` / `blocked` / `ended`, and an optional note. Facts the Hub already knows (shortlist count, a pending job id) ride along as `context`. They do not select the next step.
 
+A saved recipe is stored per account (`loop_recipe:{account}:{lane}`). Only an admin of that account can save, reset, or import it, and `start_loop` on that account uses it. Another account still gets the shipped recipe. `next_loop` and `end_loop` require the MCP session that started the run.
+
 ## MCP
 
 `evaluate_lane` still gates the lane. Find and apply need a browser. Outreach needs a mailbox.

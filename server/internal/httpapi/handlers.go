@@ -1913,16 +1913,6 @@ func (s *Server) listSkills(c *gin.Context) {
 	})
 }
 
-func canSeeSkill(p principal, sk store.Skill) bool {
-	if p.Role == "admin" || p.Role == "maintenance" {
-		return true
-	}
-	if sk.Scope == "shared" {
-		return sk.Status == "approved"
-	}
-	return sk.OwnerID == p.UserID
-}
-
 func (s *Server) getSkill(c *gin.Context) {
 	p := principalFrom(c)
 	cacheDetail(c)
@@ -1946,12 +1936,12 @@ func (s *Server) patchSkill(c *gin.Context) {
 		fail(c, 404, "skill not found")
 		return
 	}
-	if sk.Scope == "shared" && p.Role != "admin" && p.Role != "maintenance" {
-		fail(c, 403, "shared skills are maintainer-owned")
-		return
-	}
-	if sk.Scope == "local" && sk.OwnerID != "" && sk.OwnerID != p.UserID && p.Role != "admin" {
-		fail(c, 403, "not your skill")
+	if ok, reason := canEditSkill(p, sk); !ok {
+		if reason == "" {
+			fail(c, 404, "skill not found")
+			return
+		}
+		fail(c, 403, reason)
 		return
 	}
 	var body struct {
@@ -2077,7 +2067,7 @@ func (s *Server) getMCP(c *gin.Context) {
 		fail(c, 404, "mcp not found")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"mcp": item})
+	c.JSON(http.StatusOK, gin.H{"mcp": redactMCP(item, p.AccountID)})
 }
 
 func (s *Server) createRecording(c *gin.Context) {
@@ -2109,7 +2099,13 @@ func (s *Server) listRecordings(c *gin.Context) {
 	if rows == nil {
 		rows = []store.Recording{}
 	}
-	c.JSON(http.StatusOK, gin.H{"recordings": rows})
+	visible := make([]store.Recording, 0, len(rows))
+	for _, row := range rows {
+		if canSeeRecording(p, row) {
+			visible = append(visible, row)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"recordings": visible})
 }
 
 func (s *Server) getRecording(c *gin.Context) {
@@ -2120,7 +2116,7 @@ func (s *Server) getRecording(c *gin.Context) {
 		return
 	}
 	for _, row := range rows {
-		if row.ID == c.Param("id") {
+		if row.ID == c.Param("id") && canSeeRecording(p, row) {
 			c.JSON(http.StatusOK, gin.H{"recording": row})
 			return
 		}
@@ -2143,7 +2139,15 @@ func (s *Server) setRecording(c *gin.Context, force string) {
 		return
 	}
 	rec, err := s.DB.Recording(c.Request.Context(), c.Param("id"))
-	if errors.Is(err, store.ErrNotFound) {
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			fail(c, 404, "recording not found")
+			return
+		}
+		fail(c, 500, err.Error())
+		return
+	}
+	if rec.AccountID != p.AccountID {
 		fail(c, 404, "recording not found")
 		return
 	}
@@ -2159,15 +2163,26 @@ func (s *Server) setRecording(c *gin.Context, force string) {
 	}
 	rec.Note = body.Note
 	_ = s.DB.SaveRecording(c.Request.Context(), rec)
+	promoted := false
 	if rec.Status == "promoted" && rec.SkillID != "" {
-		if sk, err := s.DB.Skill(c.Request.Context(), rec.SkillID); err == nil {
-			sk.Status = "approved"
-			sk.Scope = "shared"
-			sk.UpdatedAt = now()
-			_ = s.DB.SaveSkill(c.Request.Context(), sk)
-		}
+		promoted = s.promoteAccountSkill(c, p, rec.SkillID)
 	}
-	c.JSON(http.StatusOK, gin.H{"recording": rec})
+	c.JSON(http.StatusOK, gin.H{"recording": rec, "promoted_skill": promoted})
+}
+
+func (s *Server) promoteAccountSkill(c *gin.Context, p principal, skillID string) bool {
+	sk, err := s.DB.Skill(c.Request.Context(), skillID)
+	if err != nil || sk.AccountID != p.AccountID || sk.AccountID == "" || sk.AccountID == "shared" {
+		return false
+	}
+	sk.Status = "approved"
+	sk.Scope = "shared"
+	sk.UpdatedAt = now()
+	if err := s.DB.SaveSkill(c.Request.Context(), sk); err != nil {
+		return false
+	}
+	s.invalidateRegistry(c, p.AccountID)
+	return true
 }
 
 func (s *Server) seedSkills(c *gin.Context) {

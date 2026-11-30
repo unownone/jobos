@@ -500,11 +500,11 @@ func (s *Server) toolPatchSkill(c *gin.Context, grant agentflow.Grant, args map[
 	if err != nil {
 		return nil, errString("skill not found")
 	}
-	if sk.Scope == "shared" && p.Role != "admin" && p.Role != "maintenance" {
-		return nil, errString("shared skills are maintainer-owned")
-	}
-	if sk.Scope == "local" && sk.OwnerID != "" && sk.OwnerID != p.UserID && p.Role != "admin" {
-		return nil, errString("not your skill")
+	if ok, reason := canEditSkill(p, sk); !ok {
+		if reason == "" {
+			return nil, errString("skill not found")
+		}
+		return nil, errString(reason)
 	}
 	if v := strAny(args["name"]); v != "" {
 		sk.Name = v
@@ -587,7 +587,13 @@ func (s *Server) toolListRecordings(c *gin.Context, grant agentflow.Grant, args 
 	if rows == nil {
 		rows = []store.Recording{}
 	}
-	return gin.H{"recordings": rows}, nil
+	visible := make([]store.Recording, 0, len(rows))
+	for _, row := range rows {
+		if canSeeRecording(p, row) {
+			visible = append(visible, row)
+		}
+	}
+	return gin.H{"recordings": visible}, nil
 }
 
 func (s *Server) toolGetRecording(c *gin.Context, grant agentflow.Grant, id string) (gin.H, error) {
@@ -600,7 +606,7 @@ func (s *Server) toolGetRecording(c *gin.Context, grant agentflow.Grant, id stri
 		return nil, err
 	}
 	for _, row := range rows {
-		if row.ID == id {
+		if row.ID == id && canSeeRecording(p, row) {
 			return gin.H{"recording": row}, nil
 		}
 	}
@@ -616,11 +622,14 @@ func (s *Server) toolSetRecording(c *gin.Context, grant agentflow.Grant, id, for
 		return nil, errString("maintainer only")
 	}
 	rec, err := s.DB.Recording(c.Request.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, errString("recording not found")
-	}
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, errString("recording not found")
+		}
 		return nil, err
+	}
+	if rec.AccountID != p.AccountID {
+		return nil, errString("recording not found")
 	}
 	if force != "" {
 		rec.Status = force
@@ -631,15 +640,11 @@ func (s *Server) toolSetRecording(c *gin.Context, grant agentflow.Grant, id, for
 		rec.Note = v
 	}
 	_ = s.DB.SaveRecording(c.Request.Context(), rec)
+	promoted := false
 	if rec.Status == "promoted" && rec.SkillID != "" {
-		if sk, err := s.DB.Skill(c.Request.Context(), rec.SkillID); err == nil {
-			sk.Status = "approved"
-			sk.Scope = "shared"
-			sk.UpdatedAt = now()
-			_ = s.DB.SaveSkill(c.Request.Context(), sk)
-		}
+		promoted = s.promoteAccountSkill(c, p, rec.SkillID)
 	}
-	return gin.H{"recording": rec}, nil
+	return gin.H{"recording": rec, "promoted_skill": promoted}, nil
 }
 
 func (s *Server) toolHygiene(c *gin.Context, grant agentflow.Grant) (gin.H, error) {

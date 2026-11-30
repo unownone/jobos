@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { PendingButton, Scaffold, useKeyedPending } from "../pending";
+import type { SessionMe } from "../session";
 import { LoopGraph } from "./LoopGraph";
 import {
   UI_TOOLS,
@@ -84,7 +85,8 @@ function ConfirmDialog({
   );
 }
 
-export function LoopEditor() {
+export function LoopEditor({ me }: { me?: SessionMe }) {
+  const canWrite = !me || me.role === "admin" || me.kind === "admin";
   const busy = useKeyedPending();
   const shipped = useRef<Recipe[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -182,6 +184,10 @@ export function LoopEditor() {
   }
 
   function persistLane(next: Recipe) {
+    if (!canWrite) {
+      setError("Only an admin of this account can save a loop.");
+      return;
+    }
     setLoops((current) => current.map((item) => (item.id === next.id ? next : item)));
     setSaved((current) => current.map((item) => (item.id === next.id ? cloneRecipe(next) : item)));
     void api(`/api/loops/recipes/${encodeURIComponent(next.lane)}`, {
@@ -442,13 +448,17 @@ export function LoopEditor() {
           </div>
 
           <div className="row loop-file-actions">
-            <PendingButton disabled={!dirty} onClick={() => setConfirm("save")}>Save fork</PendingButton>
-            <PendingButton className="quiet" disabled={!booted} onClick={() => setConfirm("reset")}>Reset to shipped</PendingButton>
+            <PendingButton disabled={!canWrite || !dirty} onClick={() => setConfirm("save")}>Save fork</PendingButton>
+            <PendingButton className="quiet" disabled={!canWrite || !booted} onClick={() => setConfirm("reset")}>Reset to shipped</PendingButton>
             <PendingButton className="quiet" disabled={!loop} onClick={downloadGraph}>Download graph JSON</PendingButton>
-            <PendingButton className="quiet" onClick={() => fileRef.current?.click()}>Import graph JSON</PendingButton>
+            <PendingButton className="quiet" disabled={!canWrite} onClick={() => fileRef.current?.click()}>Import graph JSON</PendingButton>
             <input ref={fileRef} type="file" accept="application/json" hidden onChange={importLoop} />
           </div>
-          <p className="muted small">Save fork writes this lane to the Hub. Agents on this account get it from start_loop. Download graph JSON is the node/edge file.</p>
+          <p className="muted small">
+            {canWrite
+              ? "Save fork writes this lane for this account only. Agents here get it from start_loop. Another account cannot read or replace it. Download graph JSON is the node/edge file."
+              : "Only an admin of this account can save a loop. You can read the recipe and download the graph. Another account has its own copy."}
+          </p>
 
           <div className="registry-layout">
             <div className="registry-list-pane">

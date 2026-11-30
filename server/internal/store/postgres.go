@@ -974,7 +974,7 @@ func (p *Postgres) AccountCounts(ctx context.Context, accountID string) (Account
 	if err := qrows.Err(); err != nil {
 		return AccountCounts{}, err
 	}
-	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM skills WHERE scope='shared' OR account_id=$1`, accountID).Scan(&out.Skills); err != nil {
+	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM skills WHERE account_id=$1 OR (scope='shared' AND status='approved' AND (account_id='shared' OR coalesce(account_id,'')=''))`, accountID).Scan(&out.Skills); err != nil {
 		return AccountCounts{}, err
 	}
 	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM mcps WHERE account_id=$1 OR account_id='shared'`, accountID).Scan(&out.MCPs); err != nil {
@@ -1315,7 +1315,7 @@ func (p *Postgres) SaveSkill(ctx context.Context, s Skill) error {
 	_, err := p.pool.Exec(ctx, `
 		INSERT INTO skills (id, account_id, slug, name, kind, role, tags_json, scope, owner_user_id, status, platform, body, origin, version, created_at, updated_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, body=EXCLUDED.body, status=EXCLUDED.status, tags_json=EXCLUDED.tags_json, version=EXCLUDED.version, updated_at=EXCLUDED.updated_at`,
+		ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, body=EXCLUDED.body, status=EXCLUDED.status, tags_json=EXCLUDED.tags_json, scope=EXCLUDED.scope, version=EXCLUDED.version, updated_at=EXCLUDED.updated_at`,
 		s.ID, s.AccountID, s.Slug, s.Name, s.Kind, s.Role, rawOr(s.Tags, "[]"), s.Scope, s.OwnerID, s.Status, s.Platform, s.Body, s.Origin, s.Version, s.CreatedAt, s.UpdatedAt)
 	return err
 }
@@ -1379,7 +1379,8 @@ func (p *Postgres) ListSkills(ctx context.Context, accountID, scope, status, tag
 }
 
 func (p *Postgres) ListSkillsFiltered(ctx context.Context, f SkillFilter) ([]Skill, int, error) {
-	q := skillSelect + ` WHERE (scope='shared' OR account_id=$1)`
+	// Match store.SkillVisibleToAccount: own rows, plus approved starter catalog.
+	q := skillSelect + ` WHERE (account_id=$1 OR (scope='shared' AND status='approved' AND (account_id='shared' OR coalesce(account_id,'')='')))`
 	args := []any{f.AccountID}
 	if f.Scope != "" {
 		args = append(args, f.Scope)
@@ -1470,7 +1471,7 @@ func (p *Postgres) RecordSkillUse(ctx context.Context, accountID, skillID, agent
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE skills SET use_count = coalesce(use_count,0) + 1, last_used_at = $2
-		WHERE id = $1`, skillID, at)
+		WHERE id = $1 AND (account_id = $3 OR account_id = 'shared' OR coalesce(account_id,'') = '')`, skillID, at, accountID)
 	if err != nil {
 		return err
 	}
@@ -1482,7 +1483,7 @@ func (p *Postgres) ListSkillUses(ctx context.Context, accountID, skillID string)
 		SELECT coalesce(account_id,''), coalesce(skill_id,''), coalesce(agent_user_id,''), coalesce(agent_label,''),
 		       coalesce(load_count,0), coalesce(last_used_at,'')
 		FROM skill_uses
-		WHERE skill_id=$1 AND (account_id=$2 OR account_id='shared' OR $2='')
+		WHERE skill_id=$1 AND account_id=$2 AND $2 <> ''
 		ORDER BY load_count DESC, last_used_at DESC`, skillID, accountID)
 	if err != nil {
 		return nil, err
@@ -1547,7 +1548,7 @@ func scanMCP(row pgx.Row) (MCP, error) {
 const mcpSelect = `SELECT coalesce(account_id,''), id, coalesce(slug,''), coalesce(name,''), coalesce(kind,'mcp'), coalesce(status,'adopted'), coalesce(capability_json,'[]'), coalesce(roles_json,'[]'), coalesce(platforms_json,'[]'), coalesce(source,''), coalesce(install,''), coalesce(auth,''), coalesce(notes,''), coalesce(origin,'github'), coalesce(created_at,''), coalesce(updated_at,'') FROM mcps`
 
 func (p *Postgres) MCP(ctx context.Context, accountID, idOrSlug string) (MCP, error) {
-	item, err := scanMCP(p.pool.QueryRow(ctx, mcpSelect+` WHERE (account_id=$1 OR account_id='shared') AND (id=$2 OR slug=$2) LIMIT 1`, accountID, idOrSlug))
+	item, err := scanMCP(p.pool.QueryRow(ctx, mcpSelect+` WHERE (account_id=$1 OR account_id='shared') AND (id=$2 OR slug=$2) ORDER BY CASE WHEN account_id=$1 THEN 0 ELSE 1 END LIMIT 1`, accountID, idOrSlug))
 	return item, err
 }
 

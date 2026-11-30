@@ -6,12 +6,23 @@ import (
 	"github.com/unownone/jobos/server/internal/store"
 )
 
-func preferSkill(a, b store.Skill) bool {
-	if a.Scope == "shared" && b.Scope != "shared" {
-		return true
+func skillRank(s store.Skill) int {
+	platform := s.AccountID == "shared" || s.AccountID == ""
+	if !platform && s.Scope == "shared" {
+		return 3
 	}
-	if b.Scope == "shared" && a.Scope != "shared" {
-		return false
+	if !platform {
+		return 2
+	}
+	if s.Scope == "shared" {
+		return 1
+	}
+	return 0
+}
+
+func preferSkill(a, b store.Skill) bool {
+	if skillRank(a) != skillRank(b) {
+		return skillRank(a) > skillRank(b)
 	}
 	if len(a.Body) != len(b.Body) {
 		return len(a.Body) > len(b.Body)

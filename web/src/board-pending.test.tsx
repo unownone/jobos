@@ -332,4 +332,21 @@ describe("loops page", () => {
     expect(screen.getByText("unsaved")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save fork" })).toBeEnabled();
   });
+
+  it("keeps loop saves off for a non-admin", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <Loops me={{ actor: "ada", role: "discovery" }} />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId("loop-graph");
+    const goal = screen.getByDisplayValue(/shortlist/i);
+    await user.clear(goal);
+    await user.type(goal, "Changed by a finder.");
+    expect(screen.getByRole("button", { name: "Save fork" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset to shipped" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import graph JSON" })).toBeDisabled();
+    expect(screen.getByText(/Only an admin of this account can save a loop/)).toBeInTheDocument();
+  });
 });

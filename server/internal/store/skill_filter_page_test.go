@@ -38,4 +38,25 @@ func TestListSkillsFilteredPaginationAndStatus(t *testing.T) {
 	if len(page2) != 1 || page2[0].Name != "beta" {
 		t.Fatalf("page2=%v", page2)
 	}
+	other, totalOther, err := m.ListSkillsFiltered(ctx, SkillFilter{AccountID: "other", Status: "approved"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if totalOther != 0 || len(other) != 0 {
+		t.Fatalf("other account saw %d skills", totalOther)
+	}
+	if err := m.SaveSkill(ctx, Skill{
+		ID: "sk_starter", AccountID: "shared", Slug: "starter", Name: "starter",
+		Kind: "skill", Scope: "shared", Status: "approved", Tags: []byte(`["source"]`),
+		Body: "catalog", Version: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	both, totalBoth, err := m.ListSkillsFiltered(ctx, SkillFilter{AccountID: "other", Status: "approved"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if totalBoth != 1 || len(both) != 1 || both[0].ID != "sk_starter" {
+		t.Fatalf("starter visibility: total=%d rows=%v", totalBoth, both)
+	}
 }

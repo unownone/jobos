@@ -366,7 +366,8 @@ func (s *Server) toolGetSkill(c *gin.Context, grant agentflow.Grant, id string) 
 	}
 	skill, err := s.DB.Skill(c.Request.Context(), id)
 	if err != nil {
-		skills, listErr := s.DB.ListSkills(c.Request.Context(), grant.AccountID, "", "", "")
+		filter := viewerSkillFilter(p, grant.AccountID)
+		skills, _, listErr := s.DB.ListSkillsFiltered(c.Request.Context(), filter)
 		if listErr != nil {
 			return nil, errString("skill not found")
 		}
@@ -376,9 +377,6 @@ func (s *Server) toolGetSkill(c *gin.Context, grant agentflow.Grant, id string) 
 				return gin.H{"skill": row}, nil
 			}
 		}
-		return nil, errString("skill not found")
-	}
-	if skill.AccountID != grant.AccountID && skill.AccountID != "shared" && skill.Scope != "shared" {
 		return nil, errString("skill not found")
 	}
 	if !canSeeSkill(p, skill) {
@@ -419,7 +417,7 @@ func (s *Server) toolGetMCP(c *gin.Context, grant agentflow.Grant, id string) (g
 	if err != nil {
 		return nil, errString("mcp not found")
 	}
-	return gin.H{"mcp": item}, nil
+	return gin.H{"mcp": redactMCP(item, grant.AccountID)}, nil
 }
 
 func (s *Server) toolDeleteMemory(c *gin.Context, grant agentflow.Grant, id string) (gin.H, error) {
