@@ -99,7 +99,11 @@ type Loop struct {
 	JobIDs         []string `json:"job_ids,omitempty"`
 	AskUser        any      `json:"ask_user,omitempty"`
 	SkillifyAnswer string   `json:"skillify_answer,omitempty"`
-	Note           string   `json:"note,omitempty"`
+	// EndOutcome is the status before awaiting_skillify (blocked, done, or running).
+	// The end nudge is computed from this after skillify answers, so a blocked loop
+	// does not look finished.
+	EndOutcome string `json:"end_outcome,omitempty"`
+	Note       string `json:"note,omitempty"`
 }
 
 type Flow struct {

@@ -20,6 +20,7 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 		return gin.H{
 			"loop_id": loop.ID, "blocked_on_memory": true, "status": loop.Status,
 			"memory":      gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
+			"adoption":    agentflow.AdoptionFor(s.recipeFor(c, grant.AccountID, loop.Lane)),
 			"instruction": "Write the key fact with write_memory (tags, job_id, company, person_id) or call next_loop with memory_report.nothing_new and a reason. Then continue the task.",
 		}, nil
 	}
@@ -27,7 +28,9 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	if err != nil {
 		return nil, err
 	}
-	step := agentflow.PlanRecipe(s.recipeFor(c, grant.AccountID, loop.Lane), loop.ID, jobs)
+	recipe := s.recipeFor(c, grant.AccountID, loop.Lane)
+	step := agentflow.PlanRecipe(recipe, loop.ID, jobs)
+	adoption := agentflow.AdoptionFor(recipe)
 	if loop.Status == "done" || loop.Status == "blocked" {
 		step["status"] = loop.Status
 		step["continue"] = false
@@ -50,8 +53,8 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	if err != nil {
 		return nil, err
 	}
-	use := s.nudgeSkills(c, p, company, jobID)
-	recipe := strAny(step["instruction"])
+	use := s.nudgeSkills(c, p, company, jobID, loop.Lane)
+	recipeText := strAny(step["instruction"])
 	tick := "Read memory.ranked. Write the share_now fact or report nothing_new. Execute the recipe. You decide every If. Call next_loop with status running, done, or blocked. A blocked report names the missing thing. After a break, call next_loop again. When the run is finished, call end_loop."
 	if len(use) > 0 {
 		tick = "read_skill the playbooks in use_skills before the task. " + tick
@@ -61,7 +64,7 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	out := gin.H{
 		"loop": loop, "loop_id": loop.ID, "step": step, "blocked_on_memory": false,
 		"memory":     gin.H{"ranked": ranked, "share_now": agentflow.ShareNowHint(loop.Lane)},
-		"use_skills": use, "instruction": recipe, "tick": tick,
+		"use_skills": use, "adoption": adoption, "instruction": recipeText, "tick": tick,
 		"context": step["context"],
 	}
 	if !isNext {
@@ -75,13 +78,16 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 	if !ok || loop.SessionID != session.ID {
 		return nil, errString("loop not found")
 	}
+	// Nudge from the outcome saved before skillify. A bare awaiting_skillify status
+	// would look done and send a blocked apply loop on to outreach.
+	nudge := agentflow.EndNudge(loop.Lane, nudgeOutcome(loop))
 	if answers, ok := args["answers"].([]any); ok && loop.Status == "awaiting_skillify" {
 		s.applySkillifyAnswers(c, grant, loop, answers)
 		loop, _ = s.flow().LoopByID(loop.ID)
 		loop.Status = "ended"
 		loop.AskUser = nil
 		s.flow().SaveLoop(loop)
-		return gin.H{"loop": loop, "status": "ended"}, nil
+		return gin.H{"loop": loop, "status": "ended", "nudge": nudge}, nil
 	}
 	p, err := s.principalFromGrant(c, grant)
 	if err != nil {
@@ -91,15 +97,32 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 	if len(questions) == 0 {
 		loop.Status = "ended"
 		s.flow().SaveLoop(loop)
-		return gin.H{"loop": loop, "status": "ended"}, nil
+		return gin.H{"loop": loop, "status": "ended", "nudge": nudge}, nil
 	}
+	rememberEndOutcome(&loop)
 	loop.Status = "awaiting_skillify"
 	loop.AskUser = gin.H{"via": "native_question", "questions": questions}
 	s.flow().SaveLoop(loop)
 	return gin.H{
-		"loop": loop, "status": "awaiting_skillify", "ask_user": loop.AskUser,
+		"loop": loop, "status": "awaiting_skillify", "ask_user": loop.AskUser, "nudge": nudge,
 		"instruction": "Ask the human each question with this client's native question UI. Do not answer for them. Then call end_loop with answers: [{id, yes}].",
 	}, nil
+}
+
+// nudgeOutcome is the status EndNudge should see. Skillify questions replace
+// the status with awaiting_skillify; the saved outcome is the one that counts.
+func nudgeOutcome(loop agentflow.Loop) string {
+	if loop.Status == "awaiting_skillify" && loop.EndOutcome != "" {
+		return loop.EndOutcome
+	}
+	return loop.Status
+}
+
+func rememberEndOutcome(loop *agentflow.Loop) {
+	switch loop.Status {
+	case "blocked", "done", "running":
+		loop.EndOutcome = loop.Status
+	}
 }
 
 func (s *Server) skillifyQuestions(c *gin.Context, p principal, loop agentflow.Loop) []gin.H {
@@ -240,7 +263,7 @@ func skillCovers(skills []store.Skill, recordings []store.Recording, portal, tit
 	return false
 }
 
-func (s *Server) nudgeSkills(c *gin.Context, p principal, company, jobID string) []gin.H {
+func (s *Server) nudgeSkills(c *gin.Context, p principal, company, jobID, lane string) []gin.H {
 	accountID := p.AccountID
 	skills, _, _ := s.DB.ListSkillsFiltered(c.Request.Context(), viewerSkillFilter(p, accountID))
 	recs, _ := s.DB.ListRecordings(c.Request.Context(), accountID, "pending")
@@ -253,22 +276,38 @@ func (s *Server) nudgeSkills(c *gin.Context, p principal, company, jobID string)
 			}
 		}
 	}
-	var out []gin.H
+	skillIn := make([]agentflow.UseCandidate, 0, len(skills))
 	for _, skill := range skills {
-		blob := strings.ToLower(skill.Slug + " " + skill.Name + " " + skill.Platform + " " + string(skill.Tags))
-		if ats != "" && strings.Contains(blob, strings.ToLower(ats)) {
-			out = append(out, gin.H{"kind": "skill", "id": skill.ID, "slug": skill.Slug, "name": skill.Name})
-			continue
-		}
-		if company != "" && strings.Contains(blob, strings.ToLower(company)) {
-			out = append(out, gin.H{"kind": "skill", "id": skill.ID, "slug": skill.Slug, "name": skill.Name})
-		}
+		skillIn = append(skillIn, agentflow.UseCandidate{
+			ID: skill.ID, Slug: skill.Slug, Name: skill.Name, Platform: skill.Platform, Tags: string(skill.Tags), Body: skill.Body,
+		})
 	}
+	var recIn []agentflow.UseCandidate
 	for _, rec := range recs {
 		if !canSeeRecording(p, rec) || rec.Origin != "memory" {
 			continue
 		}
-		out = append(out, gin.H{"kind": "recording", "id": rec.ID, "status": rec.Status, "origin": rec.Origin})
+		recIn = append(recIn, agentflow.UseCandidate{
+			ID: rec.ID, SkillID: rec.SkillID, Origin: rec.Origin, Body: rec.Body, Status: rec.Status,
+		})
+	}
+	selected := agentflow.SelectUseSkills(lane, company, ats, skillIn, recIn)
+	var out []gin.H
+	for _, item := range selected {
+		row := gin.H{"kind": item.Kind, "id": item.ID}
+		if item.Slug != "" {
+			row["slug"] = item.Slug
+		}
+		if item.Name != "" {
+			row["name"] = item.Name
+		}
+		if item.Status != "" {
+			row["status"] = item.Status
+		}
+		if item.Origin != "" {
+			row["origin"] = item.Origin
+		}
+		out = append(out, row)
 	}
 	return out
 }
