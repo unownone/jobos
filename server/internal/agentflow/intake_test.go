@@ -75,6 +75,22 @@ func TestIntakeMissingProfileStaysOpen(t *testing.T) {
 	}
 }
 
+func TestIntakeOtherLaneCapStaysOpen(t *testing.T) {
+	profile := "target:\n  titles: [Engineer]\n  locations: [India]\nconstraints:\n  max_applies_per_day: 8\n"
+	got := IntakePrefix("discovery", "", profile, nil)
+	if !strings.Contains(got, "how many: not set") || !strings.Contains(got, "- how many\n") || !strings.Contains(got, "- counts\n") {
+		t.Fatalf("find should ask for its own cap\n%s", got)
+	}
+	apply := IntakePrefix("apply", "", profile, nil)
+	if strings.Contains(apply, "how many: not set") || strings.Contains(apply, "- how many\n") || strings.Contains(apply, "- counts\n") {
+		t.Fatalf("apply cap should close apply\n%s", apply)
+	}
+	outreach := IntakePrefix("outreach", "", "constraints:\n  max_shortlist_per_cycle: 12\ntarget:\n  titles: [Engineer]\n  locations: [India]\n", nil)
+	if !strings.Contains(outreach, "how many: not set") || !strings.Contains(outreach, "- counts\n") {
+		t.Fatalf("shortlist cap should not close outreach\n%s", outreach)
+	}
+}
+
 func TestIntakeResearchAsksForProof(t *testing.T) {
 	got := IntakePrefix("research", "apply", sampleProfile, nil)
 	if !strings.Contains(got, "what to prove") {

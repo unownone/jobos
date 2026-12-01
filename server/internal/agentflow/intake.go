@@ -26,7 +26,8 @@ func IntakePrefix(role, lane, profileYAML string, facts []RankedFact) string {
 		b.WriteString("Profile: not onboarded. Stop for /onboarding before you invent a candidate. Every field below is open.\n\n")
 	}
 	b.WriteString("## Base from the profile\n")
-	for _, line := range profile.lines() {
+	laneCaps := countLane(role, lane)
+	for _, line := range profile.lines(laneCaps) {
 		b.WriteString("- " + line + "\n")
 	}
 	b.WriteString("\n## Base from memory\n")
@@ -39,7 +40,7 @@ func IntakePrefix(role, lane, profileYAML string, facts []RankedFact) string {
 		}
 	}
 	b.WriteString("\n## Still open\n")
-	open := profile.openFields()
+	open := profile.openFields(laneCaps)
 	if len(open) == 0 {
 		b.WriteString("- none in the profile. Confirm the base in one sentence and start. Ask the time window only when memory and the human have not already set it.\n")
 	} else {
@@ -80,6 +81,19 @@ func firstSet(values ...string) string {
 	return ""
 }
 
+// countLane is the hunt lane whose caps can close "how many" and "counts".
+// A cap from another lane stays visible in the counts line and does not close those fields.
+func countLane(role, lane string) string {
+	if name := NormalizeLane(role); name != "" {
+		return name
+	}
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "research", "maintain", "maintenance", "catalog":
+		return ""
+	}
+	return NormalizeLane(lane)
+}
+
 type huntProfile struct {
 	present   bool
 	titles    []string
@@ -102,9 +116,9 @@ type huntProfile struct {
 	easyApply string
 }
 
-func (p huntProfile) lines() []string {
+func (p huntProfile) lines(lane string) []string {
 	return []string{
-		"how many: " + p.howMany(),
+		"how many: " + p.howMany(lane),
 		"type: " + p.typeLine(),
 		"countries: " + p.countryLine(),
 		"time: " + p.timeLine(),
@@ -113,24 +127,46 @@ func (p huntProfile) lines() []string {
 	}
 }
 
-func (p huntProfile) howMany() string {
-	if p.shortlist == 0 && p.applies == 0 && p.touches == 0 && p.discovers == 0 {
+func (p huntProfile) howMany(lane string) string {
+	switch NormalizeLane(lane) {
+	case LaneFind:
+		var parts []string
+		if p.discovers > 0 {
+			parts = append(parts, fmt.Sprintf("up to %d found per cycle", p.discovers))
+		}
+		if p.shortlist > 0 {
+			parts = append(parts, fmt.Sprintf("up to %d shortlisted per cycle", p.shortlist))
+		}
+		if len(parts) == 0 {
+			return "not set"
+		}
+		return strings.Join(parts, "; ")
+	case LaneApply:
+		if p.applies == 0 {
+			return "not set"
+		}
+		return fmt.Sprintf("up to %d applies today", p.applies)
+	case LaneOutreach:
+		if p.touches == 0 {
+			return "not set"
+		}
+		return fmt.Sprintf("up to %d touches per person", p.touches)
+	default:
 		return "not set"
 	}
-	var parts []string
-	if p.discovers > 0 {
-		parts = append(parts, fmt.Sprintf("up to %d found per cycle", p.discovers))
+}
+
+func (p huntProfile) laneCapsSet(lane string) bool {
+	switch NormalizeLane(lane) {
+	case LaneFind:
+		return p.shortlist > 0 || p.discovers > 0
+	case LaneApply:
+		return p.applies > 0
+	case LaneOutreach:
+		return p.touches > 0
+	default:
+		return false
 	}
-	if p.shortlist > 0 {
-		parts = append(parts, fmt.Sprintf("up to %d shortlisted per cycle", p.shortlist))
-	}
-	if p.applies > 0 {
-		parts = append(parts, fmt.Sprintf("up to %d applies today", p.applies))
-	}
-	if p.touches > 0 {
-		parts = append(parts, fmt.Sprintf("up to %d touches per person", p.touches))
-	}
-	return strings.Join(parts, "; ")
 }
 
 func (p huntProfile) typeLine() string {
@@ -199,7 +235,7 @@ func (p huntProfile) valueLine() string {
 	return strings.Join(parts, "; ")
 }
 
-func (p huntProfile) openFields() []string {
+func (p huntProfile) openFields(lane string) []string {
 	if !p.present {
 		return []string{
 			"how many",
@@ -211,7 +247,7 @@ func (p huntProfile) openFields() []string {
 		}
 	}
 	var open []string
-	if p.shortlist == 0 && p.applies == 0 && p.touches == 0 && p.discovers == 0 {
+	if !p.laneCapsSet(lane) {
 		open = append(open, "how many")
 	}
 	if len(p.titles) == 0 && len(p.seniority) == 0 && len(p.domains) == 0 {
@@ -221,7 +257,7 @@ func (p huntProfile) openFields() []string {
 		open = append(open, "countries")
 	}
 	open = append(open, "time window for this run, unless memory or the human already named one (timezone is "+emptyAs(p.timezone, "not set")+")")
-	if p.discovers == 0 && p.shortlist == 0 && p.applies == 0 && p.touches == 0 {
+	if !p.laneCapsSet(lane) {
 		open = append(open, "counts")
 	}
 	if len(p.must) == 0 && len(p.deals) == 0 {
