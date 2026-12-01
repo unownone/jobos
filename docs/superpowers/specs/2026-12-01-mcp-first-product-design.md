@@ -31,6 +31,19 @@ There is no inbox confirmation in front of the first session. Access-token and r
 
 When the account is created, the page shows a recovery code once. The server stores a hash of the code. The code stays valid until the person rotates it on that same page. Rotation shows the new code once and the previous code stops working. Entering the current code on that page logs them in. Using the code does not consume it.
 
+## Current clients
+
+People who already connected `/mcp` keep that URL and those OAuth grants. They do not reinstall the server, create a second account, or pass through signup again. An account that already has a real profile is onboarded. The next `get_started` is the brief. It does not ask the gate fields again.
+
+This server handles one POST at a time and tells clients `tools.listChanged` is false, so an open connection does not learn about new tools until it calls `initialize` or `tools/list` again. Shipping therefore follows two rules:
+
+- Every behavior an already-connected client must get is added to a tool that client already calls. `get_started` returns the brief, the next missing field, and an instruction that replaces "finish `/onboarding`." `route_ask` returns prep as a specific skill. `read_skill` returns the `interview-prep` body. `start_loop` refuses with the next missing field. `end_loop` returns the nudge in this spec. New response fields are additive. Existing tools gain no new required argument, so a client holding an old tool schema can still call them.
+- A new tool name is only a convenience. Prep works through `route_ask` and `read_skill` before a client refreshes its tool list. The next chat, or any client that lists tools again, sees the new names. The initialize instructions string is updated so a fresh connection agrees with those tool results.
+
+Existing jobs, profile fields, and grants stay. No grant is revoked to force a reconnect. A recovery code is created the next time that person completes the OAuth page. Until then their password and their current refresh token are what keep them in. `get_started` never returns the recovery code.
+
+If a deploy finds two running loops in the same lane on one account, the newer loop stays and the older one ends. The next call from the older client joins the loop that stayed.
+
 ## Onboarding
 
 The human's message is the script.
