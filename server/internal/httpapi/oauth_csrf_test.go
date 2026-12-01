@@ -14,6 +14,81 @@ import (
 	"github.com/unownone/jobos/server/internal/agentflow"
 )
 
+func TestCSPFormSourcePathOnlyScheme(t *testing.T) {
+	if got := cspFormSource("cursor:/callback"); got != "cursor:" {
+		t.Fatalf("path-only %q", got)
+	}
+	if got := cspFormSource("cursor://anysphere.cursor-mcp/oauth/callback"); got != "cursor://anysphere.cursor-mcp" {
+		t.Fatalf("host %q", got)
+	}
+	if got := cspFormSource("https://client.example/callback"); got != "https://client.example" {
+		t.Fatalf("https %q", got)
+	}
+	if cspFormSource("http:/evil.example/cb") != "" || cspFormSource("javascript:alert(1)") != "" || cspFormSource("cursor:") != "" {
+		t.Fatal("rejected scheme leaked into form-action")
+	}
+
+	ts := testServer(t)
+	defer ts.Close()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"ada","password":"long-enough"}`, "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("signup %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
+	res = postJSON(t, client, ts.URL+"/oauth/register", `{"client_name":"Native","redirect_uris":["cursor:/callback"],"token_endpoint_auth_method":"none"}`, "")
+	regBody := readBody(res)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("register %d %s", res.StatusCode, regBody)
+	}
+	var registered map[string]any
+	if err := json.Unmarshal([]byte(regBody), &registered); err != nil {
+		t.Fatal(err)
+	}
+	clientID, _ := registered["client_id"].(string)
+	base, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var session *http.Cookie
+	for _, ck := range jar.Cookies(base) {
+		if ck.Name == cookieSession {
+			session = ck
+		}
+	}
+	if session == nil || clientID == "" {
+		t.Fatal("missing session or client")
+	}
+	q := url.Values{
+		"client_id":             {clientID},
+		"redirect_uri":          {"cursor:/callback"},
+		"code_challenge":        {agentflow.PKCSES256(strings.Repeat("a", 64))},
+		"code_challenge_method": {"S256"},
+		"state":                 {"st"},
+	}
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/oauth/authorize?"+q.Encode(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(session)
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := readBody(res)
+	csp := res.Header.Get("Content-Security-Policy")
+	if res.StatusCode != http.StatusOK || !strings.Contains(page, "Connect an unverified app") {
+		t.Fatalf("consent %d %s", res.StatusCode, page)
+	}
+	if !strings.Contains(csp, " cursor:") || strings.Contains(csp, "cursor://") {
+		t.Fatalf("csp %s", csp)
+	}
+}
+
 func TestSessionCSRFValid(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	s := &Server{}

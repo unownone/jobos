@@ -64,10 +64,41 @@ func (s *Server) contentSecurityPolicy(c *gin.Context, formSources ...string) st
 // redirect, and the allowed list is the consent document's policy.
 func cspFormSource(raw string) string {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" || strings.ContainsAny(parsed.Scheme, " ;\"'\\") || strings.ContainsAny(parsed.Host, " ;\"'\\") {
+	if err != nil || !cspScheme(parsed.Scheme) {
 		return ""
 	}
-	return parsed.Scheme + "://" + parsed.Host
+	switch parsed.Scheme {
+	case "javascript", "data", "file", "vbscript":
+		return ""
+	}
+	if parsed.Host != "" {
+		if strings.ContainsAny(parsed.Host, " ;\"'\\") {
+			return ""
+		}
+		return parsed.Scheme + "://" + parsed.Host
+	}
+	// cursor:/callback has a scheme and a path, no authority. CSP can name
+	// that shape only as a scheme source. http and https stay host-only so a
+	// path-only URL cannot allow every site on that scheme.
+	if parsed.Scheme == "http" || parsed.Scheme == "https" || (parsed.Path == "" && parsed.Opaque == "") {
+		return ""
+	}
+	return parsed.Scheme + ":"
+}
+
+func cspScheme(scheme string) bool {
+	if scheme == "" {
+		return false
+	}
+	for i, r := range scheme {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		case i > 0 && (r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.'):
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func documentOrigin(c *gin.Context, publicURL string) string {
