@@ -134,6 +134,7 @@ type huntProfile struct {
 	applies   optionalInt
 	touches   optionalInt
 	easyApply string
+	window    string
 }
 
 type optionalInt struct {
@@ -220,7 +221,11 @@ func (p huntProfile) timeLine() string {
 	if zone == "" {
 		zone = "not set"
 	}
-	return "timezone " + zone + "; window: not in the profile"
+	window := p.window
+	if window == "" {
+		window = "not in the profile"
+	}
+	return "timezone " + zone + "; window: " + window
 }
 
 func (p huntProfile) countLine() string {
@@ -293,7 +298,9 @@ func (p huntProfile) openFields(lane string) []string {
 	if len(p.locations) == 0 {
 		open = append(open, "countries")
 	}
-	open = append(open, "time window for this run, unless memory or the human already named one (timezone is "+emptyAs(p.timezone, "not set")+")")
+	if p.window == "" {
+		open = append(open, "time window for this run, unless memory or the human already named one (timezone is "+emptyAs(p.timezone, "not set")+")")
+	}
 	if !p.laneCapsSet(lane) {
 		open = append(open, "counts")
 	}
@@ -388,6 +395,7 @@ func parseHuntProfile(text string) huntProfile {
 		}
 	}
 	p.timezone = scalar(prefer(root, "identity", "timezone"))
+	p.window = scalar(prefer(root, "constraints", "search_window"))
 	p.discovers = readCap(root, "max_discovers_per_cycle")
 	p.shortlist = readCap(root, "max_shortlist_per_cycle")
 	p.applies = readCap(root, "max_applies_per_day")

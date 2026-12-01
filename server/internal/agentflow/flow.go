@@ -71,6 +71,10 @@ type AgentSession struct {
 	Capabilities Capabilities
 	Status       string
 	AgentName    string
+	// RunBrief holds "just this run" answers for a lane that has not started.
+	// They are not the profile and not memory. Ending the session drops them
+	// when no loop was started. Once a loop starts they move onto that loop.
+	RunBrief map[string]map[string]string `json:"run_brief,omitempty"`
 }
 
 type Steer struct {
@@ -104,10 +108,22 @@ type Loop struct {
 	// does not look finished.
 	EndOutcome string `json:"end_outcome,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// AccountID scopes the loop to one account. One loop runs per lane per account.
+	AccountID string `json:"account_id,omitempty"`
+	// CreatedAt orders two running loops in the same lane. The newer one stays.
+	CreatedAt string `json:"created_at,omitempty"`
+	// AdvanceGen increments once per applied advance. A call that waited sees a
+	// newer generation and does not apply its stale payload.
+	AdvanceGen int `json:"advance_gen,omitempty"`
+	// RunValues are "just this run" answers that moved onto the loop at start.
+	// They expire at end_loop. Ending the session that captured them does not.
+	RunValues map[string]string `json:"run_values,omitempty"`
 }
 
 type Flow struct {
 	mu        sync.Mutex
+	lanesMu   sync.Mutex
+	laneLocks map[string]*sync.Mutex
 	backend   Backend
 	clients   map[string]Client
 	codes     map[string]Code
@@ -348,6 +364,9 @@ func (f *Flow) EndSession(accountID, sessionID string) {
 		return
 	}
 	session.Status = "ended"
+	// "Just this run" answers that never reached a loop expire with the session.
+	// A loop that already copied them keeps those values, and this does not end it.
+	session.RunBrief = nil
 	f.sessions[sessionID] = session
 	for id, grant := range f.grants {
 		if grant.SessionID == sessionID {
@@ -468,11 +487,197 @@ func ImpersonatesClient(name string) bool {
 }
 
 func (f *Flow) StartLoop(sessionID, lane string) Loop {
-	loop := Loop{ID: "loop_" + token(6), Lane: lane, SessionID: sessionID, Status: "running", LastTickAt: now()}
-	f.mu.Lock()
-	f.loops = append(f.loops, loop)
-	f.mu.Unlock()
+	loop, _ := f.StartOrJoin(sessionID, "", lane, nil)
 	return loop
+}
+
+// StartOrJoin returns the account's running loop for the lane. A second client
+// joins that loop. created is false when an existing loop was joined.
+// run values are copied onto a new loop. An existing loop keeps its own values.
+func (f *Flow) StartOrJoin(sessionID, accountID, lane string, run map[string]string) (Loop, bool) {
+	lane = NormalizeLane(lane)
+	if lane == "" {
+		lane = "find"
+	}
+	lock := f.laneLock(accountID, lane)
+	lock.Lock()
+	defer lock.Unlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reconcileLocked(accountID)
+	for i, loop := range f.loops {
+		if loop.Status == "ended" {
+			continue
+		}
+		if loop.Lane != lane {
+			continue
+		}
+		if accountID != "" && loop.AccountID != accountID {
+			continue
+		}
+		if accountID == "" && loop.SessionID != sessionID {
+			continue
+		}
+		if len(loop.RunValues) == 0 && len(run) > 0 {
+			f.loops[i].RunValues = copyStringMap(run)
+		}
+		return f.loops[i], true
+	}
+	loop := Loop{
+		ID: "loop_" + token(6), Lane: lane, SessionID: sessionID, AccountID: accountID,
+		Status: "running", LastTickAt: now(), CreatedAt: now(),
+		RunValues: copyStringMap(run),
+	}
+	f.loops = append(f.loops, loop)
+	return loop, false
+}
+
+func (f *Flow) laneLock(account, lane string) *sync.Mutex {
+	key := account + "\x00" + lane
+	f.lanesMu.Lock()
+	defer f.lanesMu.Unlock()
+	if f.laneLocks == nil {
+		f.laneLocks = map[string]*sync.Mutex{}
+	}
+	lock, ok := f.laneLocks[key]
+	if !ok {
+		lock = &sync.Mutex{}
+		f.laneLocks[key] = lock
+	}
+	return lock
+}
+
+// CommitAdvance runs apply only when the loop is still at observed.
+// A caller that waited through another advance gets applied=false and the
+// loop as that advance left it. The stale payload is not applied.
+func (f *Flow) CommitAdvance(account, lane, id string, observed int, apply func(Loop) (Loop, error)) (Loop, bool, error) {
+	lock := f.laneLock(account, lane)
+	lock.Lock()
+	defer lock.Unlock()
+	f.mu.Lock()
+	idx := -1
+	for i, loop := range f.loops {
+		if loop.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		f.mu.Unlock()
+		return Loop{}, false, errors.New("loop not found")
+	}
+	current := f.loops[idx]
+	if current.AdvanceGen != observed {
+		f.mu.Unlock()
+		return current, false, nil
+	}
+	f.mu.Unlock()
+	next, err := apply(current)
+	if err != nil {
+		return current, false, err
+	}
+	next.AdvanceGen = observed + 1
+	f.mu.Lock()
+	for i, loop := range f.loops {
+		if loop.ID == id {
+			f.loops[i] = next
+			break
+		}
+	}
+	f.mu.Unlock()
+	return next, true, nil
+}
+
+// WithLane runs fn while advances of this lane wait.
+func (f *Flow) WithLane(account, lane string, fn func()) {
+	lock := f.laneLock(account, lane)
+	lock.Lock()
+	defer lock.Unlock()
+	fn()
+}
+
+// MergeAccountLoops adds persisted loops this process does not have, then
+// keeps the newer running loop in each lane and ends the older one.
+func (f *Flow) MergeAccountLoops(accountID string, incoming []Loop) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	have := map[string]bool{}
+	for _, loop := range f.loops {
+		have[loop.ID] = true
+	}
+	for _, loop := range incoming {
+		if loop.ID == "" || have[loop.ID] {
+			continue
+		}
+		if loop.AccountID == "" {
+			loop.AccountID = accountID
+		}
+		if loop.AccountID != accountID {
+			continue
+		}
+		f.loops = append(f.loops, loop)
+		have[loop.ID] = true
+	}
+	f.reconcileLocked(accountID)
+}
+
+func (f *Flow) AccountLoops(accountID string) []Loop {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []Loop
+	for _, loop := range f.loops {
+		if loop.AccountID == accountID {
+			out = append(out, loop)
+		}
+	}
+	if out == nil {
+		out = []Loop{}
+	}
+	return out
+}
+
+func (f *Flow) reconcileLocked(accountID string) {
+	type key struct {
+		account string
+		lane    string
+	}
+	best := map[key]int{}
+	for i, loop := range f.loops {
+		if loop.Status == "ended" || loop.AccountID == "" || loop.Lane == "" {
+			continue
+		}
+		if accountID != "" && loop.AccountID != accountID {
+			continue
+		}
+		k := key{loop.AccountID, loop.Lane}
+		j, ok := best[k]
+		if !ok || newerLoop(loop, f.loops[j]) {
+			if ok {
+				f.loops[j].Status = "ended"
+			}
+			best[k] = i
+			continue
+		}
+		f.loops[i].Status = "ended"
+	}
+}
+
+func newerLoop(a, b Loop) bool {
+	if a.CreatedAt != b.CreatedAt {
+		return a.CreatedAt > b.CreatedAt
+	}
+	return a.ID > b.ID
+}
+
+func copyStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 func (f *Flow) LoopByID(id string) (Loop, bool) {
