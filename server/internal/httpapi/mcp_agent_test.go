@@ -204,7 +204,7 @@ func assertAgentInstructions(t *testing.T, body string) {
 		"If end_loop returns nudge, tell the human and do not start the next loop until they agree.",
 		"Find uses the Indeed MCP when adopted; if it needs a login, ask, then keep searching public pages.",
 		"Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF.",
-		"If the candidate is not onboarded, stop and tell the human to finish /onboarding. Do not invent one.",
+		"If a required field is missing, ask that one field and save the answer. Do not send the human to finish /onboarding. Do not invent a candidate.",
 		"call route_ask first",
 	} {
 		if !strings.Contains(body, want) {
