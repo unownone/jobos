@@ -93,10 +93,11 @@ email: ada@example.com`,
       </MemoryRouter>,
     );
     load.resolve({ yaml: CANDIDATE_YAML });
-    await screen.findByRole("button", { name: "Save profile" });
+    await user.click(await screen.findByRole("button", { name: "Update Email" }));
     await user.click(screen.getByRole("button", { name: "Save profile" }));
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Identity/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Update Full name" })).toBeDisabled();
+    expect(screen.getByLabelText(/email/i)).toBeDisabled();
     put.reject(new Error("save failed"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save profile" })).toBeEnabled());
     expect(screen.getByText("save failed")).toBeInTheDocument();
@@ -123,8 +124,7 @@ email: ada@example.com`,
       </MemoryRouter>,
     );
     load.resolve({ yaml: CANDIDATE_YAML });
-    await screen.findByRole("button", { name: "Save profile" });
-    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    await screen.findByRole("heading", { name: "Ada Lovelace" });
     await screen.findByRole("button", { name: "Upload resume" });
     const upload = screen.getByRole("button", { name: "Upload resume" });
     await user.click(upload);
@@ -138,5 +138,27 @@ email: ada@example.com`,
     resumePut.resolve({});
     await screen.findByText("board page");
     expect(fetchApi.mock.calls.some((call) => call[0] === "/api/candidate/resume")).toBe(true);
+  });
+
+  it("lets a saved profile change only two fields at a time", async () => {
+    const user = userEvent.setup();
+    const load = deferred<{ yaml?: string }>();
+    fetchApi.mockImplementation((path) => {
+      if (path === "/api/candidate") return load.promise;
+      return Promise.resolve({});
+    });
+    render(
+      <MemoryRouter>
+        <Onboarding me={{ actor: "ada", role: "admin" }} />
+      </MemoryRouter>,
+    );
+    load.resolve({ yaml: CANDIDATE_YAML });
+    await user.click(await screen.findByRole("button", { name: "Update Full name" }));
+    await user.click(screen.getByRole("button", { name: "Update Email" }));
+    await user.click(screen.getByRole("button", { name: "Update Phone" }));
+    expect(screen.getByText(/one or two fields at a time/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/full name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^phone$/i)).toBeNull();
   });
 });
