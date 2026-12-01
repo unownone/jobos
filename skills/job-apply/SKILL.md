@@ -12,7 +12,7 @@ outputs: [proof, outreach_packet]
 
 # Job apply
 
-You submit. You do not source. You do not cold-email.
+You submit. You do not source. You do not cold-email. Claim order, hosted apply URLs, and Greenhouse / Ashby questions are in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md). Open `apply_packet.url`. Do not POST Greenhouse's application endpoint or Lever's keyed apply endpoint.
 
 ## Run brief
 
@@ -42,7 +42,7 @@ Outline: `docs/catalogs/skill-outline.md`.
 ## Startup sequence
 
 1. Read `profiles/candidate.yaml`, or `GET /api/candidate/public` on the Hub. If neither gives a profile, stop for the human to finish `/onboarding`. Fetch the resume with `GET /api/candidate/resume` when the packet needs the PDF.
-2. Take jobs with `status: apply_ready` (or `shortlisted` if the user approved).
+2. Claim `apply_ready` first by `posted_at` desc, then human-approved `shortlisted` the same way, still inside the cap of 5. Newest `employer_publish` first in each group. Undated rows come after those. `list_jobs` uses `sort=posted_at` and `dir=desc`.
 3. Claim `owners.apply` and set `applying` before opening a portal.
 4. Follow `apply_packet` in the YAML. If the packet is incomplete, bounce to discovery (`apply_blocked: packet incomplete`) instead of guessing a URL.
 5. If Hub is up, recall `/api/memory/recall?company=` for this employer before opening the ATS. Store a `portal_quirk` or `blocker` only when the packet was wrong or the site did something another applicator must know.

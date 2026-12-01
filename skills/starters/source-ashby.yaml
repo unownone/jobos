@@ -1,0 +1,35 @@
+slug: source-ashby
+name: Ashby source
+kind: skill
+role: discovery
+tags: [source, ats, ashby]
+platform: ashby
+match:
+  ats: [ashby]
+  url_patterns:
+    - "jobs.ashbyhq.com/*"
+    - "*.ashbyhq.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Ashby source
+
+  Named-company JSON, before any aggregator. `normalize_hit` source string: `ashby_posting`.
+
+  ## Fetch
+
+  - `GET https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true`
+  - The public read is GET. A 401 on POST is the authenticated API.
+  - Or local `ats-jobs` (`find_company_board`, `list_open_jobs`).
+
+  ## Fields
+
+  Pass one posting object to `normalize_hit`. `publishedAt` may become `posted_at`. `applyUrl` is the packet URL. `jobUrl` is `listing_url`. `workplaceType` is the workplace (`OnSite`, `Hybrid`, `Remote`). `isRemote` is not the workplace. Pay is stored only when the employer opted in (`compensationTierSummary` or a salary component with min and max, and the display flag is not false).
+
+  Read questions from the public careers GraphQL `ApiJobPosting` (`applicationForm`) without submitting. Copy them onto the packet as text.
+
+  ## Hard no
+
+  Applying. Submitting the GraphQL form. Treating `isRemote` as the workplace.

@@ -1,0 +1,32 @@
+slug: source-himalayas
+name: Himalayas source
+kind: skill
+role: discovery
+tags: [source, feed, himalayas]
+platform: himalayas
+match:
+  ats: []
+  url_patterns:
+    - "himalayas.app/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # Himalayas source
+
+  Tier A remote feed. `normalize_hit` source string: `himalayas`.
+
+  ## Fetch
+
+  - `GET https://himalayas.app/jobs/api/search`
+  - Or MCP `https://mcp.himalayas.app/mcp` tool `search_jobs`
+  - No key required. An optional free key raises the limit. Pass one job object.
+
+  ## Fields
+
+  JSON `pubDate` is last updated, so `date_quality` is `last_updated` and `posted_at` stays empty. `employmentType`, `seniority`, and `country` (ISO alpha-2, including `IN`) are native. `applicationLink` is `listing_url`. An employer URL goes in `url` only after it was opened from that page, and the notes still name Himalayas. `expiryDate` is `apply_packet.deadline`. Min and max follow `salaryPeriod` and are not annualized.
+
+  ## Hard no
+
+  Applying. Treating `pubDate` as `posted_at`. Annualizing a monthly or hourly range. Republishing the rows as another board.

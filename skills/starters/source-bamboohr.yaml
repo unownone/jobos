@@ -1,0 +1,30 @@
+slug: source-bamboohr
+name: BambooHR source
+kind: skill
+role: discovery
+tags: [source, ats, bamboohr]
+platform: bamboohr
+match:
+  ats: [bamboohr]
+  url_patterns:
+    - "*.bamboohr.com/careers/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # BambooHR source
+
+  Tier B. `normalize_hit` source string: `bamboohr_detail`.
+
+  ## Fetch
+
+  List: `GET https://{company}.bamboohr.com/careers/list` for `employmentStatusLabel` and `locationType`. Detail: `GET https://{company}.bamboohr.com/careers/{id}/detail` for `datePosted`. Pass the detail object. You may copy `employmentStatusLabel` and `locationType` onto it.
+
+  ## Fields
+
+  `datePosted` may become `posted_at`. `employmentStatusLabel` is employment type. `locationType` is the workplace when it is a known word. List `isRemote` is often null. Null is not a workplace. A true `isRemote` may become `remote`. False does not become `on-site`.
+
+  ## Hard stop
+
+  Do not treat a null `isRemote` as on-site. Do not invent `posted_at` from the list.

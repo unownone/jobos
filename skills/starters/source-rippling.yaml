@@ -1,0 +1,31 @@
+slug: source-rippling
+name: Rippling source
+kind: skill
+role: discovery
+tags: [source, ats, rippling]
+platform: rippling
+match:
+  ats: [rippling]
+  url_patterns:
+    - "*.rippling.com/*"
+    - "ats.rippling.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Rippling source
+
+  Tier B. `normalize_hit` source string: `rippling_detail`.
+
+  ## Fetch
+
+  List: `GET https://api.rippling.com/platform/api/ats/v1/board/{slug}/jobs`. The list has no date. List `url` is the apply page. Fetch the detail and pass that object.
+
+  ## Fields
+
+  Detail `createdOn` may become `posted_at`. Without `createdOn`, `date_quality` stays `unknown` and the row ranks behind dated rows. `url` is the packet URL.
+
+  ## Hard stop
+
+  Do not invent a publish time from the list.

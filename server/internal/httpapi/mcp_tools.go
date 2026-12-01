@@ -1,14 +1,77 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/unownone/jobos/server/internal/agentflow"
+	"github.com/unownone/jobos/server/internal/sources"
 	"github.com/unownone/jobos/server/internal/store"
 )
+
+func (s *Server) toolNormalizeHit(args map[string]any) (gin.H, error) {
+	source := strings.TrimSpace(strAny(args["source"]))
+	if source == "" {
+		return nil, errString("source is required")
+	}
+	raw, ok := args["raw"]
+	if !ok || raw == nil {
+		return nil, errString("raw is required")
+	}
+	body, err := json.Marshal(raw)
+	if err != nil {
+		return nil, errString("raw must be one job object")
+	}
+	hit, err := sources.Normalize(source, body)
+	if err != nil {
+		return nil, errString(err.Error())
+	}
+	return gin.H{"source": source, "hit": hit, "create_job": createJobFromHit(hit)}, nil
+}
+
+func createJobFromHit(hit sources.Hit) gin.H {
+	research := gin.H{
+		"date_quality":    hit.DateQuality,
+		"employment_type": hit.EmploymentType,
+		"workplace":       hit.Workplace,
+		"salary_present":  hit.SalaryPresent,
+	}
+	if hit.BoardPublishedAt != "" {
+		research["board_published_at"] = hit.BoardPublishedAt
+	}
+	packet := gin.H{}
+	if hit.ATS != "" {
+		packet["ats"] = hit.ATS
+	}
+	if hit.URL != "" {
+		packet["url"] = hit.URL
+	}
+	if hit.ListingURL != "" {
+		packet["listing_url"] = hit.ListingURL
+	}
+	if hit.ReqID != "" {
+		packet["req_id"] = hit.ReqID
+	}
+	if hit.Deadline != "" {
+		packet["deadline"] = hit.Deadline
+	}
+	job := gin.H{
+		"posted_at":    hit.PostedAt,
+		"pay":          hit.Pay,
+		"ats":          hit.ATS,
+		"req_id":       hit.ReqID,
+		"research":     research,
+		"apply_packet": packet,
+	}
+	switch hit.Workplace {
+	case "remote", "hybrid", "on-site":
+		job["remote"] = hit.Workplace
+	}
+	return job
+}
 
 func (s *Server) toolWhoami(c *gin.Context, grant agentflow.Grant) (gin.H, error) {
 	p, err := s.principalFromGrant(c, grant)
@@ -505,25 +568,36 @@ func (s *Server) toolHeartbeat(c *gin.Context, grant agentflow.Grant, args map[s
 	return gin.H{"ok": true, "presence": pr}, nil
 }
 
-// Enhance update_job with more HTTP-parity fields while keeping lane gates.
+// applyJobToolPatch copies the decision fields find writes on create_job and update_job.
+// A present key is stored, including an empty string. A missing key leaves the job alone.
 func applyJobToolPatch(job *store.Job, args map[string]any) {
-	if v := strAny(args["notes"]); v != "" {
-		job.Notes = v
+	setStr := func(key string, dest *string) {
+		if _, ok := args[key]; !ok {
+			return
+		}
+		*dest = strAny(args[key])
 	}
-	if v := strAny(args["url"]); v != "" {
-		job.URL = v
+	setStr("notes", &job.Notes)
+	setStr("url", &job.URL)
+	setStr("apply_url", &job.ApplyURL)
+	setStr("location", &job.Location)
+	setStr("description", &job.Description)
+	setStr("expectations", &job.Expectations)
+	setStr("pay", &job.Pay)
+	if _, ok := args["posted_at"]; ok {
+		canon, valid := canonicalPostedAt(strAny(args["posted_at"]))
+		if !valid {
+			job.PostedAt = ""
+		} else {
+			job.PostedAt = canon
+		}
 	}
-	if v := strAny(args["apply_url"]); v != "" {
-		job.ApplyURL = v
-	}
-	if v := strAny(args["location"]); v != "" {
-		job.Location = v
-	}
-	if v := strAny(args["description"]); v != "" {
-		job.Description = v
-	}
-	if v := strAny(args["pay"]); v != "" {
-		job.Pay = v
+	setStr("ats", &job.ATS)
+	setStr("req_id", &job.ReqID)
+	setStr("remote", &job.Remote)
+	setStr("apply_kind", &job.ApplyKind)
+	if raw, ok := args["sources"]; ok {
+		job.Sources = mustJSON(raw)
 	}
 	if raw, ok := args["apply_packet"]; ok {
 		job.ApplyPacket = mustJSON(raw)
@@ -534,10 +608,66 @@ func applyJobToolPatch(job *store.Job, args map[string]any) {
 	if raw, ok := args["proof"]; ok {
 		job.Proof = mustJSON(raw)
 	}
-	if v := strAny(args["apply_kind"]); v != "" {
-		job.ApplyKind = v
-	}
 	if raw, ok := args["research"]; ok {
 		job.Research = mustJSON(raw)
 	}
+	syncPacketFields(job)
+}
+
+// canonicalPostedAt stores nonempty timestamps as UTC RFC3339 ending in Z.
+// Empty stays empty. A valid offset is converted. An invalid nonempty string is not stored.
+func canonicalPostedAt(raw string) (string, bool) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return "", true
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		parsed, err := time.Parse(layout, text)
+		if err == nil {
+			return parsed.UTC().Format(time.RFC3339), true
+		}
+	}
+	return "", false
+}
+
+func syncPacketFields(job *store.Job) {
+	if job.ApplyURL == "" {
+		if u := packetString(job.ApplyPacket, "url"); u != "" {
+			job.ApplyURL = u
+		}
+	}
+	if job.URL == "" {
+		if u := packetString(job.ApplyPacket, "listing_url"); u != "" {
+			job.URL = u
+		}
+	}
+	if job.ATS == "" {
+		if u := packetString(job.ApplyPacket, "ats"); u != "" {
+			job.ATS = u
+		}
+	}
+	if job.ReqID == "" {
+		if u := packetString(job.ApplyPacket, "req_id"); u != "" {
+			job.ReqID = u
+		}
+	}
+}
+
+func packetString(raw json.RawMessage, key string) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return ""
+	}
+	return strAny(body[key])
+}
+
+func packetArgString(raw any, key string) string {
+	packet, ok := raw.(map[string]any)
+	if !ok {
+		return ""
+	}
+	return strAny(packet[key])
 }

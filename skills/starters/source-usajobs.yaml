@@ -1,0 +1,31 @@
+slug: source-usajobs
+name: USAJobs source
+kind: skill
+role: discovery
+tags: [source, board, usajobs]
+platform: usajobs
+match:
+  ats: [other]
+  url_patterns:
+    - "usajobs.gov/*"
+    - "*.usajobs.gov/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # USAJobs source
+
+  Tier C. If the human's free key is missing, skip this source and say so.
+
+  ## Fetch
+
+  Free key from developer.usajobs.gov. `GET https://data.usajobs.gov/api/search`. `Authorization-Key` is the API key. `User-Agent` is the signup email. `normalize_hit` source string: `usajobs`. Pass one `MatchedObject` or its `MatchedObjectDescriptor`.
+
+  ## Fields
+
+  `PublicationStartDate` may become `posted_at`. `ApplicationCloseDate` is `apply_packet.deadline`. `PositionURI` is the listing. `ApplyURI` is an array. The first nonempty URL in that array is the packet URL, before `PositionURI`. Keep its query parameters. `PositionID` is `req_id`.
+
+  ## Hard stop
+
+  Do not run without the key. Do not put the key or the signup email into the ledger or memory.

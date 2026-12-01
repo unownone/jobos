@@ -13,7 +13,8 @@ func annotateTools(tools []gin.H) []gin.H {
 		name, _ := tool["name"].(string)
 		readOnly := strings.HasPrefix(name, "list_") || strings.HasPrefix(name, "get_") || strings.HasPrefix(name, "read_") ||
 			name == "whoami" || name == "meta" || name == "evaluate_lane" || name == "ask_session_lanes" || name == "route_ask" ||
-			name == "candidate_status" || name == "onboarding" || name == "recall_memory" || name == "dashboard" || name == "hygiene" || name == "a2a_directory"
+			name == "candidate_status" || name == "onboarding" || name == "recall_memory" || name == "dashboard" || name == "hygiene" || name == "a2a_directory" ||
+			name == "normalize_hit"
 		destructive := strings.HasPrefix(name, "delete_") || name == "revoke_invite" || name == "disable_agent" ||
 			name == "vacuum" || name == "decline_recording" || name == "stop_job"
 		tool["annotations"] = gin.H{

@@ -1,0 +1,31 @@
+slug: source-dice
+name: Dice source
+kind: skill
+role: discovery
+tags: [source, board, dice]
+platform: dice
+match:
+  ats: []
+  url_patterns:
+    - "dice.com/*"
+    - "*.dice.com/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # Dice source
+
+  Tier C. If the key or OAuth session is missing, skip this source and say so. It is not the default for every tenant.
+
+  ## Fetch
+
+  Official MCP `https://mcp.dice.com/mcp`, tool `search_jobs`. `normalize_hit` source string: `dice`. Pass one job object.
+
+  ## Fields
+
+  `postedDate` may become `posted_at` when it is an ISO time. Otherwise `date_quality: unknown`. `detailsPageUrl` is the packet URL. `easyApply` means the apply page is on Dice. Find still does not submit it.
+
+  ## Hard stop
+
+  Do not run without the human's connection. Do not Easy Apply on the find lane.

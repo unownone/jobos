@@ -442,6 +442,9 @@ func jobSortKey(j Job, sortKey string) string {
 		return strings.ToLower(j.Title)
 	case "status":
 		return j.Status
+	case "posted_at":
+		// Empty string is less than an ISO timestamp, so DESC puts dated rows first.
+		return j.PostedAt
 	default:
 		return j.UpdatedAt
 	}
@@ -470,16 +473,22 @@ func (m *Memory) FindDuplicate(_ context.Context, accountID, applyURL, company, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	applyURL = strings.TrimSpace(applyURL)
+	var fallback Job
+	var haveFallback bool
 	for _, j := range m.jobs {
-		if j.AccountID != accountID {
+		if j.AccountID != accountID || !sameRequisition(j, applyURL, company, title, location) {
 			continue
 		}
-		if applyURL != "" && (j.ApplyURL == applyURL || j.URL == applyURL) {
+		if applyURL != "" && strings.TrimSpace(j.ApplyURL) == applyURL {
 			return j, true, nil
 		}
-		if strings.EqualFold(j.Company, company) && strings.EqualFold(j.Title, title) && strings.EqualFold(j.Location, location) {
-			return j, true, nil
+		if !haveFallback {
+			fallback = j
+			haveFallback = true
 		}
+	}
+	if haveFallback {
+		return fallback, true, nil
 	}
 	return Job{}, false, nil
 }

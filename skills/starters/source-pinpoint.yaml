@@ -1,0 +1,30 @@
+slug: source-pinpoint
+name: Pinpoint source
+kind: skill
+role: discovery
+tags: [source, ats, pinpoint]
+platform: pinpoint
+match:
+  ats: [pinpoint]
+  url_patterns:
+    - "*.pinpointhq.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Pinpoint source
+
+  Tier B. `normalize_hit` source string: `pinpoint`.
+
+  ## Fetch
+
+  `GET https://{slug}.pinpointhq.com/postings.json`. Pass one posting object, not the array.
+
+  ## Fields
+
+  `published_at` may become `posted_at` with `date_quality: employer_publish`. `url` is the packet URL. `employment_type` is employment type. `workplace_type` is the workplace. `deadline_at` or `deadline_on` is `apply_packet.deadline`. If `published_at` is missing, `date_quality` stays `unknown`. Do not invent a publish time from another clock.
+
+  ## Hard stop
+
+  Stop on a non-200 and write a memory fact. Do not scrape the HTML careers site as a fallback index.

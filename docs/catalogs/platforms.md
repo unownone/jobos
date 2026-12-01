@@ -1,6 +1,6 @@
 # Platform catalog
 
-Discovery coverage map. Mark a row `active` in your fork when a bot actually runs it. Default here is the intended template set.
+Discovery coverage map. The order and the date rules are [`discovery-rules.md`](discovery-rules.md). Mark a row `active` in your fork when a bot actually runs it. Default here is the intended template set.
 
 Legend for `kind`:
 
@@ -10,35 +10,85 @@ Legend for `kind`:
 - `feed` — public API / RSS
 - `dork` — search operators over public ATS pages
 
-| id | name | kind | start url | auth | discovery method | apply notes |
-| --- | --- | --- | --- | --- | --- | --- |
-| linkedin | LinkedIn Jobs | board | https://www.linkedin.com/jobs | session | Official search UI / existing LinkedIn skills. **List and packet only.** | Easy Apply is apply-role only |
-| indeed | Indeed | board | https://www.indeed.com | OAuth MCP | Official Indeed MCP when available | Packet with job detail URL |
-| wellfound | Wellfound | board | https://wellfound.com | session optional | Site search; no official public API | Startup JDs; watch duplicates with LinkedIn |
-| workatastartup | Work at a Startup | board | https://www.workatastartup.com | none/session | `workatastartup-mcp` or site | YC companies; apply URL in packet |
-| google_jobs | Google Jobs | board | Google Jobs UI | none | Search + “Jobs” pack | Always store the employer apply URL, not only the Google card |
-| google_dorks | Google ATS dorks | dork | web search | none | Operators in this file | High signal for Greenhouse/Lever/Ashby/Workday |
-| remoteok | RemoteOK | feed | https://remoteok.com | none | `https://remoteok.com/api` | Credit RemoteOK; use original job URL |
-| hiringcafe | Hiring Cafe | board | https://hiringcafe.com | none | Public `/jobs/{slug}` pages. Aggregates company career pages; Reddit `r/hiringcafe`. `hiring.cafe` redirects here. | Always store employer `apply_url` when the hit has one, not only the Hiring Cafe card. If Cloudflare 403, Exa crawl / WebFetch the same URL |
-| weekday | Weekday | board | https://jobs.weekday.works | none/session | Public job pages / Workable | Often India + remote listings |
-| rororemote | Roro Remote | board | confirm in fork | unknown | Treat as named portal; record actual URL when found | If no board, `apply_kind: outreach_only` |
-| flexiple | Flexiple | network | https://flexiple.com | profile | Open roles if listed; else network apply | Often marketplace matching |
-| turing | Turing | network | https://www.turing.com | profile | Vetting flow, not a classic board | Packet = how to pass intake |
-| bairesdev | BairesDev | network | https://www.bairesdev.com | profile | Careers + recruiter path | Often outreach + careers page |
-| toptal | Toptal | network | https://www.toptal.com | profile | Apply to network | Screening process is the “apply” |
-| lemonio | Lemon.io | network | https://lemon.io | profile | Apply to network | Matching, not a JD board |
-| amazon | Amazon Jobs | career | https://www.amazon.jobs | account | See big-tech catalog | Workday-ish; packet must include req id |
-| microsoft | Microsoft Careers | career | https://jobs.careers.microsoft.com | account | big-tech catalog | |
-| google | Google Careers | career | https://www.google.com/about/careers | account | big-tech catalog | |
-| uber | Uber Careers | career | https://www.uber.com/careers | account | big-tech catalog | |
+`normalize_hit` source is the string passed with one job object. Starters live in `skills/starters/`.
+
+## Tier A, every cycle, no key
+
+Named-company JSON before any aggregator. Then the remote feeds.
+
+| id | name | kind | start url | auth | normalize_hit | discovery method | apply notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| greenhouse | Greenhouse | career | `GET https://boards-api.greenhouse.io/v1/boards/{token}/jobs` | none | `greenhouse_detail` | Detail `GET .../jobs/{id}?questions=true&pay_transparency=true`. EU host when the careers host is EU. `first_published` only. | Hosted URL. Do not POST the application endpoint |
+| lever | Lever | career | `GET https://api.lever.co/v0/postings/{site}?mode=json` | none | `lever_posting` | EU API when the board is `jobs.eu.lever.co`. 13-digit `createdAt` only. | Hosted form. Questions are not on this API |
+| ashby | Ashby | career | `GET https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true` | none | `ashby_posting` | Public read is GET. Questions from `ApiJobPosting.applicationForm` without submitting. | Hosted URL |
+| workatastartup | Work at a Startup | board | https://www.workatastartup.com | none | none | Cookieless `workatastartup-mcp`. Stop if it requires `WAAS_COOKIE`. | YC companies; apply URL in packet |
+| remotive | Remotive | feed | `GET https://remotive.com/api/remote-jobs` | none | `remotive` | `publication_date` is a board clock, 24 hours late. About four calls a day. | Credit Remotive. Keep the Remotive URL |
+| himalayas | Himalayas | feed | `GET https://himalayas.app/jobs/api/search` | none | `himalayas` | MCP `https://mcp.himalayas.app/mcp` tool `search_jobs`. `pubDate` is last updated. | `applicationLink` is the listing. Do not annualize pay |
+| remoteok | RemoteOK | feed | `GET https://remoteok.com/api` | none | `remoteok` | Skip the legal object. `epoch` or `date` is the board clock. | Credit RemoteOK. Keep `url` and `apply_url` |
+
+## Tier B, public company boards and feeds, no key
+
+When the company host is already known, or the named company is not on Greenhouse, Lever, or Ashby.
+
+| id | name | kind | start url | auth | normalize_hit | discovery method | apply notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| workable | Workable | career | `POST https://apply.workable.com/api/v3/accounts/{slug}/jobs` | none | `workable` | `published` or `published_on`. `location.workplace`. Back off on 429. | Hosted Workable URL |
+| smartrecruiters | SmartRecruiters | career | `GET https://api.smartrecruiters.com/v1/companies/{slug}/postings` | none | `smartrecruiters_detail` | `releasedDate` is `posted_at`. Detail has `applyUrl`. Partner API stays rejected. | `https://jobs.smartrecruiters.com/{slug}/{id}` |
+| recruitee | Recruitee | career | `GET https://{company}.recruitee.com/api/offers/` | none | `recruitee` | `published_at`, `careers_apply_url`. Stop on 401 after the token date and write a memory fact. | Hosted careers URL |
+| teamtailor | Teamtailor | career | `GET https://{host}/jobs.json` | none | `teamtailor` | `date_published`. `TELECOMMUTE` or RSS `remoteStatus`. Keyed `api.teamtailor.com` is not this feed. | Item `url` is the apply page |
+| pinpoint | Pinpoint | career | `GET https://{slug}.pinpointhq.com/postings.json` | none | `pinpoint` | `published_at` may become `posted_at`. Pass one posting. | Posting `url` |
+| gem | Gem | career | `GET https://api.gem.com/job_board/v0/{slug}/job_posts/` | none | `gem` | Boards on `jobs.gem.com` only. `first_published_at`. | Gem sourcing CRM is not a seeker API |
+| dover | Dover | career | `GET .../api/v1/careers-page/{uuid}/jobs` | none | `dover` | Metadata only. `date_quality: unknown`. Rank behind dated rows. | Do not invent a publish time |
+| breezy | Breezy | career | `GET https://{slug}.breezy.hr/json` | none | `breezy` | `published_date`. `location.is_remote` true is remote. `type.name` is employment type. | Breezy URL |
+| personio | Personio | career | `GET https://{tenant}.jobs.personio.de/xml?language=en` | none | `personio` | `createdAt`. Some tenants use `.personio.com`. `office` is location text. | `https://{tenant}.jobs.personio.de/job/{id}` |
+| bamboohr | BambooHR | career | `GET https://{company}.bamboohr.com/careers/list` | none | `bamboohr_detail` | Detail `.../careers/{id}/detail` field `datePosted`. List `isRemote` is often null. | Detail URL |
+| rippling | Rippling | career | `GET https://api.rippling.com/platform/api/ats/v1/board/{slug}/jobs` | none | `rippling_detail` | List has no date. Detail `createdOn` is `posted_at`. | List `url` is the apply page |
+| eightfold | Eightfold | career | `GET {host}/api/apply/v2/jobs` | none | `eightfold` | `t_create` is epoch seconds. On a WAF block, record `blocked`. | `canonicalPositionUrl` or `positionUrl` |
+| workday | Workday | career | `POST https://{tenant}.{wdN}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs` | none | `workday_list` | Known host only. `postedOn` is `relative_text`. Do not invent an ISO time. | `jobPostingInfo.jobReqId` |
+| fourdayweek | 4dayweek | feed | `GET https://4dayweek.io/api/v2/jobs` | none | `fourdayweek` | MCP `https://4dayweek.io/api/mcp`. Board clock unless the payload has an employer publish time. Can lag about 48 hours. | Credit and link back. Do not republish |
+| jobicy | Jobicy | feed | `GET https://jobicy.com/api/jobs` | none | `jobicy` | Last 7 days. Poll at most once an hour. `pubDate` is a board clock. | Keep the canonical URL |
+| weworkremotely | We Work Remotely | feed | `https://weworkremotely.com/remote-jobs.rss` | none | `weworkremotely` | `pubDate` is a board clock. Category RSS too. | Employer link is under "To apply" in the description |
+| workingnomads | Working Nomads | feed | `GET https://www.workingnomads.com/api/exposed_jobs/` | none | `workingnomads` | `pub_date` is a board clock. Small snapshot. | No separate apply URL |
+
+## Tier C, official, only after the human has connected it
+
+If the key or OAuth session is missing, skip the source and say so.
+
+| id | name | kind | start url | auth | normalize_hit | discovery method | apply notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| indeed | Indeed | board | `https://mcp.indeed.com/claude/mcp` | OAuth | `indeed` | Tools `search_jobs` and `get_job_details`. No applicant-count tool. Without OAuth, the human's browser on public search. | Do not scrape. JobSpy `date_posted` is not an employer publish time |
+| dice | Dice | board | `https://mcp.dice.com/mcp` | OAuth | `dice` | Tool `search_jobs`. ISO `postedDate` may become `posted_at`. | `detailsPageUrl`. `easyApply` stays unsubmitted on find |
+| reed | Reed | board | `GET /api/1.0/search` | free key | `reed` | HTTP Basic, key as the username. Detail `GET /api/1.0/jobs/{id}`. | Skip when the key is missing |
+| usajobs | USAJobs | board | `GET https://data.usajobs.gov/api/search` | free key | `usajobs` | `Authorization-Key` is the API key. `User-Agent` is the signup email. | `PublicationStartDate` is `posted_at`. `ApplicationCloseDate` is the deadline |
+| levelsfyi | Levels.fyi | board | `https://mcp.levels.fyi/` | optional | none | Optional pay lookup, not a job feed. | Do not scrape the encrypted job-search XHR |
+
+## Tier D, browser
+
+| id | name | kind | start url | auth | normalize_hit | discovery method | apply notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| linkedin | LinkedIn Jobs | board | https://www.linkedin.com/jobs | session | `linkedin` | List only in the human's browser. Copy the visible date, a Reposted label, and the applicant phrase. | Easy Apply is apply-role only. Do not click it on find |
+| google_jobs | Google Jobs | board | Google Jobs UI | none | none | Search plus the Jobs pack. Open the employer page. | Store the employer apply URL, not only the Google card |
+| google_dorks | Google ATS dorks | dork | web search | none | none | Only for a board that was not already fetched as JSON. | Google cards go stale |
+| hiringcafe | Hiring Cafe | board | https://hiringcafe.com | none | `hiringcafe` | Browser. On HTTP 403, write `blocked`. `applied_count` is not the employer's applicant count. | Employer `apply_url`, then that employer's tier A or B rule |
+| wellfound | Wellfound | board | https://wellfound.com | session optional | none | Browser. No public jobs API. | Recruiter MCPs at `wellfound.com/api/mcp` are not discovery |
+| weekday | Weekday | board | https://jobs.weekday.works | none | `weekday` | Next.js, not Workable. Follow `directJobLink`, then the employer's tier A or B rule. | Do not invent a Weekday MCP |
+| flexiple | Flexiple | network | https://flexiple.com | profile | none | Open roles if listed; else network apply | `apply_kind: network` |
+| turing | Turing | network | https://www.turing.com | profile | none | Vetting flow, not a classic board | Packet = how to pass intake |
+| bairesdev | BairesDev | network | https://www.bairesdev.com | profile | none | Careers plus recruiter path | Often outreach plus a careers page |
+| toptal | Toptal | network | https://www.toptal.com | profile | none | Apply to network | Screening process is the apply |
+| lemonio | Lemon.io | network | https://lemon.io | profile | none | Apply to network | Matching, not a JD board |
+| amazon | Amazon Jobs | career | https://www.amazon.jobs | account | none | See big-tech catalog. Often Workday once the host is known. | Packet must include req id |
+| microsoft | Microsoft Careers | career | https://jobs.careers.microsoft.com | account | none | big-tech catalog | |
+| google | Google Careers | career | https://www.google.com/about/careers | account | none | big-tech catalog | |
+| uber | Uber Careers | career | https://www.uber.com/careers | account | none | big-tech catalog | |
 
 Add rows in your fork. Do not delete template rows; mark `ignored` in a local note instead.
 
-MCP / skill coverage for these rows (what exists, what is a gap, what to install next) lives in [`skills-and-mcps.md`](skills-and-mcps.md), [`skills/lists/INDEX.md`](../../skills/lists/INDEX.md), and [`docs/research/platform-mcp-build-plan.md`](../research/platform-mcp-build-plan.md). Do not invent an MCP because a platform is listed here.
+MCP / skill coverage for these rows lives in [`skills-and-mcps.md`](skills-and-mcps.md) and [`skills/lists/INDEX.md`](../../skills/lists/INDEX.md). Do not invent an MCP because a platform is listed here.
 
 ## Google dork patterns
 
-Use these as discovery queries. Swap the title fragment for the candidate’s targets. This is ordinary public search, not an exploit.
+Use these only for a board that was not already fetched as JSON. Swap the title fragment for the candidate's targets.
 
 ```
 site:boards.greenhouse.io "{title}"
@@ -54,53 +104,17 @@ site:uber.com/careers "{title}"
 "{title}" ("we're hiring" OR "job id" OR "requisition") after:2026-01-01
 ```
 
-Always open the **employer** page before shortlisting. Google cards go stale.
+Always open the employer page before shortlisting. Google cards go stale.
 
 ## LinkedIn Jobs
 
-Discovery may:
+Discovery may copy the visible date, a "Reposted" label, the applicant phrase, job id, title, company, location, apply type, and listing URL.
 
-- Search, filter, capture job id, title, company, location, apply type, listing URL
-- Save a screenshot or text of the JD into the job YAML `source_excerpt`
-
-Discovery may not:
-
-- Click Easy Apply
-- Submit the Easy Apply modal
-- Message the poster
-
-If a listing is Easy Apply, set `apply_kind: linkedin_easy_apply` in the packet so the apply bot knows.
-
-## Indeed
-
-Preferred: official Indeed MCP (OAuth). Tools typically: Job Search, Job Detail, Get Company Data, Get Resume.
-
-If the MCP is Claude-connector-only in your client, record that in the MCP catalog and fall back to public job URLs + research.
-
-## RemoteOK
-
-```
-GET https://remoteok.com/api
-GET https://remoteok.com/api?tag=dev
-```
-
-No auth. Credit RemoteOK and keep the original URL. First element of the JSON feed is metadata — skip it.
-
-## Hiring Cafe
-
-Public job search engine that indexes company career pages (Greenhouse, Lever, Workday, and others). It spread on Reddit (`r/hiringcafe`) and Blind. Canonical site today: [hiringcafe.com](https://hiringcafe.com) (`hiring.cafe` 308s there).
-
-Discovery method (no login): open the public listing URL (browser, Exa crawl, or WebFetch) and parse `__NEXT_DATA__` / the employer apply link.
-
-Listing URLs: `https://hiringcafe.com/jobs/{query-slug}` or `https://hiringcafe.com/jobs/{query-slug}-{location-slug}`.
-
-If you get **HTTP 403** (Cloudflare bot challenge on some cloud IPs), do **not** invent listings. Fall back to Exa `crawling_exa` or WebFetch of the same public URL. Do not use Apify HiringCafe scrapers.
-
-IDs: `hiringcafe__<requisition_or_slug>`. Always prefer the employer `apply_url` on the hit over the Hiring Cafe card URL.
+Discovery may not click Easy Apply, submit the modal, or message the poster. If a listing is Easy Apply, set `apply_kind: linkedin_easy_apply` and leave it for apply.
 
 ## Networks without a board
 
-Toptal, Lemon.io, Turing, Flexiple, BairesDev (often):
+Toptal, Lemon.io, Turing, Flexiple, BairesDev:
 
 ```yaml
 apply_kind: network
@@ -112,19 +126,12 @@ apply_packet:
     - "Complete screening as documented"
 ```
 
-Do not pretend there is a JD. Score the **network** against the candidate’s goals.
-
-## Roro Remote
-
-The name is in the original coverage list. Confirm the live URL in the first catalog pass and write it here. Until then, discovery should search the web for the candidate’s titles plus `Roro Remote` and either:
-
-- Add a real board URL, or
-- Mark the source `outreach_only`
+Do not pretend there is a JD. Score the network against the candidate's goals.
 
 ## Dedup keys
 
 1. Normalized apply URL (strip tracking query params)
 2. Else `(company_normalized, title_normalized, location_normalized)`
-3. Else ATS req id if present
+3. Feed rows also match on the employer URL when they have one, and store the board URL
 
 When merging, keep the richest JD and union the source list (`sources: [linkedin, indeed]`).

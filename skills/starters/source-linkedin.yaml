@@ -18,21 +18,18 @@ body: |
 
   # LinkedIn Jobs source
 
-  List and packet only. Never Easy Apply. Never message the poster.
+  Tier D. List only, in the human's browser. Do not install a new MCP. `stickerdaniel/linkedin-mcp-server` stays fork, and only if the human owns the session. `submit_easy_apply`, `send_message`, and `reply_to_conversation` stay off on find.
 
-  ## Match
+  ## Fetch
 
-  LinkedIn job search results and `/jobs/view/` URLs. Same steps for every listing.
+  The human's LinkedIn Jobs search. Copy the visible date, a "Reposted" label, and the applicant phrase from the page you are looking at.
 
-  ## Steps
+  ## Fields
 
-  1. Search with the candidate titles and locations. Capture job id, title, company, location, apply type, listing URL.
-  2. Dedup against Hub jobs / ledger by apply URL then `(company, title, location)`.
-  3. If Easy Apply, set `apply_kind: linkedin_easy_apply`. Do not click it.
-  4. Prefer the employer ATS URL when visible. Store both LinkedIn URL and `apply_url`.
-  5. Write a complete apply packet (URL, ATS, account, steps, materials, screening questions, why shortlisted).
-  6. Status `apply_ready` or `shortlisted`. Never `applying`.
+  `normalize_hit` source string: `linkedin`. Pass one object with `url`, `apply_url` when the employer URL is visible, and either `posted_at` (an absolute date shown on the page, ISO-8601) or `posted_text` (the visible phrase, including "2 days ago"). A relative phrase stays `date_quality: relative_text`. Do not invent an ISO time from it. Set `research.repost` only for a visible "Reposted" label. Set `research.applicant_count_text` and `research.applicant_count_source` only from the phrase on the page. A missing count is left out. Never store `0`.
+
+  If Easy Apply, set `apply_kind: linkedin_easy_apply`. Do not click it. Prefer the employer ATS URL when it is visible. Store both the LinkedIn URL and `apply_url`.
 
   ## Hard no
 
-  Easy Apply, InMail, creating accounts to apply, inflating scores.
+  Easy Apply, InMail, scrapers, bots, and browser plugins that copy the service. The 3 November 2025 User Agreement forbids those.

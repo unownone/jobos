@@ -731,8 +731,8 @@ const jobSelect = `SELECT account_id, id, company, title, location, remote, url,
 	notes, description, expectations, pay, posted_at, rejection_json, conflicts_json, stopped, stop_reason,
 	created_at, updated_at, created_by_role FROM jobs`
 
-const jobCardSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, status, notes,
-	rejection_json, stopped, stop_reason, updated_at FROM jobs`
+const jobCardSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats,
+	status, score, pay, posted_at, notes, rejection_json, stopped, stop_reason, updated_at FROM jobs`
 
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
@@ -759,7 +759,8 @@ func scanJobCard(row pgx.Row) (Job, error) {
 	var rejection string
 	err := row.Scan(
 		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL,
-		&j.Status, &j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt,
+		&j.ApplyKind, &j.ATS, &j.Status, &j.Score, &j.Pay, &j.PostedAt,
+		&j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
@@ -772,24 +773,26 @@ func scanJobCard(row pgx.Row) (Job, error) {
 }
 
 func jobOrderSQL(f JobFilter) string {
-	col := "updated_at"
-	switch strings.ToLower(strings.TrimSpace(f.Sort)) {
-	case "company":
-		col = "company"
-	case "title":
-		col = "title"
-	case "status":
-		col = "status"
-	case "updated", "":
-		col = "updated_at"
-	default:
-		col = "updated_at"
-	}
 	dir := "DESC"
 	if strings.EqualFold(f.Dir, "asc") {
 		dir = "ASC"
 	}
-	return col + " " + dir + ", id DESC"
+	switch strings.ToLower(strings.TrimSpace(f.Sort)) {
+	case "company":
+		return "company " + dir + ", id DESC"
+	case "title":
+		return "title " + dir + ", id DESC"
+	case "status":
+		return "status " + dir + ", id DESC"
+	case "posted_at":
+		// Empty posted_at sorts after real timestamps on DESC, which is the apply order.
+		if dir == "DESC" {
+			return "CASE WHEN posted_at = '' THEN 1 ELSE 0 END ASC, posted_at DESC, id DESC"
+		}
+		return "posted_at ASC, id DESC"
+	default:
+		return "updated_at " + dir + ", id DESC"
+	}
 }
 
 func (p *Postgres) Job(ctx context.Context, accountID, id string) (Job, error) {
@@ -902,8 +905,17 @@ func (p *Postgres) DeleteJob(ctx context.Context, accountID, id string) error {
 }
 
 func (p *Postgres) FindDuplicate(ctx context.Context, accountID, applyURL, company, title, location string) (Job, bool, error) {
-	if strings.TrimSpace(applyURL) != "" {
-		j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND (apply_url=$2 OR url=$2) LIMIT 1`, accountID, applyURL))
+	applyURL = strings.TrimSpace(applyURL)
+	if applyURL != "" {
+		j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND btrim(apply_url)=$2 LIMIT 1`, accountID, applyURL))
+		if err == nil {
+			return j, true, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return Job{}, false, err
+		}
+		// A listing URL matches only when that row has no apply URL.
+		j, err = scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND btrim(apply_url)='' AND btrim(url)=$2 LIMIT 1`, accountID, applyURL))
 		if err == nil {
 			return j, true, nil
 		}
@@ -911,8 +923,9 @@ func (p *Postgres) FindDuplicate(ctx context.Context, accountID, applyURL, compa
 			return Job{}, false, err
 		}
 	}
-	j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND lower(company)=lower($2) AND lower(title)=lower($3) AND lower(location)=lower($4) LIMIT 1`,
-		accountID, company, title, location))
+	// Name fallback only when the incoming apply URL is empty or the stored apply URL is empty.
+	j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND lower(company)=lower($2) AND lower(title)=lower($3) AND lower(location)=lower($4) AND ($5 = '' OR btrim(apply_url) = '') LIMIT 1`,
+		accountID, company, title, location, applyURL))
 	if errors.Is(err, ErrNotFound) {
 		return Job{}, false, nil
 	}

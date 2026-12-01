@@ -346,3 +346,75 @@ items:
       by scripts/hub_deploy.sh / board/start.sh into gitignored board/.env — never committed.
       Git ledger remains the airgap protocol. Discovery/apply/outreach consume this;
       they do not own it.
+
+  - id: himalayas-api
+    kind: http
+    name: Himalayas jobs API and MCP
+    capability: [discovery]
+    roles: [discovery]
+    platforms: [himalayas]
+    source: https://himalayas.app/jobs/api/search
+    install: GET or MCP https://mcp.himalayas.app/mcp tool search_jobs
+    auth: none
+    verdict: use
+    notes: pubDate is last updated. applicationLink is the listing. Do not republish.
+
+  - id: remotive-http
+    kind: http
+    name: Remotive remote-jobs API
+    capability: [discovery]
+    roles: [discovery]
+    platforms: [remotive]
+    source: https://remotive.com/api/remote-jobs
+    install: GET, about four calls a day
+    auth: none
+    verdict: use
+    notes: publication_date is a board clock, about 24 hours late. Credit Remotive.
+
+  - id: tier-b-public-boards
+    kind: http
+    name: Tier B public company boards and feeds
+    capability: [discovery]
+    roles: [discovery]
+    platforms: [workable, smartrecruiters, recruitee, teamtailor, pinpoint, gem, dover, breezy, personio, bamboohr, rippling, eightfold, workday, fourdayweek, jobicy, weworkremotely, workingnomads]
+    source: docs/catalogs/platforms.md
+    install: skills/starters/source-*.yaml
+    auth: none
+    verdict: use
+    notes: Public JSON or RSS only. Keyed partner APIs stay rejected.
+
+  - id: dice-mcp
+    kind: mcp
+    name: Dice official MCP
+    capability: [discovery]
+    roles: [discovery]
+    platforms: [dice]
+    source: https://mcp.dice.com/mcp
+    install: OAuth, tool search_jobs
+    auth: oauth
+    verdict: use
+    notes: Use only when the human has connected it. Skip and say so when the session is missing.
+
+  - id: reed-api
+    kind: api
+    name: Reed Jobseeker API
+    capability: [discovery]
+    roles: [discovery]
+    platforms: [reed]
+    source: https://www.reed.co.uk/developers
+    install: HTTP Basic, key as the username
+    auth: api_key
+    verdict: use
+    notes: Use only with the human's free key. Skip and say so when the key is missing.
+
+  - id: usajobs-api
+    kind: api
+    name: USAJobs search API
+    capability: [discovery]
+    roles: [discovery]
+    platforms: [usajobs]
+    source: https://developer.usajobs.gov/
+    install: Authorization-Key is the API key. User-Agent is the signup email
+    auth: api_key
+    verdict: use
+    notes: Use only with the human's free key. Skip and say so when the key is missing.

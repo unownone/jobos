@@ -1,0 +1,31 @@
+slug: source-dover
+name: Dover source
+kind: skill
+role: discovery
+tags: [source, ats, dover]
+platform: dover
+match:
+  ats: [other]
+  url_patterns:
+    - "dover.com/*"
+    - "app.dover.com/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Dover source
+
+  Tier B. `normalize_hit` source string: `dover`.
+
+  ## Fetch
+
+  Public `GET .../api/v1/careers-page/{uuid}/jobs`. The list is metadata only.
+
+  ## Fields
+
+  `date_quality: unknown` on purpose. `posted_at` stays empty even if the payload has `created_at` or `updated_at`. Rank the row behind dated rows. The packet URL is the careers URL on the object.
+
+  ## Hard stop
+
+  Do not invent a publish time.

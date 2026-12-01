@@ -1,0 +1,31 @@
+slug: source-workable
+name: Workable source
+kind: skill
+role: discovery
+tags: [source, ats, workable]
+platform: workable
+match:
+  ats: [workable]
+  url_patterns:
+    - "apply.workable.com/*"
+    - "*.workable.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Workable source
+
+  Tier B. Run when the company host is known, or the company is not on Greenhouse, Lever, or Ashby. `normalize_hit` source string: `workable`.
+
+  ## Fetch
+
+  `POST https://apply.workable.com/api/v3/accounts/{slug}/jobs`. Pass one job object.
+
+  ## Fields
+
+  Date is `published` or `published_on`. That may become `posted_at` with `date_quality: employer_publish`. Workplace is `location.workplace` (`remote`, `hybrid`, `on_site` → `on-site`). The packet URL is `application_url` or `url`.
+
+  ## Hard stop
+
+  Back off on HTTP 429. Documented pace is about 10 requests per 10 seconds. Do not invent rows after a 429. Write one memory fact for the quirk. No JD text in memory.

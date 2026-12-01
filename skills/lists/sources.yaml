@@ -1,5 +1,5 @@
 # Last maintainer registry pass. Rebuild INDEX from the other YAML files.
-pass: "2026-09-06"
+pass: "2026-12-01"
 actor: cursor-cloud-agent
 role: maintainer
 note: >
@@ -9,6 +9,9 @@ note: >
   2026-09-06 later: adopted first-party Get That Job hunt board (board/) as
   maintainer-owned infra. Not a registry search. Tokens are generated locally
   and gitignored.
+  2026-12-01: discovery loop. Himalayas and Remotive and Tier B public
+  endpoints are use. Dice, Reed, and USAJobs are use only with a human key.
+  JobSpy, mcp-jobspy, and the Never list are reject. Catalog date 2026-12-01.
 
 registries:
   - name: skills.sh

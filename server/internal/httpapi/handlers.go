@@ -64,7 +64,7 @@ func (s *Server) listJobs(c *gin.Context) {
 	}
 	sortKey := strings.ToLower(strings.TrimSpace(c.Query("sort")))
 	switch sortKey {
-	case "", "updated", "company", "title", "status":
+	case "", "updated", "company", "title", "status", "posted_at":
 		f.Sort = sortKey
 	default:
 		fail(c, 422, "unknown sort")

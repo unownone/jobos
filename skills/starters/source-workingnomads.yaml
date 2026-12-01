@@ -1,0 +1,30 @@
+slug: source-workingnomads
+name: Working Nomads source
+kind: skill
+role: discovery
+tags: [source, feed, workingnomads]
+platform: workingnomads
+match:
+  ats: []
+  url_patterns:
+    - "workingnomads.com/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # Working Nomads source
+
+  Tier B. `normalize_hit` source string: `workingnomads`.
+
+  ## Fetch
+
+  `GET https://www.workingnomads.com/api/exposed_jobs/`. The snapshot is small. Pass one job.
+
+  ## Fields
+
+  `pub_date` is `board_publication`. `posted_at` stays empty. There is no separate apply URL. The feed `url` is both the packet URL and the listing URL.
+
+  ## Hard stop
+
+  Do not invent an employer apply URL that the payload does not contain. Do not invent a publish time.

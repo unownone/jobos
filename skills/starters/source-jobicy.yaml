@@ -1,0 +1,30 @@
+slug: source-jobicy
+name: Jobicy source
+kind: skill
+role: discovery
+tags: [source, feed, jobicy]
+platform: jobicy
+match:
+  ats: []
+  url_patterns:
+    - "jobicy.com/*"
+  apply_kind: [ats, unknown]
+reproducible: true
+inputs: [candidate, query]
+outputs: [job, apply_packet]
+body: |
+  # Jobicy source
+
+  Tier B. `normalize_hit` source string: `jobicy`.
+
+  ## Fetch
+
+  `GET https://jobicy.com/api/jobs`. Last 7 days. Poll at most once an hour. No wallet key for the public feed. Pass one job. Attribute Jobicy.
+
+  ## Fields
+
+  `pubDate` is `board_publication`. `posted_at` stays empty. `url` is the canonical URL and is kept on both `apply_packet.url` and `listing_url`. `jobType` is employment type. `salaryMin`, `salaryMax`, and `salaryPeriod` are stored as the feed states them and are not forced to yearly. `annualSalaryMin` and `annualSalaryMax` are yearly only when those annual fields are the ones present.
+
+  ## Hard stop
+
+  Do not poll more than once an hour. Do not republish the rows without the Jobicy URL.

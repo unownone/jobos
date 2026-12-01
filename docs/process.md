@@ -69,27 +69,26 @@ The find loop loads [`job-discovery`](../skills/job-discovery/SKILL.md) now. Loa
 
 ### 3.1 Coverage
 
-Work the platform catalog in [`docs/catalogs/platforms.md`](catalogs/platforms.md). Minimum viable coverage for a first cycle:
+Work [`docs/catalogs/discovery-rules.md`](catalogs/discovery-rules.md) in tier order, and the platform rows in [`docs/catalogs/platforms.md`](catalogs/platforms.md). Record the last completed source in the loop note so the next tick does not restart at the top. Named-company JSON comes before any aggregator.
 
-1. Indeed MCP if authenticated, else Indeed public search
-2. LinkedIn Jobs search (list only — do not click Easy Apply)
-3. Work at a Startup
-4. Wellfound
-5. Google Jobs + dorks against Greenhouse / Lever / Ashby / Workday
-6. RemoteOK public API
-7. Hiring Cafe (hiring.cafe / hiringcafe.com public pages)
-8. Named marketplaces (Flexiple, Turing, Weekday, Toptal, Lemon.io, BairesDev, Roro Remote) — record whether each item is a **posting** or a **network apply**
-9. Big-company career sites the candidate cares about
+1. Tier A, every cycle, no key: Greenhouse, Lever, and Ashby for named companies (`ats-jobs` or the public URL), then Work at a Startup, Remotive, Himalayas, and RemoteOK.
+2. Tier B when the company host is already known, or the company is not on Greenhouse, Lever, or Ashby. Public company boards and dated feeds. See the sheet.
+3. Tier C only after the human has connected it: Indeed MCP, Dice, Reed, USAJobs. If the key or OAuth session is missing, skip that source and say so. Indeed without OAuth is the human's browser on public search, not a scraper.
+4. Tier D, browser: LinkedIn Jobs list only, Google dorks for a board that was not already fetched as JSON, Hiring Cafe, Wellfound, Weekday via `directJobLink`, then networks (`apply_kind: network`).
+
+Do not start the cycle at Indeed or LinkedIn. Do not Easy Apply.
 
 ### 3.2 For every raw hit
 
-1. Dedup against Hub `GET /api/jobs?apply_url=` (and `company` / `title` / `location` filters). Lists return 10 card rows. `POST /api/jobs` still 409s on a duplicate.
-2. `POST /api/jobs` if new. Do not treat git `ledger/jobs/` as the live list.
-3. Enrich with [`deep-research`](../skills/deep-research/SKILL.md): posting still live, company real, team sketch, red flags.
-4. Score 1–5 against the profile. Veto on deal-breakers.
-5. If shortlisted, write a complete `apply_packet`. Status becomes `apply_ready` (or `shortlisted` if the human wants a manual gate).
-6. If it is a talent network with no job URL, set `apply_kind: network` and still write the packet: how to apply to the network, plus an outreach seed.
-7. If the company or the user already said no, set `status: rejected` with `rejection.by` (`company` | `user`) and remarks. Do not keep it in the open pipeline. `skipped` is still for “we passed during sourcing.”
+1. Fetch the public JSON or call the official MCP. When the source has a `normalize_hit` adapter, pass one job object to `normalize_hit` with the starter's `source` string. Do not re-decide whether a timestamp is milliseconds. Work at a Startup has no `normalize_hit` source. Store that starter's direct payload. Use a real publish time when the payload has one, otherwise `date_quality: unknown`.
+2. Dedup against Hub `GET /api/jobs?apply_url=` (and `company` / `title` / `location`). Feed rows also match on the employer URL when they have one, and store the board URL. Lists return 10 card rows. `POST /api/jobs` still 409s on a duplicate.
+3. `create_job` (or `POST /api/jobs`) with the `normalize_hit` fields, or the Work at a Startup direct payload: `posted_at` only when `research.date_quality` is `employer_publish`, plus `pay`, `ats`, `research`, and `apply_packet`. Write that decision on create. Do not treat git `ledger/jobs/` as the live list.
+4. If `date_quality` is `employer_publish` and `posted_at` is older than 30 days, and the company is not on the candidate's named list, set `skipped` with that reason. Do not run deep-research. Any other date quality stays eligible.
+5. Otherwise enrich with [`deep-research`](../skills/deep-research/SKILL.md): posting still live, company real, team sketch, red flags. `update_job` may fill `research` after that.
+6. Score 1–5 against the profile. Veto on deal-breakers.
+7. If shortlisted, the packet is already started. Finish it until another bot could apply tomorrow. Status becomes `apply_ready` (or `shortlisted` if the human wants a manual gate). Copy Greenhouse questions from detail `?questions=true`. Read Ashby `applicationForm` without submitting.
+8. If it is a talent network with no job URL, set `apply_kind: network` and still write the packet: how to apply to the network, plus an outreach seed.
+9. If the company or the user already said no, set `status: rejected` with `rejection.by` (`company` | `user`) and remarks. Do not keep it in the open pipeline. `skipped` is still for “we passed during sourcing,” including the 30-day rule.
 
 ### 3.3 Apply packet bar
 
@@ -124,7 +123,7 @@ The apply loop loads [`job-apply`](../skills/job-apply/SKILL.md) now. A tagged a
 
 ### 4.1 Claim
 
-Only take jobs in `apply_ready` (or `shortlisted` if the human approved them). Set `owners.apply` and `status: applying` before touching a portal.
+Follow [`docs/catalogs/discovery-rules.md`](catalogs/discovery-rules.md). Claim `apply_ready` first by `posted_at` desc, then human-approved `shortlisted` the same way, still inside the cap of 5. Newest `employer_publish` first in each group. Undated rows come after those. `list_jobs` uses `sort=posted_at` and `dir=desc` for each status. The card includes `posted_at`, `ats`, `pay`, `score`, and `apply_kind`. Set `owners.apply` and `status: applying` before touching a portal. Open `apply_packet.url`. Do not POST Greenhouse's application endpoint or Lever's keyed apply endpoint.
 
 ### 4.2 Write
 

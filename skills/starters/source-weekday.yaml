@@ -5,7 +5,7 @@ role: discovery
 tags: [source, board, weekday]
 platform: weekday
 match:
-  ats: [workable]
+  ats: []
   url_patterns:
     - "jobs.weekday.works/*"
     - "*.weekday.works/*"
@@ -18,14 +18,12 @@ body: |
 
   # Weekday source
 
-  Public job pages (often Workable). No MCP. Record whether listings are Workable on first cycle.
+  Tier D. Weekday is Next.js on `https://jobs.weekday.works`, not a Workable board. `normalize_hit` source string: `weekday`.
 
-  ## Steps
+  ## Fetch
 
-  1. Search public pages for candidate titles.
-  2. If the apply URL is Workable, set `ats: workable`.
-  3. Dedup. Packet the employer URL.
+  Open the public Weekday page. Read `directJobLink`. Pass one object with `url` and `directJobLink` to `normalize_hit`. That hit has `date_quality: unknown`. Then open the employer URL and use that employer's tier A or B rule, including that employer's `normalize_hit` source.
 
   ## Hard no
 
-  Applying. Inventing a Weekday MCP.
+  Applying. Treating Weekday as a Workable board. Inventing a Weekday MCP. Inventing a publish time from the Weekday card.

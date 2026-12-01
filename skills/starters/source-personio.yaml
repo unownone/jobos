@@ -1,0 +1,31 @@
+slug: source-personio
+name: Personio source
+kind: skill
+role: discovery
+tags: [source, ats, personio]
+platform: personio
+match:
+  ats: [personio]
+  url_patterns:
+    - "*.jobs.personio.de/*"
+    - "*.jobs.personio.com/*"
+  apply_kind: [ats]
+reproducible: true
+inputs: [candidate, company]
+outputs: [job, apply_packet]
+body: |
+  # Personio source
+
+  Tier B public XML feed, not the keyed API. `normalize_hit` source string: `personio`.
+
+  ## Fetch
+
+  `GET https://{tenant}.jobs.personio.de/xml?language=en`. Some tenants use `.personio.com`. Convert one offer to a JSON object before `normalize_hit`. Pass `id` plus `host` with no tenant, or `id` plus `tenant` with no host, and `createdAt`. `api.personio.de` is keyed and is not this feed.
+
+  ## Fields
+
+  `createdAt` may become `posted_at`. `id` plus `host` and no tenant uses that host: `https://{host}/job/{id}`. Tenant-only, with no host, builds `https://{tenant}.jobs.personio.de/job/{id}`. `office` is location text. Put it on the job `location`. It is not a workplace.
+
+  ## Hard stop
+
+  Do not call the keyed API. Stop on a non-200 and write a memory fact.
