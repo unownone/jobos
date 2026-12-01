@@ -31,6 +31,12 @@ func validateToolArgs(name string, args map[string]any) string {
 	if args == nil {
 		args = map[string]any{}
 	}
+	for key := range args {
+		switch strings.ToLower(key) {
+		case "password", "passwd", "current_password", "recovery", "recovery_code":
+			return "passwords are not accepted as tool arguments"
+		}
+	}
 	var schema gin.H
 	for _, tool := range toolCatalog() {
 		if tool["name"] == name {

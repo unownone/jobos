@@ -31,11 +31,12 @@ import (
 )
 
 const (
-	cookieSession   = "hub_session"
-	cookieCSRF      = "hub_csrf"
-	cookieOAuthCSRF = "hub_oauth_csrf"
-	candidateKey    = "candidate.yaml"
-	resumeKey       = "candidate-resume.pdf"
+	cookieSession     = "hub_session"
+	cookieCSRF        = "hub_csrf"
+	cookieOAuthCSRF   = "hub_oauth_csrf"
+	cookieAccountCSRF = "hub_account_csrf"
+	candidateKey      = "candidate.yaml"
+	resumeKey         = "candidate-resume.pdf"
 )
 
 type Server struct {
@@ -495,7 +496,7 @@ func realCandidate(text string) bool {
 	return profileMissing(text) == ""
 }
 
-func (s *Server) setSession(c *gin.Context, user store.User) {
+func (s *Server) setSession(c *gin.Context, user store.User) string {
 	token := "sess_" + random(24)
 	csrf := random(18)
 	_ = s.DB.CreateSession(c.Request.Context(), store.Session{
@@ -505,6 +506,7 @@ func (s *Server) setSession(c *gin.Context, user store.User) {
 		LastSeen:  now(),
 	})
 	s.writeSessionCookies(c, token, csrf)
+	return csrf
 }
 
 // cookieSecure prefers the live hop, then falls back to HUB_PUBLIC_URL.
@@ -631,11 +633,13 @@ func (s *Server) candidateState(c *gin.Context, account string) gin.H {
 	onboarded := false
 	resume := false
 	source := "missing"
+	profile := ""
 	if account != "" {
 		if obj, err := s.Blobs.Get(c.Request.Context(), account, candidateKey); err == nil && len(obj.Content) > 0 {
 			present = true
 			source = "blob"
-			onboarded = realCandidate(string(obj.Content))
+			profile = string(obj.Content)
+			onboarded = realCandidate(profile)
 		}
 		if _, err := s.Blobs.Get(c.Request.Context(), account, resumeKey); err == nil {
 			resume = true
@@ -647,13 +651,27 @@ func (s *Server) candidateState(c *gin.Context, account string) gin.H {
 	} else if onboarded {
 		next = "resume"
 	}
-	missing := []string{}
-	if !onboarded {
-		missing = []string{"name"}
+	var missing []string
+	if text := profileMissing(profile); text != "" {
+		for _, part := range strings.Split(text, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				missing = append(missing, part)
+			}
+		}
+	}
+	if missing == nil {
+		missing = []string{}
+	}
+	gap := ""
+	if len(missing) > 0 {
+		gap = "Next profile field: " + missing[0] + "."
+	} else if !resume {
+		gap = "Upload a resume PDF."
 	}
 	return gin.H{
 		"present": present, "onboarded": onboarded, "resume_present": resume,
-		"ready_for_agents": onboarded && resume, "missing": missing,
+		"ready_for_agents": onboarded && resume, "missing": missing, "gap": gap,
 		"onboarding_url": "/onboarding", "next_step": next, "source": source,
 	}
 }

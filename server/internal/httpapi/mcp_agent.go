@@ -29,7 +29,9 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"If end_loop returns nudge, tell the human and do not start the next loop until they agree. " +
 	"Find uses the Indeed MCP when adopted; if it needs a login, ask, then keep searching public pages. " +
 	"Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF. " +
-	"If the candidate is not onboarded, stop and tell the human to finish /onboarding. Do not invent one. " +
+	"If a required field is missing, ask that one field and save the answer. Do not send the human to finish /onboarding. Do not invent a candidate. " +
+	"Prep me and interview me load interview-prep. They do not start a lane. " +
+	"When end_loop returns speak, say those sentences in order and start nothing until the human agrees. " +
 	"When use_skills is set, read_skill that playbook before the task. " +
 	"Be eager. When a skill is picked up, lock its run brief before the first search, submit, or send. " +
 	"The profile is the base and memory overrides the same field: how many, type, countries, time, counts, and values. " +
@@ -50,7 +52,11 @@ func (s *Server) mountAgent(r *gin.Engine) {
 	r.GET("/.well-known/oauth-protected-resource/mcp", s.oauthProtected)
 	r.POST("/oauth/register", s.oauthRegister)
 	r.GET("/oauth/register", methodNotAllowed("POST"))
+	r.GET("/oauth/account", s.oauthAccountPage)
+	r.POST("/oauth/account", s.oauthAccount)
 	r.GET("/oauth/authorize", s.oauthAuthorizeGet)
+	r.POST("/api/resume/upload/:token", s.resumeUpload)
+	r.PUT("/api/resume/upload/:token", s.resumeUpload)
 	r.POST("/oauth/token", s.oauthToken)
 	r.GET("/oauth/token", methodNotAllowed("POST"))
 	r.POST("/mcp", s.mcpPost)
@@ -108,7 +114,7 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 	p, err := s.authenticate(c)
 	if err != nil {
 		next := c.Request.URL.RequestURI()
-		c.Redirect(http.StatusFound, "/login?next="+url.QueryEscape(next))
+		s.renderAccount(c, http.StatusOK, next, "")
 		return
 	}
 	if p.Role != "admin" {
@@ -522,9 +528,9 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	var err error
 	switch name {
 	case "get_started":
-		payload = s.toolStarted(c, grant, *session, args)
+		payload = s.toolStarted(c, grant, session, args)
 	case "route_ask":
-		payload = agentflow.RouteAsk(strAny(args["text"]))
+		payload = s.toolRouteAsk(c, grant, session, args)
 	case "identify":
 		payload = s.toolIdentify(session, grant, args)
 	case "ask_session_lanes":
@@ -543,6 +549,8 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		payload, err = s.toolEndLoop(c, grant, *session, args)
 	case "read_skill":
 		payload, err = s.toolReadSkill(c, grant, *session, strAny(args["skill"]))
+	case "save_prep":
+		payload, err = s.toolSavePrep(c, grant, args)
 	case "record_use":
 		payload, err = s.toolRecordUse(c, grant, *session, strAny(args["kind"]), strAny(args["name"]))
 	case "read_steers":
@@ -709,6 +717,9 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		return toolResult(gin.H{"error": "unknown tool " + name}, true)
 	}
 	if err != nil {
+		if gate, ok := err.(gateRefusal); ok {
+			return toolResult(gate.payload(), true)
+		}
 		return toolResult(gin.H{"error": scrubPublic(err.Error())}, true)
 	}
 	work := name != "identify" && name != "whoami" && name != "get_started" && name != "route_ask" && name != "ask_session_lanes" && name != "ping"
@@ -718,7 +729,8 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	return toolResult(payload, false)
 }
 
-func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) gin.H {
+func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session *agentflow.AgentSession, args map[string]any) gin.H {
+	s.hydrateLoops(c, grant.AccountID)
 	state := s.candidateState(c, grant.AccountID)
 	lanes := session.Lanes
 	checks := map[string]any{}
@@ -727,25 +739,64 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 		targets = []string{"find", "apply", "outreach"}
 	}
 	for _, lane := range targets {
-		checks[lane] = agentflow.EvaluateLane(viewOf(session), lane)
+		checks[lane] = agentflow.EvaluateLane(viewOf(*session), lane)
 	}
 	lane := ""
 	if len(session.Lanes) > 0 {
 		lane = session.Lanes[0]
 	}
 	intake := s.huntIntake(c, grant.AccountID, session.Track, lane)
+	loops := s.flow().AccountLoops(grant.AccountID)
+	if len(loops) == 0 {
+		loops = s.flow().Loops(session.ID)
+	}
 	out := gin.H{
 		"prompts": []string{"get started", "find jobs", "apply jobs", "outreach jobs"},
 		"session": session, "lane_checks": checks, "steers": s.flow().Steers(grant.AccountID),
-		"loops":       s.flow().Loops(session.ID),
-		"candidate":   gin.H{"onboarded": state["onboarded"], "resume_present": state["resume_present"], "missing": state["missing"], "onboarding_url": "/onboarding"},
+		"loops":       loops,
+		"brief":       s.openingBrief(c, grant.AccountID),
+		"candidate":   gin.H{"onboarded": state["onboarded"], "resume_present": state["resume_present"], "missing": state["missing"], "gap": state["gap"], "onboarding_url": "/onboarding"},
 		"intake":      intake,
-		"instruction": "Call identify with your name and track. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. Lock the run brief in intake before the first search, submit, or send: the profile is the base, memory overrides the same field. Ask what is still open, then start. Report capabilities honestly. Write key facts every tick.",
+		"instruction": "Call identify with your name and track. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. If missing_field is set, ask that one field and save the answer. Do not send the human to finish /onboarding. Do not invent a candidate. The brief is the opening summary. Lock the run brief in intake before the first search, submit, or send: the profile is the base, memory overrides the same field. Ask what is still open, then start. Report capabilities honestly. Write key facts every tick.",
 	}
 	if text := strings.TrimSpace(strAny(args["text"])); text != "" {
-		out["route"] = agentflow.RouteAsk(text)
+		out["route"] = s.toolRouteAsk(c, grant, session, args)
 	}
+	s.attachOpenField(c, grant.AccountID, out)
 	return out
+}
+
+func (s *Server) attachOpenField(c *gin.Context, accountID string, out gin.H) {
+	ask := s.loadAsk(c, accountID)
+	if ask.Question == "" {
+		if ask.Lane == "" {
+			return
+		}
+		profile := s.loadGateProfile(c, accountID)
+		field, remaining := profile.nextMissing(ask.Lane)
+		if field == "" {
+			return
+		}
+		out["missing_field"] = field
+		out["remaining_after"] = remaining
+		out["question"] = fieldQuestion(field, remaining)
+		return
+	}
+	out["missing_field"] = ask.Question
+	switch {
+	case strings.HasPrefix(ask.Question, "brief:"):
+		out["question"] = briefQuestion(strings.TrimPrefix(ask.Question, "brief:"))
+	case strings.HasPrefix(ask.Question, "prep:"):
+		out["question"] = "Answer the open prep question."
+	default:
+		profile := s.loadGateProfile(c, accountID)
+		_, remaining := profile.nextMissing(firstText(ask.Lane, agentflow.LaneFind))
+		out["remaining_after"] = remaining
+		out["question"] = fieldQuestion(ask.Question, remaining)
+		if ask.Question == "resume" {
+			out["upload_url"] = s.mintResumeUpload(c, accountID)
+		}
+	}
 }
 
 func (s *Server) toolIdentify(session *agentflow.AgentSession, grant agentflow.Grant, args map[string]any) gin.H {
@@ -799,50 +850,96 @@ func (s *Server) toolStartLoop(c *gin.Context, grant agentflow.Grant, session ag
 	if check["can"] != true {
 		return nil, errString(strAny(check["instruction"]))
 	}
-	if err := s.requireOnboarded(c, grant.AccountID); err != nil {
+	laneName := strAny(check["lane"])
+	if err := s.refuseLane(c, grant.AccountID, laneName); err != nil {
 		return nil, err
 	}
-	laneName := strAny(check["lane"])
-	if existing, ok := s.flow().RunningLoop(session.ID, laneName); ok {
-		return s.loopTick(c, grant, session, existing, false, false)
+	s.hydrateLoops(c, grant.AccountID)
+	var run map[string]string
+	if session.RunBrief != nil {
+		run = session.RunBrief[laneName]
 	}
-	loop := s.flow().StartLoop(session.ID, laneName)
-	return s.loopTick(c, grant, session, loop, false, false)
+	loop, joined := s.flow().StartOrJoin(session.ID, grant.AccountID, laneName, run)
+	if len(run) > 0 {
+		delete(session.RunBrief, laneName)
+		s.flow().UpdateSession(session)
+	}
+	s.persistLoops(c, grant.AccountID)
+	if loop.Status == "awaiting_skillify" {
+		return gin.H{
+			"loop": loop, "loop_id": loop.ID, "status": loop.Status, "ask_user": loop.AskUser, "joined": true,
+			"instruction": "This lane's loop is waiting on skillify answers. Call end_loop with the human's answers. Do not start a second loop.",
+		}, nil
+	}
+	out, err := s.loopTick(c, grant, session, loop, false, false)
+	if err != nil {
+		return nil, err
+	}
+	if joined {
+		out["joined"] = true
+	}
+	s.persistLoops(c, grant.AccountID)
+	return out, nil
 }
 
 func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) (gin.H, error) {
+	s.hydrateLoops(c, grant.AccountID)
 	loop, ok := s.flow().LoopByID(strAny(args["loop_id"]))
-	if !ok || loop.SessionID != session.ID {
+	if !ok || !loopVisible(loop, grant, session) {
 		return nil, errString("loop not found")
 	}
-	if loop.Status == "ended" {
-		return nil, errString("loop already ended; call start_loop")
-	}
-	if loop.Status == "awaiting_skillify" {
-		return nil, errString("this loop is awaiting skillify answers. Call end_loop with answers first.")
-	}
+	observed := loop.AdvanceGen
 	reported := strings.ToLower(strAny(args["status"]))
 	note := strAny(args["note"])
-	if reported != "running" && reported != "done" && reported != "blocked" {
-		return nil, errString("status is running, done, or blocked")
-	}
-	if reported == "blocked" && strings.TrimSpace(note) == "" {
-		return nil, errString("blocked needs a note naming the missing thing")
-	}
-	if reported != "blocked" {
-		check := agentflow.EvaluateLane(viewOf(session), loop.Lane)
-		if check["can"] != true {
-			return nil, errString(strAny(check["instruction"]))
-		}
-	}
-	loop.Status = reported
-	loop.Note = note
-	s.flow().SaveLoop(loop)
 	nothingNew := false
 	if report, ok := args["memory_report"].(map[string]any); ok {
 		nothingNew = truthy(report["nothing_new"])
 	}
-	return s.loopTick(c, grant, session, loop, true, nothingNew)
+	var payload gin.H
+	loop, applied, err := s.flow().CommitAdvance(loop.AccountID, loop.Lane, loop.ID, observed, func(current agentflow.Loop) (agentflow.Loop, error) {
+		if current.Status == "ended" {
+			return current, errString("loop already ended; call start_loop")
+		}
+		if current.Status == "awaiting_skillify" {
+			return current, errString("this loop is awaiting skillify answers. Call end_loop with answers first.")
+		}
+		if reported != "running" && reported != "done" && reported != "blocked" {
+			return current, errString("status is running, done, or blocked")
+		}
+		if reported == "blocked" && strings.TrimSpace(note) == "" {
+			return current, errString("blocked needs a note naming the missing thing")
+		}
+		if reported != "blocked" {
+			check := agentflow.EvaluateLane(viewOf(session), current.Lane)
+			if check["can"] != true {
+				return current, errString(strAny(check["instruction"]))
+			}
+		}
+		current.Status = reported
+		current.Note = note
+		s.flow().SaveLoop(current)
+		var tickErr error
+		payload, tickErr = s.loopTick(c, grant, session, current, true, nothingNew)
+		if tickErr != nil {
+			return current, tickErr
+		}
+		saved, ok := s.flow().LoopByID(current.ID)
+		if !ok {
+			return current, nil
+		}
+		return saved, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		return gin.H{
+			"loop": loop, "loop_id": loop.ID, "status": loop.Status, "note": loop.Note, "stale": true,
+			"instruction": "This call arrived during an advance. Its payload was not applied. This is the loop status after that advance finished.",
+		}, nil
+	}
+	s.persistLoops(c, grant.AccountID)
+	return payload, nil
 }
 
 func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, name string) (gin.H, error) {
@@ -866,8 +963,14 @@ func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session ag
 	}
 	if found {
 		s.noteSkillLoad(c, grant, best, session.Label)
+		if best.Slug == "interview-prep" || name == "interview-prep" {
+			return s.attachPrepSkill(c, grant, gin.H{"id": best.ID, "slug": best.Slug, "name": best.Name, "body": best.Body, "role": best.Role}), nil
+		}
 		intake, body := s.withIntake(c, grant, best.Role, sessionLane(session), best.Body)
 		return gin.H{"id": best.ID, "slug": best.Slug, "name": best.Name, "body": body, "intake": intake, "role": best.Role}, nil
+	}
+	if name == "interview-prep" || name == "interview_prep" {
+		return s.attachPrepSkill(c, grant, gin.H{"slug": "interview-prep", "name": "Interview prep", "body": interviewPrepSkill, "role": "prep"}), nil
 	}
 	recs, err := s.DB.ListRecordings(c.Request.Context(), grant.AccountID, "")
 	if err != nil {
@@ -1010,7 +1113,7 @@ func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session ag
 	if err := gateCreateJob(session); err != nil {
 		return nil, err
 	}
-	if err := s.requireOnboarded(c, grant.AccountID); err != nil {
+	if err := s.refuseLane(c, grant.AccountID, agentflow.LaneFind); err != nil {
 		return nil, err
 	}
 	company := strings.TrimSpace(strAny(args["company"]))
@@ -1073,6 +1176,11 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 		if !laneFor(role)[status] && status != "rejected" {
 			return nil, errString("status is outside this lane")
 		}
+		if (status == "applying" || status == "applied") && status != job.Status {
+			if err := s.refuseLane(c, grant.AccountID, agentflow.LaneApply); err != nil {
+				return nil, err
+			}
+		}
 		job.Status = status
 	}
 	applyJobToolPatch(&job, args)
@@ -1107,14 +1215,6 @@ func (s *Server) openJobs(c *gin.Context, accountID string) ([]agentflow.JobView
 		out = append(out, agentflow.JobView{ID: job.ID, Status: job.Status, Stopped: job.Stopped, Sources: sources, Company: job.Company, Title: job.Title, ApplyKind: job.ApplyKind})
 	}
 	return out, nil
-}
-
-func (s *Server) requireOnboarded(c *gin.Context, accountID string) error {
-	state := s.candidateState(c, accountID)
-	if state["onboarded"] != true {
-		return errString("The candidate profile is not onboarded. Tell the human to finish /onboarding. Do not invent one.")
-	}
-	return nil
 }
 
 func gateCreateJob(session agentflow.AgentSession) error {
@@ -1184,6 +1284,7 @@ func toolCatalog() []gin.H {
 		{"name": "next_loop", "description": "Report progress on a recipe. status is required: running, done, or blocked. A blocked report needs note. Write a key fact or pass memory_report.nothing_new first.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": []string{"running", "done", "blocked"}}, "note": gin.H{"type": "string"}, "memory_report": gin.H{"type": "object", "properties": gin.H{"nothing_new": gin.H{"type": "boolean"}, "reason": gin.H{"type": "string"}}}}, "loop_id", "status")},
 		{"name": "end_loop", "description": "Finish a loop. Asks the human to skillify only a new portal or apply flow.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "answers": gin.H{"type": "array", "items": gin.H{"type": "object"}}}, "loop_id")},
 		{"name": "read_skill", "description": "Read a skill body.", "inputSchema": obj(gin.H{"skill": gin.H{"type": "string"}}, "skill")},
+		{"name": "save_prep", "description": "Save a prep round, debrief, draft, or offer terms on a job. send=authorize checks the outreach gate before delivery. send=success records an already-authorized send. Prep also works through route_ask and read_skill.", "inputSchema": obj(gin.H{"job_id": gin.H{"type": "string"}, "round": gin.H{"type": "string"}, "debrief": gin.H{"type": "string"}, "draft": gin.H{"type": "string"}, "offer_terms": gin.H{"type": "string"}, "send": gin.H{"type": "string"}})},
 		{"name": "record_use", "description": "Record a tool or source you used.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "name": gin.H{"type": "string"}}, "kind", "name")},
 		{"name": "read_steers", "description": "Read human steers.", "inputSchema": obj(gin.H{})},
 		{"name": "whoami", "description": "Return the Hub principal for this MCP grant.", "inputSchema": obj(gin.H{})},
