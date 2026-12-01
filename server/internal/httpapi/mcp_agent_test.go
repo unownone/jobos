@@ -163,7 +163,7 @@ func oauthAuthorizeCode(t *testing.T, client *http.Client, base, clientID, chall
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("X-CSRF", csrf)
+		// A browser form cannot set X-CSRF. The consent page posts _csrf instead.
 		res, err = hop.Do(req)
 		if err != nil {
 			t.Fatal(err)
