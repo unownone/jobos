@@ -31,11 +31,12 @@ import (
 )
 
 const (
-	cookieSession   = "hub_session"
-	cookieCSRF      = "hub_csrf"
-	cookieOAuthCSRF = "hub_oauth_csrf"
-	candidateKey    = "candidate.yaml"
-	resumeKey       = "candidate-resume.pdf"
+	cookieSession     = "hub_session"
+	cookieCSRF        = "hub_csrf"
+	cookieOAuthCSRF   = "hub_oauth_csrf"
+	cookieAccountCSRF = "hub_account_csrf"
+	candidateKey      = "candidate.yaml"
+	resumeKey         = "candidate-resume.pdf"
 )
 
 type Server struct {

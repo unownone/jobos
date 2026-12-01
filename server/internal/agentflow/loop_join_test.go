@@ -25,6 +25,25 @@ func TestOneLoopPerLaneJoins(t *testing.T) {
 	}
 }
 
+func TestJoinDoesNotFillEmptyRunValues(t *testing.T) {
+	flow := New()
+	first, joined := flow.StartOrJoin("sess-a", "acc", LaneFind, nil)
+	if joined || first.ID == "" || len(first.RunValues) != 0 {
+		t.Fatalf("start %#v joined %v", first, joined)
+	}
+	second, joined := flow.StartOrJoin("sess-b", "acc", LaneFind, map[string]string{"max_shortlist_per_cycle": "9", "locations": "Berlin"})
+	if !joined || second.ID != first.ID {
+		t.Fatalf("join %#v %v", second, joined)
+	}
+	if len(second.RunValues) != 0 {
+		t.Fatalf("joiner wrote run values onto a running loop %#v", second.RunValues)
+	}
+	created, joined := flow.StartOrJoin("sess-b", "acc", LaneApply, map[string]string{"max_applies_per_day": "2"})
+	if joined || created.RunValues["max_applies_per_day"] != "2" {
+		t.Fatalf("create should keep the brief %#v joined %v", created, joined)
+	}
+}
+
 func TestDeployKeepsNewerLoop(t *testing.T) {
 	flow := New()
 	older := Loop{ID: "loop_old", Lane: LaneFind, AccountID: "acc", SessionID: "s1", Status: "running", CreatedAt: "2026-01-01T00:00:00Z"}

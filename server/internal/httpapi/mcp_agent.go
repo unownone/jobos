@@ -114,7 +114,7 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 	p, err := s.authenticate(c)
 	if err != nil {
 		next := c.Request.URL.RequestURI()
-		c.Data(http.StatusOK, "text/html; charset=utf-8", accountPage(next, ""))
+		s.renderAccount(c, http.StatusOK, next, "")
 		return
 	}
 	if p.Role != "admin" {
@@ -1284,7 +1284,7 @@ func toolCatalog() []gin.H {
 		{"name": "next_loop", "description": "Report progress on a recipe. status is required: running, done, or blocked. A blocked report needs note. Write a key fact or pass memory_report.nothing_new first.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": []string{"running", "done", "blocked"}}, "note": gin.H{"type": "string"}, "memory_report": gin.H{"type": "object", "properties": gin.H{"nothing_new": gin.H{"type": "boolean"}, "reason": gin.H{"type": "string"}}}}, "loop_id", "status")},
 		{"name": "end_loop", "description": "Finish a loop. Asks the human to skillify only a new portal or apply flow.", "inputSchema": obj(gin.H{"loop_id": gin.H{"type": "string"}, "answers": gin.H{"type": "array", "items": gin.H{"type": "object"}}}, "loop_id")},
 		{"name": "read_skill", "description": "Read a skill body.", "inputSchema": obj(gin.H{"skill": gin.H{"type": "string"}}, "skill")},
-		{"name": "save_prep", "description": "Save a prep round, debrief, draft, or offer terms on a job. Prep also works through route_ask and read_skill.", "inputSchema": obj(gin.H{"job_id": gin.H{"type": "string"}, "round": gin.H{"type": "string"}, "debrief": gin.H{"type": "string"}, "draft": gin.H{"type": "string"}, "offer_terms": gin.H{"type": "string"}, "send": gin.H{"type": "string"}})},
+		{"name": "save_prep", "description": "Save a prep round, debrief, draft, or offer terms on a job. send=authorize checks the outreach gate before delivery. send=success records an already-authorized send. Prep also works through route_ask and read_skill.", "inputSchema": obj(gin.H{"job_id": gin.H{"type": "string"}, "round": gin.H{"type": "string"}, "debrief": gin.H{"type": "string"}, "draft": gin.H{"type": "string"}, "offer_terms": gin.H{"type": "string"}, "send": gin.H{"type": "string"}})},
 		{"name": "record_use", "description": "Record a tool or source you used.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "name": gin.H{"type": "string"}}, "kind", "name")},
 		{"name": "read_steers", "description": "Read human steers.", "inputSchema": obj(gin.H{})},
 		{"name": "whoami", "description": "Return the Hub principal for this MCP grant.", "inputSchema": obj(gin.H{})},

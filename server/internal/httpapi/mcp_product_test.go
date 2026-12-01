@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
@@ -58,7 +59,11 @@ func TestMCPProductAuth(t *testing.T) {
 		t.Fatalf("oauth account page %d %s", pageRes.StatusCode, page)
 	}
 
-	form := url.Values{"identifier": {"ada@product.test"}, "password": {"long-enough"}, "next": {authPath}}
+	formToken := between(page, `name="_csrf" value="`, `"`)
+	if formToken == "" {
+		t.Fatalf("account form missing csrf %s", page)
+	}
+	form := url.Values{"identifier": {"ada@product.test"}, "password": {"long-enough"}, "next": {authPath}, "_csrf": {formToken}}
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/oauth/account", strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +140,8 @@ func TestMCPProductAuth(t *testing.T) {
 	}
 	stale, _ := cookiejar.New(nil)
 	staleClient := &http.Client{Jar: stale, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	staleRes := postAccount(t, staleClient, ts.URL, url.Values{"identifier": {"ada@product.test"}, "recovery_code": {recovery}, "next": {"/oauth/authorize"}})
+	staleCSRF := accountFormCSRF(t, staleClient, ts.URL)
+	staleRes := postAccount(t, staleClient, ts.URL, url.Values{"identifier": {"ada@product.test"}, "recovery_code": {recovery}, "next": {"/oauth/authorize"}, "_csrf": {staleCSRF}})
 	if staleRes.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("old recovery %d %s", staleRes.StatusCode, readBody(staleRes))
 	}
@@ -144,11 +150,81 @@ func TestMCPProductAuth(t *testing.T) {
 
 func loginRecovery(t *testing.T, client *http.Client, base, ident, code string) {
 	t.Helper()
-	res := postAccount(t, client, base, url.Values{"identifier": {ident}, "recovery_code": {code}, "next": {"/oauth/authorize"}})
+	token := accountFormCSRF(t, client, base)
+	res := postAccount(t, client, base, url.Values{"identifier": {ident}, "recovery_code": {code}, "next": {"/oauth/authorize"}, "_csrf": {token}})
 	if res.StatusCode != http.StatusFound {
 		t.Fatalf("recovery login %d %s", res.StatusCode, readBody(res))
 	}
 	res.Body.Close()
+}
+
+func accountFormCSRF(t *testing.T, client *http.Client, base string) string {
+	t.Helper()
+	u, err := url.Parse(base + "/oauth/account")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if client.Jar != nil {
+		for _, ck := range client.Jar.Cookies(u) {
+			if ck.Name == cookieAccountCSRF && ck.Value != "" {
+				return ck.Value
+			}
+		}
+	}
+	res, err := client.Get(base + "/oauth/account")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := readBody(res)
+	token := between(page, `name="_csrf" value="`, `"`)
+	if token == "" || !strings.Contains(page, "Create an account or log in") {
+		t.Fatalf("account form token missing: %s", page)
+	}
+	return token
+}
+
+func sessionCookieSet(res *http.Response) bool {
+	for _, line := range res.Header.Values("Set-Cookie") {
+		if !strings.HasPrefix(line, cookieSession+"=") {
+			continue
+		}
+		value, _, _ := strings.Cut(strings.TrimPrefix(line, cookieSession+"="), ";")
+		if value != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func TestAccountLoginRequiresCSRF(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	bare := postAccount(t, client, ts.URL, url.Values{"identifier": {"ada@csrf.test"}, "password": {"long-enough"}})
+	barePage := readBody(bare)
+	if bare.StatusCode != http.StatusForbidden || sessionCookieSet(bare) || strings.Contains(barePage, "jhrec_") {
+		t.Fatalf("post without token %d session %v %s", bare.StatusCode, sessionCookieSet(bare), barePage)
+	}
+
+	pageToken := accountFormCSRF(t, client, ts.URL)
+	forged := postAccount(t, client, ts.URL, url.Values{"identifier": {"ada@csrf.test"}, "password": {"long-enough"}, "_csrf": {"not-the-token"}})
+	forgedPage := readBody(forged)
+	if forged.StatusCode != http.StatusForbidden || sessionCookieSet(forged) || strings.Contains(forgedPage, "jhrec_") {
+		t.Fatalf("wrong token %d session %v %s", forged.StatusCode, sessionCookieSet(forged), forgedPage)
+	}
+
+	token := accountFormCSRF(t, client, ts.URL)
+	ok := postAccount(t, client, ts.URL, url.Values{"identifier": {"ada@csrf.test"}, "password": {"long-enough"}, "_csrf": {token}})
+	okPage := readBody(ok)
+	recovery := between(okPage, `id="recovery-code"><code>`, "</code>")
+	if ok.StatusCode != http.StatusOK || !sessionCookieSet(ok) || !strings.HasPrefix(recovery, "jhrec_") {
+		t.Fatalf("signup with token %d session %v %s", ok.StatusCode, sessionCookieSet(ok), okPage)
+	}
+	if pageToken == "" {
+		t.Fatal("page token empty")
+	}
 }
 
 func postAccount(t *testing.T, client *http.Client, base string, form url.Values) *http.Response {
@@ -349,7 +425,15 @@ func TestMCPProductPrep(t *testing.T) {
 	if !strings.Contains(left, "thanks for the conversation") || !strings.Contains(left, "strong on the stored posting") {
 		t.Fatalf("draft left %s", left)
 	}
-	sent := toolJSON(t, mcpToolText(t, ts.URL, access, session, 11, "route_ask", `{"text":"sent"}`))
+	early := toolJSON(t, mcpToolText(t, ts.URL, access, session, 11, "route_ask", `{"text":"sent"}`))
+	if early["sent"] == true {
+		t.Fatalf("sent before authorize %#v", early)
+	}
+	auth := toolJSON(t, mcpToolText(t, ts.URL, access, session, 12, "route_ask", `{"text":"send the draft"}`))
+	if auth["authorized"] != true || auth["sent"] == true || !strings.Contains(strAny(auth["instruction"]), "PDF") {
+		t.Fatalf("authorize %#v", auth)
+	}
+	sent := toolJSON(t, mcpToolText(t, ts.URL, access, session, 13, "route_ask", `{"text":"sent"}`))
 	if sent["sent"] != true {
 		t.Fatalf("sent %#v", sent)
 	}
@@ -541,6 +625,138 @@ func toolJSON(t *testing.T, text string) map[string]any {
 		t.Fatalf("json %v %s", err, text)
 	}
 	return out
+}
+
+func TestOutreachSendGateBeforeRecord(t *testing.T) {
+	ts, blobs := testServerParts(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"sendada","password":"long-enough"}`, "")
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	res.Body.Close()
+	meRes, err := client.Get(ts.URL + "/api/auth/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var me struct {
+		AccountID string `json:"account_id"`
+	}
+	if err := json.Unmarshal([]byte(readBody(meRes)), &me); err != nil || me.AccountID == "" {
+		t.Fatalf("me %v %#v", err, me)
+	}
+	created := postJSON(t, client, ts.URL+"/api/jobs", `{"company":"Acme","title":"Engineer","status":"interview","description":"Required experience building reliable services for the posting. The team wants someone who has shipped production systems."}`, csrf)
+	if created.StatusCode != 201 {
+		t.Fatalf("job %d %s", created.StatusCode, readBody(created))
+	}
+	var job struct {
+		Job struct {
+			ID string `json:"id"`
+		} `json:"job"`
+	}
+	_ = json.Unmarshal([]byte(readBody(created)), &job)
+	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
+	prepToDraft(t, ts.URL, access, session, "prep me Acme")
+
+	refused := toolJSON(t, mcpToolText(t, ts.URL, access, session, 20, "route_ask", `{"text":"send the draft"}`))
+	if refused["authorized"] == true || refused["sent"] == true || refused["missing_field"] != "resume" {
+		t.Fatalf("resume gate %#v", refused)
+	}
+	sent := toolJSON(t, mcpToolText(t, ts.URL, access, session, 21, "route_ask", `{"text":"sent"}`))
+	if sent["sent"] == true {
+		t.Fatalf("sent without resume %#v", sent)
+	}
+	recorded := toolJSON(t, mcpToolText(t, ts.URL, access, session, 22, "save_prep", `{"job_id":"`+job.Job.ID+`","send":"success"}`))
+	if recorded["sent"] == true {
+		t.Fatalf("save_prep recorded a send %#v", recorded)
+	}
+	events := mcpToolText(t, ts.URL, access, session, 23, "list_events", `{"job_id":"`+job.Job.ID+`"}`)
+	if strings.Contains(events, "outreach.send") {
+		t.Fatalf("send recorded without a resume %s", events)
+	}
+	left := mcpToolText(t, ts.URL, access, session, 24, "get_job", `{"id":"`+job.Job.ID+`"}`)
+	if !strings.Contains(left, "thanks for the conversation") {
+		t.Fatalf("draft cleared %s", left)
+	}
+
+	if err := blobs.Put(context.Background(), me.AccountID, candidateKey, []byte("name: Ada Lovelace\ntitles:\n  - Engineer\nlocations:\n  - Remote\n"), "text/yaml", "candidate.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	noEmail := toolJSON(t, mcpToolText(t, ts.URL, access, session, 25, "route_ask", `{"text":"send the draft"}`))
+	if noEmail["authorized"] == true || noEmail["sent"] == true || noEmail["missing_field"] != "email" {
+		t.Fatalf("email gate %#v", noEmail)
+	}
+	sent = toolJSON(t, mcpToolText(t, ts.URL, access, session, 26, "route_ask", `{"text":"sent"}`))
+	if sent["sent"] == true {
+		t.Fatalf("sent without email %#v", sent)
+	}
+	events = mcpToolText(t, ts.URL, access, session, 27, "list_events", `{"job_id":"`+job.Job.ID+`"}`)
+	if strings.Contains(events, "outreach.send") {
+		t.Fatalf("send recorded without an email %s", events)
+	}
+}
+
+func TestAmbiguousPrepAsks(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"askada","password":"long-enough"}`, "")
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	res.Body.Close()
+	desc := "Required experience building reliable services for the posting. The team wants someone who has shipped production systems."
+	first := postJSON(t, client, ts.URL+"/api/jobs", `{"company":"Acme","title":"Engineer","status":"interview","description":"`+desc+`"}`, csrf)
+	if first.StatusCode != 201 {
+		t.Fatalf("engineer %d %s", first.StatusCode, readBody(first))
+	}
+	var engineer struct {
+		Job struct {
+			ID string `json:"id"`
+		} `json:"job"`
+	}
+	_ = json.Unmarshal([]byte(readBody(first)), &engineer)
+	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
+	only := toolJSON(t, mcpToolText(t, ts.URL, access, session, 2, "route_ask", `{"text":"prep me"}`))
+	pack, _ := only["prep"].(map[string]any)
+	if strAny(pack["job_id"]) != engineer.Job.ID || !strings.Contains(strAny(only["question"]), "screen") {
+		t.Fatalf("single active job %#v", only)
+	}
+	screen := toolJSON(t, mcpToolText(t, ts.URL, access, session, 3, "route_ask", `{"text":"screen"}`))
+	if screen["ask_user"] == true {
+		t.Fatalf("round %#v", screen)
+	}
+	second := postJSON(t, client, ts.URL+"/api/jobs", `{"company":"Acme","title":"Manager","status":"interview","description":"`+desc+`"}`, csrf)
+	if second.StatusCode != 201 {
+		t.Fatalf("manager %d %s", second.StatusCode, readBody(second))
+	}
+	second.Body.Close()
+	asked := toolJSON(t, mcpToolText(t, ts.URL, access, session, 4, "route_ask", `{"text":"prep me Acme"}`))
+	question := strAny(asked["question"])
+	askedPack, _ := asked["prep"].(map[string]any)
+	if strAny(askedPack["job_id"]) != "" || !strings.Contains(question, "Engineer") || !strings.Contains(question, "Manager") || !strings.Contains(question, "Which posting") {
+		t.Fatalf("ambiguous prep %#v", asked)
+	}
+}
+
+func prepToDraft(t *testing.T, base, access, session, text string) {
+	t.Helper()
+	asked := toolJSON(t, mcpToolText(t, base, access, session, 5, "route_ask", `{"text":"`+text+`"}`))
+	if !strings.Contains(strAny(asked["question"]), "screen") {
+		t.Fatalf("round %#v", asked)
+	}
+	screen := toolJSON(t, mcpToolText(t, base, access, session, 6, "route_ask", `{"text":"screen"}`))
+	pack, _ := screen["prep"].(map[string]any)
+	if pack["round"] != "screen" {
+		t.Fatalf("screen %#v", screen)
+	}
+	draft := toolJSON(t, mcpToolText(t, base, access, session, 7, "route_ask", `{"text":"draft: thanks for the conversation"}`))
+	if draft["saved"] != "draft" {
+		t.Fatalf("draft %#v", draft)
+	}
 }
 
 func jsonListHas(value any, want string) bool {

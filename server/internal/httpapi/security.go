@@ -152,6 +152,26 @@ func (s *Server) clearOAuthCSRF(c *gin.Context) {
 	})
 }
 
+// writeAccountCSRF mints the double-submit token for the public account form.
+// Login and signup have no session yet, so hub_csrf cannot bind the POST.
+// SameSite=Lax is stored on the page that rendered the form and is withheld
+// from a cross-site POST, which stops login CSRF into an attacker account.
+func (s *Server) writeAccountCSRF(c *gin.Context, token string) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name: cookieAccountCSRF, Value: token, Path: "/oauth/account", MaxAge: 600,
+		HttpOnly: true, Secure: cookieSecure(c, s.Cfg.PublicURL), SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func accountCSRFValid(c *gin.Context) bool {
+	formToken := strings.TrimSpace(c.PostForm("_csrf"))
+	cookie, err := c.Cookie(cookieAccountCSRF)
+	if err != nil || formToken == "" || strings.TrimSpace(cookie) == "" || !constEq(formToken, cookie) {
+		return false
+	}
+	return true
+}
+
 func (s *Server) writeSessionCookies(c *gin.Context, token, csrf string) {
 	secure := cookieSecure(c, s.Cfg.PublicURL)
 	maxAge := int(sessionIdle.Seconds())

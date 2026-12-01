@@ -69,23 +69,29 @@ func (s *Server) oauthAccountPage(c *gin.Context) {
 		c.Data(http.StatusOK, "text/html; charset=utf-8", rotatePage(next, csrf))
 		return
 	}
-	c.Data(http.StatusOK, "text/html; charset=utf-8", accountPage(next, ""))
+	s.renderAccount(c, http.StatusOK, next, "")
 }
 
 func (s *Server) oauthAccount(c *gin.Context) {
 	if err := c.Request.ParseForm(); err != nil {
-		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", accountPage("", "Could not read the form."))
+		s.renderAccount(c, http.StatusBadRequest, "", "Could not read the form.")
 		return
-	}
-	if c.GetHeader("X-CSRF") == "" {
-		if token := strings.TrimSpace(c.PostForm("_csrf")); token != "" {
-			c.Request.Header.Set("X-CSRF", token)
-		}
 	}
 	next := safeOAuthNext(c.PostForm("next"))
 	action := strings.TrimSpace(c.PostForm("action"))
 	if action == "rotate" {
+		// The rotate form belongs to a logged-in session. It posts hub_csrf,
+		// which a browser form cannot send as the X-CSRF header.
+		if c.GetHeader("X-CSRF") == "" {
+			if token := strings.TrimSpace(c.PostForm("_csrf")); token != "" {
+				c.Request.Header.Set("X-CSRF", token)
+			}
+		}
 		s.rotateRecovery(c, next)
+		return
+	}
+	if !accountCSRFValid(c) {
+		s.renderAccount(c, http.StatusForbidden, next, "Reload the page and submit the form again.")
 		return
 	}
 	identifier := strings.TrimSpace(c.PostForm("identifier"))
@@ -95,13 +101,13 @@ func (s *Server) oauthAccount(c *gin.Context) {
 	password := c.PostForm("password")
 	recovery := strings.TrimSpace(c.PostForm("recovery_code"))
 	if identifier == "" {
-		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", accountPage(next, "Enter the email or username for this account."))
+		s.renderAccount(c, http.StatusBadRequest, next, "Enter the email or username for this account.")
 		return
 	}
 	ident := normalizeLogin(identifier)
 	if s.authLocked(c, "login", ident) {
 		c.Header("Retry-After", "60")
-		c.Data(http.StatusTooManyRequests, "text/html; charset=utf-8", accountPage(next, "Too many attempts. Wait and try again."))
+		s.renderAccount(c, http.StatusTooManyRequests, next, "Too many attempts. Wait and try again.")
 		return
 	}
 	if recovery != "" && password == "" {
@@ -109,11 +115,11 @@ func (s *Server) oauthAccount(c *gin.Context) {
 		return
 	}
 	if password == "" {
-		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", accountPage(next, "Enter the password for this account, or a recovery code."))
+		s.renderAccount(c, http.StatusBadRequest, next, "Enter the password for this account, or a recovery code.")
 		return
 	}
 	if msg := passwordProblem(password); msg != "" && !s.accountExists(c, ident) {
-		c.Data(http.StatusUnprocessableEntity, "text/html; charset=utf-8", accountPage(next, msg))
+		s.renderAccount(c, http.StatusUnprocessableEntity, next, msg)
 		return
 	}
 	if s.accountExists(c, ident) {
@@ -135,10 +141,10 @@ func (s *Server) loginWithPassword(c *gin.Context, ident, password, next string)
 	if err != nil || user.DisabledAt != "" || !checkPassword(pwHash, password) {
 		if s.noteAuthFailure(c, "login", ident) {
 			c.Header("Retry-After", "60")
-			c.Data(http.StatusTooManyRequests, "text/html; charset=utf-8", accountPage(next, "Too many attempts. Wait and try again."))
+			s.renderAccount(c, http.StatusTooManyRequests, next, "Too many attempts. Wait and try again.")
 			return
 		}
-		c.Data(http.StatusUnauthorized, "text/html; charset=utf-8", accountPage(next, "That identifier and password did not match."))
+		s.renderAccount(c, http.StatusUnauthorized, next, "That identifier and password did not match.")
 		return
 	}
 	s.clearAuthFailures(c, "login", ident)
@@ -164,10 +170,10 @@ func (s *Server) loginWithRecovery(c *gin.Context, ident, code, next string) {
 	if err != nil || user.DisabledAt != "" || !recoveryMatches(stored, code) {
 		if s.noteAuthFailure(c, "login", ident) {
 			c.Header("Retry-After", "60")
-			c.Data(http.StatusTooManyRequests, "text/html; charset=utf-8", accountPage(next, "Too many attempts. Wait and try again."))
+			s.renderAccount(c, http.StatusTooManyRequests, next, "Too many attempts. Wait and try again.")
 			return
 		}
-		c.Data(http.StatusUnauthorized, "text/html; charset=utf-8", accountPage(next, "That recovery code did not match."))
+		s.renderAccount(c, http.StatusUnauthorized, next, "That recovery code did not match.")
 		return
 	}
 	s.clearAuthFailures(c, "login", ident)
@@ -182,7 +188,7 @@ func (s *Server) loginWithRecovery(c *gin.Context, ident, code, next string) {
 func (s *Server) createFromOAuth(c *gin.Context, ident, password, next string) {
 	if !s.signupOpen(c) {
 		s.noteAuthFailure(c, "signup", ident)
-		c.Data(http.StatusForbidden, "text/html; charset=utf-8", accountPage(next, "Signup is closed."))
+		s.renderAccount(c, http.StatusForbidden, next, "Signup is closed.")
 		return
 	}
 	email := ""
@@ -194,17 +200,17 @@ func (s *Server) createFromOAuth(c *gin.Context, ident, password, next string) {
 		var msg string
 		username, msg = normalizeUsername(ident)
 		if msg != "" {
-			c.Data(http.StatusUnprocessableEntity, "text/html; charset=utf-8", accountPage(next, msg))
+			s.renderAccount(c, http.StatusUnprocessableEntity, next, msg)
 			return
 		}
 	}
 	if _, _, err := s.DB.AccountByUsername(c.Request.Context(), username); err == nil {
-		c.Data(http.StatusConflict, "text/html; charset=utf-8", accountPage(next, "That account already exists. Log in."))
+		s.renderAccount(c, http.StatusConflict, next, "That account already exists. Log in.")
 		return
 	}
 	pw, err := hashPassword(password)
 	if err != nil {
-		c.Data(http.StatusInternalServerError, "text/html; charset=utf-8", accountPage(next, "Could not store the password."))
+		s.renderAccount(c, http.StatusInternalServerError, next, "Could not store the password.")
 		return
 	}
 	acc := store.Account{ID: newID("acc_"), Username: username, PasswordHash: pw, CreatedAt: now()}
@@ -213,7 +219,7 @@ func (s *Server) createFromOAuth(c *gin.Context, ident, password, next string) {
 		DisplayName: username, PasswordHash: pw, Metadata: []byte("{}"), CreatedAt: now(),
 	}
 	if err := s.DB.CreateAccount(c.Request.Context(), acc, user); err != nil {
-		c.Data(http.StatusConflict, "text/html; charset=utf-8", accountPage(next, "That account already exists. Log in."))
+		s.renderAccount(c, http.StatusConflict, next, "That account already exists. Log in.")
 		return
 	}
 	if email != "" {
@@ -243,7 +249,7 @@ func usernameFromEmail(c *gin.Context, s *Server, email string) string {
 func (s *Server) rotateRecovery(c *gin.Context, next string) {
 	p, err := s.authenticate(c)
 	if err != nil || p.AccountID == "" {
-		c.Data(http.StatusUnauthorized, "text/html; charset=utf-8", accountPage(next, "Log in before rotating the recovery code."))
+		s.renderAccount(c, http.StatusUnauthorized, next, "Log in before rotating the recovery code.")
 		return
 	}
 	code := s.mintRecovery(c, p.AccountID)
@@ -272,7 +278,13 @@ func actorName(user store.User) string {
 	return user.ID
 }
 
-func accountPage(next, errMsg string) []byte {
+func (s *Server) renderAccount(c *gin.Context, status int, next, errMsg string) {
+	token := random(18)
+	s.writeAccountCSRF(c, token)
+	c.Data(status, "text/html; charset=utf-8", accountPage(next, token, errMsg))
+}
+
+func accountPage(next, csrf, errMsg string) []byte {
 	errHTML := ""
 	if errMsg != "" {
 		errHTML = "<p class=\"error\">" + htmlEscape(errMsg) + "</p>"
@@ -281,6 +293,7 @@ func accountPage(next, errMsg string) []byte {
 		"<p>One login identifier has one account. The password is typed on this page only.</p>" +
 		errHTML +
 		"<form method=\"post\" action=\"/oauth/account\">" +
+		"<input type=\"hidden\" name=\"_csrf\" value=\"" + htmlEscape(csrf) + "\">" +
 		"<input type=\"hidden\" name=\"next\" value=\"" + htmlEscape(next) + "\">" +
 		"<p><label>Email or username<br><input name=\"identifier\" autocomplete=\"username\" required></label></p>" +
 		"<p><label>Password<br><input name=\"password\" type=\"password\" autocomplete=\"current-password\"></label></p>" +

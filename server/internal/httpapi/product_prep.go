@@ -25,7 +25,7 @@ This is one skill with two modes. "Prep me" builds the pack. "Interview me" mock
 
 The server returns excerpts from the stored scraped posting, the matching profile lines, and the gaps between them. Phrase at most six questions, and only from those excerpts. "Keep going" starts another sitting of at most six. Do not add topics that are not in the excerpts. Do not score the person. The server stores no score.
 
-At the end of a sitting, write a debrief and send it as a message that starts with "debrief:". The server appends it to the debrief already on the job. You may draft one forward step — confirm the interview, send a thank-you, or ask for the next conversation — as a message that starts with "draft:". A new draft replaces the unsent body. Send the draft only after the person says so, from the connected mailbox, under the outreach send rules, with the resume PDF on email. Then say "sent" when the send worked or "send failed" when it did not. A successful send clears the draft. A failed send leaves it.
+At the end of a sitting, write a debrief and send it as a message that starts with "debrief:". The server appends it to the debrief already on the job. You may draft one forward step — confirm the interview, send a thank-you, or ask for the next conversation — as a message that starts with "draft:". A new draft replaces the unsent body. Send the draft only after the person says so. Before the mailbox sends, authorize it: the message is "send the draft", or save_prep send is "authorize". The server checks the outreach gate then. A missing email or resume PDF refuses the send; do not deliver it. When the server authorizes, send from the connected mailbox and attach the resume PDF on email. Then say "sent" when that authorized send worked, or "send failed" when it did not. "sent" only records a send the server already authorized. A recorded send clears the draft. A failed send leaves it.
 
 The round type is read from the job. When it has none, ask, and the server saves one of screen, onsite, or later.
 
@@ -54,15 +54,16 @@ type prepPack struct {
 }
 
 type storedPrep struct {
-	Pack     prepPack `json:"pack"`
-	Debriefs []string `json:"debriefs"`
-	Draft    string   `json:"draft"`
-	Round    string   `json:"round"`
-	Offer    string   `json:"offer_terms"`
+	Pack           prepPack `json:"pack"`
+	Debriefs       []string `json:"debriefs"`
+	Draft          string   `json:"draft"`
+	Round          string   `json:"round"`
+	Offer          string   `json:"offer_terms"`
+	SendAuthorized bool     `json:"send_authorized,omitempty"`
 }
 
 func (s *Server) beginPrep(c *gin.Context, grant agentflow.Grant, state askState, mode, text string) gin.H {
-	pack := s.buildPrep(c, grant.AccountID, mode, text, state)
+	pack := s.buildPrep(c, grant.AccountID, mode, text)
 	next := askState{Lane: state.Lane, PrepMode: mode, PrepJob: pack.JobID}
 	if pack.Question != "" && pack.Blocked == "" {
 		if pack.JobID == "" {
@@ -99,6 +100,8 @@ func (s *Server) prepFollowUp(c *gin.Context, grant agentflow.Grant, state askSt
 		return s.appendDebrief(c, grant, jobID, strings.TrimSpace(text[len("debrief:"):])), true
 	case strings.HasPrefix(norm, "draft:"):
 		return s.saveDraft(c, grant, jobID, strings.TrimSpace(text[len("draft:"):])), true
+	case hasJob && sendAuthRequest(norm):
+		return s.authorizeSend(c, grant, jobID), true
 	case hasJob && (norm == "sent" || norm == "send succeeded" || norm == "send ok"):
 		return s.finishSend(c, grant, jobID, true), true
 	case hasJob && (norm == "send failed" || norm == "could not send"):
@@ -158,8 +161,8 @@ func canonRound(text string) string {
 	}
 }
 
-func (s *Server) buildPrep(c *gin.Context, accountID, mode, text string, state askState) prepPack {
-	job, question := s.resolvePrepJob(c, accountID, text, state.PrepJob)
+func (s *Server) buildPrep(c *gin.Context, accountID, mode, text string) prepPack {
+	job, question := s.resolvePrepJob(c, accountID, text)
 	pack := prepPack{Mode: mode, Instruction: "Ask at most six questions, and only from the excerpts. The server stores no score."}
 	if question != "" {
 		pack.Question = question
@@ -169,6 +172,11 @@ func (s *Server) buildPrep(c *gin.Context, accountID, mode, text string, state a
 		pack.Question = "Which job should I prep?"
 		return pack
 	}
+	return s.fillPrep(c, accountID, mode, text, job)
+}
+
+func (s *Server) fillPrep(c *gin.Context, accountID, mode, text string, job store.Job) prepPack {
+	pack := prepPack{Mode: mode, Instruction: "Ask at most six questions, and only from the excerpts. The server stores no score."}
 	pack.JobID = job.ID
 	pack.Company = job.Company
 	pack.Title = job.Title
@@ -213,22 +221,24 @@ func (s *Server) packForJob(c *gin.Context, accountID, jobID, mode string) prepP
 	if err != nil {
 		return prepPack{Blocked: "That job is not on this account.", Instruction: "Ask which job to prep."}
 	}
-	return s.buildPrep(c, accountID, firstText(mode, "pack"), job.Company, askState{PrepJob: jobID})
+	return s.fillPrep(c, accountID, firstText(mode, "pack"), job.Company, job)
 }
 
-func (s *Server) resolvePrepJob(c *gin.Context, accountID, text, current string) (store.Job, string) {
+func (s *Server) resolvePrepJob(c *gin.Context, accountID, text string) (store.Job, string) {
 	jobs, _, _, err := s.DB.ListJobs(c.Request.Context(), storeJobFilter(accountID))
 	if err != nil {
 		return store.Job{}, "Jobs could not be read. Retry before prep."
 	}
-	if named, ok := namedJob(jobs, text); ok {
-		return named, ""
+	hits := jobsNamedIn(jobs, text)
+	if len(hits) == 1 {
+		return hits[0], ""
 	}
-	if current != "" && !strings.Contains(strings.ToLower(text), "which") {
-		if job, err := s.DB.Job(c.Request.Context(), accountID, current); err == nil {
-			return job, ""
-		}
+	if len(hits) > 1 {
+		return store.Job{}, whichPosting(hits)
 	}
+	// The message names no job. Use the single chatting, interview, or offer
+	// job. Do not keep a previous prep job when several are active, and do
+	// not keep it when the new message named more than one posting.
 	var active []store.Job
 	for _, job := range jobs {
 		if job.Stopped {
@@ -245,35 +255,51 @@ func (s *Server) resolvePrepJob(c *gin.Context, accountID, text, current string)
 	if len(active) == 0 {
 		return store.Job{}, "Which job should I prep? Name the company or title."
 	}
-	var names []string
-	for _, job := range active {
-		names = append(names, job.Company+" "+job.Title)
-	}
-	return store.Job{}, "Which job should I prep? " + strings.Join(names, "; ")
+	return store.Job{}, whichPosting(active)
 }
 
-func namedJob(jobs []store.Job, text string) (store.Job, bool) {
+func whichPosting(jobs []store.Job) string {
+	var names []string
+	for _, job := range jobs {
+		names = append(names, strings.TrimSpace(job.Company+" "+job.Title))
+	}
+	return "Which posting should I prep? " + strings.Join(names, "; ")
+}
+
+func jobsNamedIn(jobs []store.Job, text string) []store.Job {
 	low := strings.ToLower(text)
-	var hits []store.Job
+	var specific, companyHits, titleHits, idHits []store.Job
 	for _, job := range jobs {
 		company := strings.ToLower(strings.TrimSpace(job.Company))
 		title := strings.ToLower(strings.TrimSpace(job.Title))
-		if company != "" && strings.Contains(low, company) {
-			hits = append(hits, job)
+		companyOK := company != "" && strings.Contains(low, company)
+		titleOK := title != "" && len(title) > 3 && strings.Contains(low, title)
+		if companyOK && titleOK {
+			specific = append(specific, job)
 			continue
 		}
-		if title != "" && len(title) > 3 && strings.Contains(low, title) {
-			hits = append(hits, job)
+		if companyOK {
+			companyHits = append(companyHits, job)
+			continue
+		}
+		if titleOK {
+			titleHits = append(titleHits, job)
 			continue
 		}
 		if job.ID != "" && strings.Contains(low, strings.ToLower(job.ID)) {
-			hits = append(hits, job)
+			idHits = append(idHits, job)
 		}
 	}
-	if len(hits) == 1 {
-		return hits[0], true
+	if len(specific) > 0 {
+		return specific
 	}
-	return store.Job{}, false
+	if len(companyHits) > 0 {
+		return companyHits
+	}
+	if len(titleHits) > 0 {
+		return titleHits
+	}
+	return idHits
 }
 
 func excerpts(posting string) []string {
@@ -432,7 +458,7 @@ func (s *Server) appendDebrief(c *gin.Context, grant agentflow.Grant, jobID, tex
 		return gin.H{"error": "The debrief was empty.", "instruction": "Send the debrief again, starting with debrief:."}
 	}
 	if jobID == "" {
-		pack := s.buildPrep(c, grant.AccountID, "pack", text, askState{})
+		pack := s.buildPrep(c, grant.AccountID, "pack", text)
 		jobID = pack.JobID
 	}
 	if err := s.writePrep(c, grant.AccountID, jobID, func(prep *storedPrep) {
@@ -450,18 +476,61 @@ func (s *Server) appendDebrief(c *gin.Context, grant agentflow.Grant, jobID, tex
 func (s *Server) saveDraft(c *gin.Context, grant agentflow.Grant, jobID, text string) gin.H {
 	text = strings.TrimSpace(text)
 	if jobID == "" {
-		pack := s.buildPrep(c, grant.AccountID, "pack", "", askState{})
+		pack := s.buildPrep(c, grant.AccountID, "pack", "")
 		jobID = pack.JobID
 	}
 	if err := s.writePrep(c, grant.AccountID, jobID, func(prep *storedPrep) {
 		prep.Draft = text
+		prep.SendAuthorized = false
 	}); err != nil {
 		return gin.H{"error": err.Error()}
 	}
 	return gin.H{
 		"specific": true, "enter_loop": false, "skills_now": []string{"interview-prep"}, "skills_later": []string{},
 		"saved": "draft", "job_id": jobID, "draft": text,
-		"instruction": "The latest unsent draft replaced the previous body. Send it only after the person says so.",
+		"instruction": "The latest unsent draft replaced the previous body. Authorize the send before the mailbox delivers it. Email must attach the resume PDF.",
+	}
+}
+
+func sendAuthRequest(norm string) bool {
+	switch norm {
+	case "send the draft", "send it", "send this", "send the email", "send now", "please send":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) authorizeSend(c *gin.Context, grant agentflow.Grant, jobID string) gin.H {
+	if jobID == "" {
+		return gin.H{
+			"specific": true, "enter_loop": false, "sent": false, "authorized": false,
+			"instruction": "Ask which job before sending. Do not deliver the draft.",
+		}
+	}
+	profile := s.loadGateProfile(c, grant.AccountID)
+	field, remaining := profile.nextMissing(agentflow.LaneOutreach)
+	if field != "" {
+		out := gin.H{
+			"specific": true, "enter_loop": false, "sent": false, "authorized": false,
+			"job_id": jobID, "missing_field": field, "remaining_after": remaining,
+			"question":    fieldQuestion(field, remaining),
+			"instruction": "Do not send. The outreach gate refuses until this field is saved. The draft stays unsent. Ask the field, save it, then authorize the send again. Email must attach the resume PDF.",
+		}
+		if field == "resume" {
+			out["upload_url"] = s.mintResumeUpload(c, grant.AccountID)
+		}
+		return out
+	}
+	if err := s.writePrep(c, grant.AccountID, jobID, func(prep *storedPrep) {
+		prep.SendAuthorized = true
+	}); err != nil {
+		return gin.H{"error": err.Error(), "sent": false, "authorized": false, "instruction": "The send was not authorized. Do not deliver the draft."}
+	}
+	return gin.H{
+		"specific": true, "enter_loop": false, "authorized": true, "sent": false, "job_id": jobID,
+		"attach":      "resume",
+		"instruction": "The outreach send is authorized. Send from the connected mailbox now. Attach the resume PDF on email. Then say sent. Do not send before this authorization, and do not send email without the PDF.",
 	}
 }
 
@@ -472,19 +541,21 @@ func (s *Server) finishSend(c *gin.Context, grant agentflow.Grant, jobID string,
 			"instruction": "The send failed. The unsent draft stays on the job.",
 		}
 	}
-	if err := s.refuseLane(c, grant.AccountID, agentflow.LaneOutreach); err != nil {
-		if gate, isGate := err.(gateRefusal); isGate {
-			out := gate.payload()
-			out["sent"] = false
-			out["instruction"] = "The outreach send is refused until the missing field is saved. The draft stays unsent."
-			return out
+	job, err := s.DB.Job(c.Request.Context(), grant.AccountID, jobID)
+	if err != nil {
+		return gin.H{"error": "job not found", "sent": false, "authorized": false, "instruction": "The send was not logged. The draft stays unsent."}
+	}
+	if !readPrep(job).SendAuthorized {
+		return gin.H{
+			"specific": true, "enter_loop": false, "sent": false, "authorized": false, "job_id": jobID,
+			"instruction": "This send was not authorized. Do not record it. Authorize the send before the mailbox delivers it. The draft stays unsent.",
 		}
-		return gin.H{"error": err.Error(), "sent": false}
 	}
 	var body string
 	if err := s.writePrep(c, grant.AccountID, jobID, func(prep *storedPrep) {
 		body = prep.Draft
 		prep.Draft = ""
+		prep.SendAuthorized = false
 	}); err != nil {
 		return gin.H{"error": err.Error(), "sent": false, "instruction": "The send was not logged. The draft stays unsent."}
 	}
@@ -545,6 +616,7 @@ func (s *Server) toolSavePrep(c *gin.Context, grant agentflow.Grant, args map[st
 	if _, ok := args["draft"]; ok {
 		if err := s.writePrep(c, grant.AccountID, jobID, func(prep *storedPrep) {
 			prep.Draft = strAny(args["draft"])
+			prep.SendAuthorized = false
 		}); err != nil {
 			return nil, err
 		}
@@ -555,6 +627,8 @@ func (s *Server) toolSavePrep(c *gin.Context, grant agentflow.Grant, args map[st
 		}
 	}
 	switch strAny(args["send"]) {
+	case "authorize":
+		return s.authorizeSend(c, grant, jobID), nil
 	case "success", "sent":
 		return s.finishSend(c, grant, jobID, true), nil
 	case "failed":
@@ -571,7 +645,7 @@ func (s *Server) attachPrepSkill(c *gin.Context, grant agentflow.Grant, payload 
 	if jobID != "" {
 		pack = s.packForJob(c, grant.AccountID, jobID, mode)
 	} else {
-		pack = s.buildPrep(c, grant.AccountID, mode, "", state)
+		pack = s.buildPrep(c, grant.AccountID, mode, "")
 	}
 	payload["prep"] = pack
 	body := strAny(payload["body"])

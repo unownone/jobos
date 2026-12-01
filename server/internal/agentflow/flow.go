@@ -518,9 +518,8 @@ func (f *Flow) StartOrJoin(sessionID, accountID, lane string, run map[string]str
 		if accountID == "" && loop.SessionID != sessionID {
 			continue
 		}
-		if len(loop.RunValues) == 0 && len(run) > 0 {
-			f.loops[i].RunValues = copyStringMap(run)
-		}
+		// A joiner keeps the loop's values, including when the loop has none.
+		// Incoming RunBrief is copied only onto a loop this call creates.
 		return f.loops[i], true
 	}
 	loop := Loop{
