@@ -1,29 +1,37 @@
 package httpapi
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/unownone/jobos/server/internal/agentflow"
+	"github.com/unownone/jobos/server/internal/blob"
 	"github.com/unownone/jobos/server/internal/store"
 )
 
 func (s *Server) huntIntake(c *gin.Context, accountID, role, lane string) string {
 	profile := ""
-	if accountID != "" {
-		if obj, err := s.Blobs.Get(c.Request.Context(), accountID, candidateKey); err == nil {
-			profile = string(obj.Content)
-		}
-	}
+	flags := agentflow.IntakeFlags{}
 	var facts []agentflow.RankedFact
 	if accountID != "" {
-		loaded, err := s.rankedFacts(c, accountID, "", "", agentflow.NormalizeLane(firstText(role, lane)))
-		if err == nil {
+		obj, err := s.Blobs.Get(c.Request.Context(), accountID, candidateKey)
+		switch {
+		case err == nil:
+			profile = string(obj.Content)
+		case errors.Is(err, blob.ErrNotFound):
+		default:
+			flags.ProfileUnavailable = true
+		}
+		loaded, loadErr := s.rankedFacts(c, accountID, "", "", agentflow.NormalizeLane(firstText(role, lane)))
+		if loadErr != nil {
+			flags.MemoryUnavailable = true
+		} else {
 			facts = loaded
 		}
 	}
-	return agentflow.IntakePrefix(role, lane, profile, facts)
+	return agentflow.FormatIntake(role, lane, profile, facts, flags)
 }
 
 func (s *Server) withIntake(c *gin.Context, grant agentflow.Grant, role, lane, body string) (intake, wrapped string) {

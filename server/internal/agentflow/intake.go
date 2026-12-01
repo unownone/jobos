@@ -2,16 +2,30 @@ package agentflow
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
+
+// IntakeFlags tells the brief when a read failed, so a storage error is not
+// treated as an empty profile or an empty memory.
+type IntakeFlags struct {
+	ProfileUnavailable bool
+	MemoryUnavailable  bool
+}
 
 // IntakePrefix is the run brief prepended when a skill is picked up.
 // The profile is the base. Memory overrides a field only when the agent can
 // see that the memory names that field. The human's message and a steer win
 // for this run.
 func IntakePrefix(role, lane, profileYAML string, facts []RankedFact) string {
+	return FormatIntake(role, lane, profileYAML, facts, IntakeFlags{})
+}
+
+// FormatIntake is IntakePrefix plus read-failure flags.
+func FormatIntake(role, lane, profileYAML string, facts []RankedFact, flags IntakeFlags) string {
 	profile := parseHuntProfile(profileYAML)
 	focus, gather := briefFocus(role, lane)
 	var b strings.Builder
@@ -22,7 +36,9 @@ func IntakePrefix(role, lane, profileYAML string, facts []RankedFact) string {
 	b.WriteString("Say the filled values back in one pass. Ask only for a change, or for a field under Still open. ")
 	b.WriteString("Wait on an open field. A field they already named is locked. Then start.\n\n")
 	b.WriteString("This skill can " + focus + ". Gather: " + gather + ".\n\n")
-	if !profile.present {
+	if flags.ProfileUnavailable {
+		b.WriteString("Profile: unreadable right now. Retry the profile read before you lock this brief. This is not a missing profile, so do not send the human to /onboarding for this error.\n\n")
+	} else if !profile.present {
 		b.WriteString("Profile: not onboarded. Stop for /onboarding before you invent a candidate. Every field below is open.\n\n")
 	}
 	b.WriteString("## Base from the profile\n")
@@ -31,12 +47,16 @@ func IntakePrefix(role, lane, profileYAML string, facts []RankedFact) string {
 		b.WriteString("- " + line + "\n")
 	}
 	b.WriteString("\n## Base from memory\n")
-	mem := memoryBriefLines(facts)
-	if len(mem) == 0 {
-		b.WriteString("- none yet\n")
+	if flags.MemoryUnavailable {
+		b.WriteString("- unavailable. Call recall_memory and retry before you lock a field. Do not treat this as an empty memory.\n")
 	} else {
-		for _, line := range mem {
-			b.WriteString("- " + line + "\n")
+		mem := memoryBriefLines(facts)
+		if len(mem) == 0 {
+			b.WriteString("- none yet\n")
+		} else {
+			for _, line := range mem {
+				b.WriteString("- " + line + "\n")
+			}
 		}
 	}
 	b.WriteString("\n## Still open\n")
@@ -109,11 +129,16 @@ type huntProfile struct {
 	workAuth  string
 	visa      string
 	timezone  string
-	discovers int
-	shortlist int
-	applies   int
-	touches   int
+	discovers optionalInt
+	shortlist optionalInt
+	applies   optionalInt
+	touches   optionalInt
 	easyApply string
+}
+
+type optionalInt struct {
+	set bool
+	n   int
 }
 
 func (p huntProfile) lines(lane string) []string {
@@ -131,26 +156,26 @@ func (p huntProfile) howMany(lane string) string {
 	switch NormalizeLane(lane) {
 	case LaneFind:
 		var parts []string
-		if p.discovers > 0 {
-			parts = append(parts, fmt.Sprintf("up to %d found per cycle", p.discovers))
+		if p.discovers.set {
+			parts = append(parts, fmt.Sprintf("up to %d found per cycle", p.discovers.n))
 		}
-		if p.shortlist > 0 {
-			parts = append(parts, fmt.Sprintf("up to %d shortlisted per cycle", p.shortlist))
+		if p.shortlist.set {
+			parts = append(parts, fmt.Sprintf("up to %d shortlisted per cycle", p.shortlist.n))
 		}
 		if len(parts) == 0 {
 			return "not set"
 		}
 		return strings.Join(parts, "; ")
 	case LaneApply:
-		if p.applies == 0 {
+		if !p.applies.set {
 			return "not set"
 		}
-		return fmt.Sprintf("up to %d applies today", p.applies)
+		return fmt.Sprintf("up to %d applies today", p.applies.n)
 	case LaneOutreach:
-		if p.touches == 0 {
+		if !p.touches.set {
 			return "not set"
 		}
-		return fmt.Sprintf("up to %d touches per person", p.touches)
+		return fmt.Sprintf("up to %d touches per person", p.touches.n)
 	default:
 		return "not set"
 	}
@@ -159,11 +184,11 @@ func (p huntProfile) howMany(lane string) string {
 func (p huntProfile) laneCapsSet(lane string) bool {
 	switch NormalizeLane(lane) {
 	case LaneFind:
-		return p.shortlist > 0 || p.discovers > 0
+		return p.shortlist.set || p.discovers.set
 	case LaneApply:
-		return p.applies > 0
+		return p.applies.set
 	case LaneOutreach:
-		return p.touches > 0
+		return p.touches.set
 	default:
 		return false
 	}
@@ -199,14 +224,26 @@ func (p huntProfile) timeLine() string {
 }
 
 func (p huntProfile) countLine() string {
-	if p.discovers == 0 && p.shortlist == 0 && p.applies == 0 && p.touches == 0 && p.easyApply == "" {
+	if !p.discovers.set && !p.shortlist.set && !p.applies.set && !p.touches.set && p.easyApply == "" {
 		return "not set"
 	}
-	line := fmt.Sprintf("discovers %d / cycle, shortlist %d / cycle, applies %d / day, outreach %d / person", p.discovers, p.shortlist, p.applies, p.touches)
+	line := strings.Join([]string{
+		capPhrase("discovers", "/ cycle", p.discovers),
+		capPhrase("shortlist", "/ cycle", p.shortlist),
+		capPhrase("applies", "/ day", p.applies),
+		capPhrase("outreach", "/ person", p.touches),
+	}, ", ")
 	if p.easyApply != "" {
 		line += "; easy apply: " + p.easyApply
 	}
 	return line
+}
+
+func capPhrase(name, unit string, value optionalInt) string {
+	if !value.set {
+		return name + ": not set"
+	}
+	return fmt.Sprintf("%s %d %s", name, value.n, unit)
 }
 
 func (p huntProfile) valueLine() string {
@@ -282,8 +319,9 @@ func joinLabeled(label string, items []string) string {
 
 func memoryBriefLines(facts []RankedFact) []string {
 	var lines []string
-	for _, fact := range facts {
+	for i, fact := range facts {
 		if len(lines) == 5 {
+			lines = append(lines, fmt.Sprintf("%d more memory facts. Call recall_memory before you lock a field those facts might override.", len(facts)-i))
 			break
 		}
 		title := strings.TrimSpace(fact.Title)
@@ -312,37 +350,11 @@ func clipText(s string, n int) string {
 	if n < 4 || len(s) <= n {
 		return s
 	}
-	return s[:n-3] + "..."
-}
-
-type profileYAML struct {
-	Titles    []string `yaml:"titles"`
-	Locations []string `yaml:"locations"`
-	Timezone  string   `yaml:"timezone"`
-	Identity  struct {
-		Location          string `yaml:"location"`
-		Timezone          string `yaml:"timezone"`
-		WorkAuthorization string `yaml:"work_authorization"`
-	} `yaml:"identity"`
-	Target struct {
-		Titles       []string `yaml:"titles"`
-		Seniority    []string `yaml:"seniority"`
-		Domains      []string `yaml:"domains"`
-		Locations    []string `yaml:"locations"`
-		Remote       string   `yaml:"remote"`
-		SalaryFloor  int      `yaml:"salary_floor_usd"`
-		VisaNeeds    *bool    `yaml:"visa_needs"`
-		CompanySizes []string `yaml:"company_sizes"`
-		MustHaves    []string `yaml:"must_haves"`
-		DealBreakers []string `yaml:"deal_breakers"`
-	} `yaml:"target"`
-	Constraints struct {
-		MaxDiscovers int    `yaml:"max_discovers_per_cycle"`
-		MaxShortlist int    `yaml:"max_shortlist_per_cycle"`
-		MaxApplies   int    `yaml:"max_applies_per_day"`
-		MaxTouches   int    `yaml:"max_outreach_touches_per_person"`
-		EasyApply    string `yaml:"easy_apply_policy"`
-	} `yaml:"constraints"`
+	cut := n - 3
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
 }
 
 func parseHuntProfile(text string) huntProfile {
@@ -350,57 +362,176 @@ func parseHuntProfile(text string) huntProfile {
 	if text == "" {
 		return huntProfile{}
 	}
-	var doc profileYAML
-	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+	var root map[string]any
+	if err := yaml.Unmarshal([]byte(text), &root); err != nil || root == nil {
 		return huntProfile{present: true}
 	}
 	p := huntProfile{present: true}
-	p.titles = firstList(doc.Target.Titles, doc.Titles)
-	p.seniority = cleanList(doc.Target.Seniority)
-	p.domains = cleanList(doc.Target.Domains)
-	p.locations = firstList(doc.Target.Locations, doc.Locations)
-	p.home = strings.TrimSpace(doc.Identity.Location)
-	p.remote = strings.TrimSpace(doc.Target.Remote)
-	if doc.Target.SalaryFloor > 0 {
-		p.salary = fmt.Sprintf("%d", doc.Target.SalaryFloor)
+	p.titles = stringList(prefer(root, "target", "titles"), true)
+	p.seniority = stringList(prefer(root, "target", "seniority"), true)
+	p.domains = stringList(prefer(root, "target", "domains"), true)
+	p.locations = stringList(prefer(root, "target", "locations"), true)
+	p.home = scalar(prefer(root, "identity", "location"))
+	p.remote = scalar(prefer(root, "target", "remote"))
+	if salary, ok := wholeNumber(prefer(root, "target", "salary_floor_usd")); ok && salary > 0 {
+		p.salary = strconv.Itoa(salary)
 	}
-	p.sizes = cleanList(doc.Target.CompanySizes)
-	p.must = cleanList(doc.Target.MustHaves)
-	p.deals = cleanList(doc.Target.DealBreakers)
-	p.workAuth = strings.TrimSpace(doc.Identity.WorkAuthorization)
-	if doc.Target.VisaNeeds != nil {
-		if *doc.Target.VisaNeeds {
+	p.sizes = stringList(prefer(root, "target", "company_sizes"), true)
+	p.must = stringList(prefer(root, "target", "must_haves"), false)
+	p.deals = stringList(prefer(root, "target", "deal_breakers"), false)
+	p.workAuth = scalar(prefer(root, "identity", "work_authorization"))
+	if visa, ok := rootBool(prefer(root, "target", "visa_needs")); ok {
+		if visa {
 			p.visa = "yes"
 		} else {
 			p.visa = "no"
 		}
 	}
-	p.timezone = strings.TrimSpace(doc.Identity.Timezone)
-	if p.timezone == "" {
-		p.timezone = strings.TrimSpace(doc.Timezone)
-	}
-	p.discovers = doc.Constraints.MaxDiscovers
-	p.shortlist = doc.Constraints.MaxShortlist
-	p.applies = doc.Constraints.MaxApplies
-	p.touches = doc.Constraints.MaxTouches
-	p.easyApply = strings.TrimSpace(doc.Constraints.EasyApply)
+	p.timezone = scalar(prefer(root, "identity", "timezone"))
+	p.discovers = readCap(root, "max_discovers_per_cycle")
+	p.shortlist = readCap(root, "max_shortlist_per_cycle")
+	p.applies = readCap(root, "max_applies_per_day")
+	p.touches = readCap(root, "max_outreach_touches_per_person")
+	p.easyApply = scalar(prefer(root, "constraints", "easy_apply_policy"))
 	return p
 }
 
-func firstList(primary, fallback []string) []string {
-	if cleaned := cleanList(primary); len(cleaned) > 0 {
-		return cleaned
+func prefer(root map[string]any, nest, key string) any {
+	if nested, ok := root[nest].(map[string]any); ok {
+		if value, ok := nested[key]; ok && !blank(value) {
+			return value
+		}
 	}
-	return cleanList(fallback)
+	if value, ok := root[key]; ok && !blank(value) {
+		return value
+	}
+	return nil
 }
 
-func cleanList(items []string) []string {
+func readCap(root map[string]any, key string) optionalInt {
+	value := prefer(root, "constraints", key)
+	if value == nil {
+		return optionalInt{}
+	}
+	n, ok := wholeNumber(value)
+	if !ok {
+		return optionalInt{}
+	}
+	return optionalInt{set: true, n: n}
+}
+
+func wholeNumber(value any) (int, bool) {
+	switch typed := value.(type) {
+	case int:
+		return typed, true
+	case int64:
+		return int(typed), true
+	case uint64:
+		return int(typed), true
+	case float64:
+		return int(typed), true
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(typed))
+		if err != nil {
+			return 0, false
+		}
+		return n, true
+	default:
+		return 0, false
+	}
+}
+
+func rootBool(value any) (bool, bool) {
+	switch typed := value.(type) {
+	case bool:
+		return typed, true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(typed)) {
+		case "true", "yes":
+			return true, true
+		case "false", "no":
+			return false, true
+		}
+	}
+	return false, false
+}
+
+func stringList(value any, splitCommas bool) []string {
+	switch typed := value.(type) {
+	case nil:
+		return nil
+	case string:
+		if splitCommas {
+			return splitList(typed)
+		}
+		text := strings.TrimSpace(typed)
+		if text == "" {
+			return nil
+		}
+		return []string{text}
+	case []any:
+		var out []string
+		for _, item := range typed {
+			text := scalar(item)
+			if text != "" {
+				out = append(out, text)
+			}
+		}
+		return out
+	default:
+		text := scalar(value)
+		if text == "" {
+			return nil
+		}
+		if splitCommas {
+			return splitList(text)
+		}
+		return []string{text}
+	}
+}
+
+func splitList(text string) []string {
 	var out []string
-	for _, item := range items {
-		item = strings.TrimSpace(item)
-		if item != "" {
-			out = append(out, item)
+	for _, part := range strings.Split(text, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
 		}
 	}
 	return out
+}
+
+func scalar(value any) string {
+	switch typed := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(typed)
+	case bool:
+		if typed {
+			return "yes"
+		}
+		return "no"
+	case int:
+		return strconv.Itoa(typed)
+	case int64:
+		return strconv.FormatInt(typed, 10)
+	case float64:
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	default:
+		return strings.TrimSpace(fmt.Sprint(typed))
+	}
+}
+
+func blank(value any) bool {
+	switch typed := value.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(typed) == ""
+	case []any:
+		return len(typed) == 0
+	default:
+		return false
+	}
 }
