@@ -776,6 +776,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [sourceYaml, setSourceYaml] = useState("");
   const dirty = JSON.stringify(values) !== savedSnapshot;
   const savedValues = useMemo(() => {
     try {
@@ -793,6 +794,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
         if (!next.timezone) next.timezone = systemTimezone();
         setValues(next);
         setSavedSnapshot(JSON.stringify(next));
+        setSourceYaml(data.yaml);
         setEditAll(!profileComplete(next));
         setStep(1);
       } else {
@@ -867,9 +869,11 @@ export function Onboarding({ me }: { me: SessionMe }) {
         revision: String(Number(values.revision || "0") + 1),
       };
       try {
-        await api("/api/candidate", { method: "PUT", body: toYaml(nextValues), headers: { "Content-Type": "text/yaml" } });
+        const body = toYaml(nextValues, sourceYaml);
+        await api("/api/candidate", { method: "PUT", body, headers: { "Content-Type": "text/yaml" } });
         setValues(nextValues);
         setSavedSnapshot(JSON.stringify(nextValues));
+        setSourceYaml(body);
         setOpenFields([]);
         setNote(already
           ? "Saved. Change one or two fields whenever something is out of date."

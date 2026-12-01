@@ -161,4 +161,27 @@ email: ada@example.com`,
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/^phone$/i)).toBeNull();
   });
+
+  it("shows a nested Hub profile as the saved sheet", async () => {
+    fetchApi.mockResolvedValue({
+      yaml: [
+        "identity:",
+        "  full_name: Grace Hopper",
+        "  email: grace@navy.test",
+        "target:",
+        "  titles:",
+        "    - Compiler Engineer",
+        "  locations:",
+        "    - Remote",
+      ].join("\n"),
+    });
+    render(
+      <MemoryRouter>
+        <Onboarding me={{ actor: "ada", role: "admin" }} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("heading", { name: "Grace Hopper" })).toBeInTheDocument();
+    expect(screen.getByText(/who agents treat as the candidate/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restart guided flow" })).toBeNull();
+  });
 });
