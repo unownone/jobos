@@ -140,7 +140,13 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 		c.Redirect(http.StatusFound, agentflow.WithQuery(redirectURI, map[string]string{"code": code, "state": c.Query("state")}))
 		return
 	}
-	csrf, _ := c.Cookie(cookieCSRF)
+	csrf := random(18)
+	s.writeOAuthCSRF(c, csrf)
+	// Chrome applies the consent page's form-action policy to the 302 that
+	// carries the code back to the OAuth client. 'self' does not include it.
+	if src := cspFormSource(redirectURI); src != "" {
+		c.Header("Content-Security-Policy", s.contentSecurityPolicy(c, src))
+	}
 	host := redirectHost(redirectURI)
 	warn := ""
 	if agentflow.ImpersonatesClient(client.Name) {
@@ -187,6 +193,7 @@ func redirectHost(uri string) string {
 }
 
 func (s *Server) oauthAuthorizePost(c *gin.Context) {
+	s.clearOAuthCSRF(c)
 	p := principalFrom(c)
 	if p.Role != "admin" {
 		oauthFail(c, 403, "access_denied", "admin session required")

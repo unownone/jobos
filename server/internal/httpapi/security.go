@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ func (s *Server) securityMiddleware(c *gin.Context) {
 	c.Header("X-Frame-Options", "DENY")
 	c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
 	c.Header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-	c.Header("Content-Security-Policy", "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'")
+	c.Header("Content-Security-Policy", s.contentSecurityPolicy(c))
 	if cookieSecure(c, s.Cfg.PublicURL) {
 		c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 	}
@@ -45,6 +46,73 @@ func (s *Server) securityMiddleware(c *gin.Context) {
 	c.Next()
 }
 
+func (s *Server) contentSecurityPolicy(c *gin.Context, formSources ...string) string {
+	formAction := "'self'"
+	if origin := documentOrigin(c, s.Cfg.PublicURL); origin != "" {
+		formAction += " " + origin
+	}
+	for _, src := range formSources {
+		if src != "" {
+			formAction += " " + src
+		}
+	}
+	return "default-src 'self'; base-uri 'self'; form-action " + formAction + "; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+}
+
+// cspFormSource is the origin Chrome must see in form-action before it will
+// follow the 302 from the consent POST. form-action is enforced on that
+// redirect, and the allowed list is the consent document's policy.
+func cspFormSource(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !cspScheme(parsed.Scheme) {
+		return ""
+	}
+	switch parsed.Scheme {
+	case "javascript", "data", "file", "vbscript":
+		return ""
+	}
+	if parsed.Host != "" {
+		if strings.ContainsAny(parsed.Host, " ;\"'\\") {
+			return ""
+		}
+		return parsed.Scheme + "://" + parsed.Host
+	}
+	// cursor:/callback has a scheme and a path, no authority. CSP can name
+	// that shape only as a scheme source. http and https stay host-only so a
+	// path-only URL cannot allow every site on that scheme.
+	if parsed.Scheme == "http" || parsed.Scheme == "https" || (parsed.Path == "" && parsed.Opaque == "") {
+		return ""
+	}
+	return parsed.Scheme + ":"
+}
+
+func cspScheme(scheme string) bool {
+	if scheme == "" {
+		return false
+	}
+	for i, r := range scheme {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		case i > 0 && (r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func documentOrigin(c *gin.Context, publicURL string) string {
+	host := strings.TrimSpace(c.Request.Host)
+	if host == "" || strings.ContainsAny(host, " ;\"'\\") {
+		return ""
+	}
+	scheme := "http"
+	if cookieSecure(c, publicURL) {
+		scheme = "https"
+	}
+	return scheme + "://" + host
+}
+
 func (s *Server) originAllowed(origin string) bool {
 	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
 	if origin == "" {
@@ -62,6 +130,25 @@ func setCookie(c *gin.Context, name, value string, maxAge int, httpOnly bool, sa
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name: name, Value: value, Path: "/", MaxAge: maxAge,
 		HttpOnly: httpOnly, Secure: secure, SameSite: sameSite,
+	})
+}
+
+// writeOAuthCSRF mints the double-submit token for the consent form.
+// hub_csrf is SameSite=Strict, so a cross-site OAuth redirect does not send
+// it and the form cannot copy it. This cookie is set on the consent response
+// and comes back on the same-site Approve/Deny POST. A cross-site POST from
+// another site does not include a Lax cookie.
+func (s *Server) writeOAuthCSRF(c *gin.Context, token string) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name: cookieOAuthCSRF, Value: token, Path: "/oauth/authorize", MaxAge: 600,
+		HttpOnly: true, Secure: cookieSecure(c, s.Cfg.PublicURL), SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) clearOAuthCSRF(c *gin.Context) {
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name: cookieOAuthCSRF, Value: "", Path: "/oauth/authorize", MaxAge: -1,
+		HttpOnly: true, Secure: cookieSecure(c, s.Cfg.PublicURL), SameSite: http.SameSiteLaxMode,
 	})
 }
 

@@ -110,12 +110,8 @@ func (s *Server) cachedSession(c *gin.Context, raw string) (principal, bool) {
 	if hit.Gen != s.userGen(c.Request.Context(), hit.User.ID) {
 		return principal{}, false
 	}
-	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
-		csrfCookie, _ := c.Cookie(cookieCSRF)
-		header := c.GetHeader("X-CSRF")
-		if csrfCookie == "" || header == "" || !constEq(csrfCookie, header) || hit.CSRFHash != hash(header) {
-			return principal{}, false
-		}
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && !s.sessionCSRFValid(c, hit.CSRFHash) {
+		return principal{}, false
 	}
 	p := principalFromUser(hit.User.asUser(), "session", "")
 	p.SessionID = hit.ID

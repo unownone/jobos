@@ -31,10 +31,11 @@ import (
 )
 
 const (
-	cookieSession = "hub_session"
-	cookieCSRF    = "hub_csrf"
-	candidateKey  = "candidate.yaml"
-	resumeKey     = "candidate-resume.pdf"
+	cookieSession   = "hub_session"
+	cookieCSRF      = "hub_csrf"
+	cookieOAuthCSRF = "hub_oauth_csrf"
+	candidateKey    = "candidate.yaml"
+	resumeKey       = "candidate-resume.pdf"
 )
 
 type Server struct {
@@ -353,12 +354,8 @@ func (s *Server) authenticate(c *gin.Context) (principal, error) {
 		_ = s.DB.DeleteSession(c.Request.Context(), sess.ID)
 		return principal{}, &httpError{http.StatusUnauthorized, "session expired"}
 	}
-	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
-		csrfCookie, _ := c.Cookie(cookieCSRF)
-		header := c.GetHeader("X-CSRF")
-		if csrfCookie == "" || header == "" || !constEq(csrfCookie, header) || sess.CSRFHash != hash(header) {
-			return principal{}, &httpError{http.StatusForbidden, "missing or invalid X-CSRF"}
-		}
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && !s.sessionCSRFValid(c, sess.CSRFHash) {
+		return principal{}, &httpError{http.StatusForbidden, "missing or invalid X-CSRF"}
 	}
 	user, err := s.DB.User(c.Request.Context(), sess.UserID)
 	if err != nil || user.DisabledAt != "" {
@@ -377,6 +374,29 @@ func (s *Server) authenticate(c *gin.Context) (principal, error) {
 	p := principalFromUser(user, "session", "")
 	p.SessionID = sess.ID
 	return p, nil
+}
+
+// sessionCSRFValid accepts the SPA header or, only for the OAuth consent
+// form, the _csrf field that matches the hub_oauth_csrf cookie. The consent
+// page is a browser form POST, which cannot set X-CSRF.
+func (s *Server) sessionCSRFValid(c *gin.Context, csrfHash string) bool {
+	cookie, _ := c.Cookie(cookieCSRF)
+	header := c.GetHeader("X-CSRF")
+	if cookie != "" && header != "" && constEq(cookie, header) && csrfHash == hash(header) {
+		return true
+	}
+	if c.Request.Method != http.MethodPost || c.Request.URL.Path != "/oauth/authorize" {
+		return false
+	}
+	if err := c.Request.ParseForm(); err != nil {
+		return false
+	}
+	formToken := c.Request.PostForm.Get("_csrf")
+	oauthCookie, err := c.Cookie(cookieOAuthCSRF)
+	if err != nil || formToken == "" || oauthCookie == "" || !constEq(formToken, oauthCookie) {
+		return false
+	}
+	return true
 }
 
 func authKind(kind string) string {
