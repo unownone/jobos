@@ -100,26 +100,285 @@ export function emptyProfile(): ProfileValues {
   return Object.fromEntries(KEYS.map((key) => [key, ""])) as ProfileValues;
 }
 
-export function fromYaml(text: string): ProfileValues {
-  const values = emptyProfile();
-  for (const line of String(text || "").split("\n")) {
-    const cut = line.indexOf(":");
-    if (cut < 1) continue;
-    const key = line.slice(0, cut).trim();
-    const value = line.slice(cut + 1).trim();
-    if (key === "name") values.full_name = value;
-    else if (key in values) values[key as ProfileKey] = value;
+type SectionName = "identity" | "target" | "proof" | "materials";
+type FieldKind = "scalar" | "commas" | "lines";
+
+type FieldSpec = {
+  id: Exclude<ProfileKey, "revision">;
+  section: SectionName;
+  aliases: readonly string[];
+  kind: FieldKind;
+};
+
+const FIELDS: readonly FieldSpec[] = [
+  { id: "full_name", section: "identity", aliases: ["full_name", "name"], kind: "scalar" },
+  { id: "preferred_name", section: "identity", aliases: ["preferred_name"], kind: "scalar" },
+  { id: "email", section: "identity", aliases: ["email"], kind: "scalar" },
+  { id: "phone", section: "identity", aliases: ["phone"], kind: "scalar" },
+  { id: "location", section: "identity", aliases: ["location"], kind: "scalar" },
+  { id: "timezone", section: "identity", aliases: ["timezone"], kind: "scalar" },
+  { id: "work_authorization", section: "identity", aliases: ["work_authorization"], kind: "scalar" },
+  { id: "linkedin_url", section: "identity", aliases: ["linkedin_url"], kind: "scalar" },
+  { id: "github_url", section: "identity", aliases: ["github_url"], kind: "scalar" },
+  { id: "titles", section: "target", aliases: ["titles"], kind: "commas" },
+  { id: "locations", section: "target", aliases: ["locations"], kind: "commas" },
+  { id: "seniority", section: "target", aliases: ["seniority"], kind: "commas" },
+  { id: "domains", section: "target", aliases: ["domains"], kind: "commas" },
+  { id: "remote", section: "target", aliases: ["remote"], kind: "scalar" },
+  { id: "must_haves", section: "target", aliases: ["must_haves"], kind: "lines" },
+  { id: "deal_breakers", section: "target", aliases: ["deal_breakers"], kind: "lines" },
+  { id: "headline", section: "proof", aliases: ["headline"], kind: "scalar" },
+  { id: "years", section: "proof", aliases: ["years_experience", "years"], kind: "scalar" },
+  { id: "stack", section: "proof", aliases: ["stack"], kind: "commas" },
+  { id: "highlights", section: "proof", aliases: ["highlights"], kind: "lines" },
+  { id: "do_not_claim", section: "proof", aliases: ["do_not_claim"], kind: "lines" },
+  { id: "writing_voice", section: "materials", aliases: ["writing_voice"], kind: "scalar" },
+];
+
+function isSection(key: string): key is SectionName {
+  switch (key) {
+    case "identity":
+    case "target":
+    case "proof":
+    case "materials":
+      return true;
+    default:
+      return false;
   }
-  return values;
 }
 
-export function toYaml(values: ProfileValues): string {
+function fieldByAlias(alias: string): FieldSpec | undefined {
+  return FIELDS.find((field) => field.aliases.includes(alias));
+}
+
+function fieldInSection(section: SectionName, alias: string): FieldSpec | undefined {
+  return FIELDS.find((field) => field.section === section && field.aliases.includes(alias));
+}
+
+function unquote(value: string): string {
+  const trimmed = value.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2)
+    || (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function splitCsv(value: string): string[] {
+  return value.split(",").map((part) => unquote(part)).filter((part) => part !== "");
+}
+
+function itemsFrom(field: FieldSpec, raw: string): string[] {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    const inner = trimmed.slice(1, -1).trim();
+    return inner ? splitCsv(inner) : [];
+  }
+  if (field.kind === "lines") {
+    const one = unquote(trimmed);
+    return one ? [one] : [];
+  }
+  return splitCsv(unquote(trimmed));
+}
+
+function joinField(field: FieldSpec, items: string[]): string {
+  return field.kind === "lines" ? items.join("\n") : items.join(", ");
+}
+
+function quoteYaml(value: string): string {
+  if (value === "") return '""';
+  if (/[:#]|^\s|\s$|^[[\]{}&*!|>%@`]|"/.test(value)) {
+    return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  }
+  return value;
+}
+
+function emitField(keyName: string, field: FieldSpec, value: string): string[] {
+  const pad = "  ";
+  if (field.kind === "scalar") {
+    if (field.id === "years" && /^\d+$/.test(value.trim())) return [`${pad}${keyName}: ${value.trim()}`];
+    return [`${pad}${keyName}: ${quoteYaml(value)}`];
+  }
+  const items = field.kind === "lines"
+    ? value.split("\n").map((part) => part.trim()).filter(Boolean)
+    : splitCsv(value);
+  if (items.length <= 1 && field.kind === "commas") return [`${pad}${keyName}: ${quoteYaml(items[0] || "")}`];
+  return [`${pad}${keyName}:`, ...items.map((item) => `${pad}  - ${quoteYaml(item)}`)];
+}
+
+export function fromYaml(text: string): ProfileValues {
+  const values = emptyProfile();
+  const lists = new Map<FieldSpec["id"], string[]>();
+  let section: SectionName | "" = "";
+  let listField: FieldSpec | undefined;
+  for (const line of String(text || "").split("\n")) {
+    const trim = line.trim();
+    if (trim === "" || trim.startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (trim.startsWith("- ")) {
+      if (!listField) continue;
+      const item = unquote(trim.slice(2));
+      if (!item) continue;
+      const items = lists.get(listField.id) ?? [];
+      items.push(item);
+      lists.set(listField.id, items);
+      continue;
+    }
+    const cut = trim.indexOf(":");
+    if (cut < 1) continue;
+    const key = trim.slice(0, cut).trim();
+    const raw = trim.slice(cut + 1).trim();
+    if (indent === 0) {
+      listField = undefined;
+      if (isSection(key) && raw === "") {
+        section = key;
+        continue;
+      }
+      section = "";
+      if (key === "revision") {
+        values.revision = unquote(raw);
+        continue;
+      }
+      const field = fieldByAlias(key);
+      if (field) readField(field, raw);
+      continue;
+    }
+    if (!section) continue;
+    const field = fieldInSection(section, key);
+    if (!field) {
+      listField = undefined;
+      continue;
+    }
+    readField(field, raw);
+  }
+  for (const [id, items] of lists) values[id] = joinField(fieldByAlias(id) as FieldSpec, items);
+  return values;
+
+  function readField(field: FieldSpec, raw: string) {
+    if (field.kind === "scalar") {
+      listField = undefined;
+      values[field.id] = unquote(raw);
+      return;
+    }
+    if (raw === "" || raw === "|" || raw === ">") {
+      listField = field;
+      lists.set(field.id, []);
+      return;
+    }
+    listField = undefined;
+    lists.set(field.id, itemsFrom(field, raw));
+  }
+}
+
+function flatYaml(values: ProfileValues): string {
   const lines = [`name: ${values.full_name || ""}`];
   for (const key of KEYS) {
     if (key === "full_name") continue;
     lines.push(`${key}: ${(values[key] || "").replace(/\n/g, " / ")}`);
   }
   return `${lines.join("\n")}\n`;
+}
+
+function hasNestedProfile(text: string): boolean {
+  return text.split("\n").some((line) => /^(identity|target|proof|materials):\s*$/.test(line));
+}
+
+function skipList(lines: string[], start: number, keyIndent: number): number {
+  let next = start;
+  while (next < lines.length) {
+    const trim = lines[next].trim();
+    if (trim === "") {
+      next += 1;
+      continue;
+    }
+    const indent = lines[next].length - lines[next].trimStart().length;
+    if (trim.startsWith("- ") && indent > keyIndent) {
+      next += 1;
+      continue;
+    }
+    break;
+  }
+  return next;
+}
+
+function patchNested(original: string, values: ProfileValues): string {
+  const lines = original.replace(/\r\n/g, "\n").split("\n");
+  const out: string[] = [];
+  const seen = new Set<ProfileKey>();
+  let section: SectionName | "" = "";
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    const trim = line.trim();
+    const indent = line.length - line.trimStart().length;
+    if (trim === "" || trim.startsWith("#")) {
+      out.push(line);
+      index += 1;
+      continue;
+    }
+    const cut = trim.indexOf(":");
+    const key = cut > 0 ? trim.slice(0, cut).trim() : "";
+    const raw = cut > 0 ? trim.slice(cut + 1).trim() : "";
+    if (indent === 0) {
+      if (isSection(key) && raw === "") {
+        section = key;
+        out.push(line);
+        index += 1;
+        continue;
+      }
+      section = "";
+      if (key === "revision") {
+        out.push(`revision: ${values.revision || ""}`);
+        seen.add("revision");
+        index += 1;
+        continue;
+      }
+      out.push(line);
+      index += 1;
+      continue;
+    }
+    const field = section ? fieldInSection(section, key) : undefined;
+    if (!field || trim.startsWith("- ")) {
+      out.push(line);
+      index += 1;
+      continue;
+    }
+    const next = skipList(lines, index + 1, indent);
+    if (!seen.has(field.id)) out.push(...emitField(key, field, values[field.id] || ""));
+    seen.add(field.id);
+    index = next;
+  }
+  const sections: SectionName[] = ["identity", "target", "proof", "materials"];
+  for (const name of sections) {
+    const missing = FIELDS.filter((field) => field.section === name && !seen.has(field.id) && (values[field.id] || "").trim());
+    if (!missing.length) continue;
+    let at = out.findIndex((row) => row.trim() === `${name}:` && row.trimStart() === row.trim());
+    if (at < 0) {
+      if (out.length && out[out.length - 1] !== "") out.push("");
+      out.push(`${name}:`);
+      at = out.length - 1;
+    }
+    let end = at + 1;
+    while (end < out.length) {
+      const row = out[end];
+      if (row.trim() === "" || row.trim().startsWith("#") || row.startsWith(" ") || row.startsWith("\t")) {
+        end += 1;
+        continue;
+      }
+      break;
+    }
+    const emitted = missing.flatMap((field) => emitField(field.aliases[0], field, values[field.id] || ""));
+    out.splice(end, 0, ...emitted);
+  }
+  if (!seen.has("revision")) out.push(`revision: ${values.revision || ""}`);
+  return `${out.join("\n").replace(/\n+$/, "")}\n`;
+}
+
+export function toYaml(values: ProfileValues, original = ""): string {
+  if (!hasNestedProfile(original)) return flatYaml(values);
+  return patchNested(original, values);
 }
 
 export function systemTimezone(): string {

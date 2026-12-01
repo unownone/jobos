@@ -45,22 +45,29 @@ describe("auth pending", () => {
     expect(screen.queryByText("secret board")).toBeNull();
   });
 
-  it("grays log out until the request settles, then returns the idle label", async () => {
+  it("grays sign out until the request settles, then returns the idle label", async () => {
     const user = userEvent.setup();
     const gate = deferred<unknown>();
-    fetchApi.mockReturnValue(gate.promise);
+    fetchApi.mockImplementation((path) => {
+      if (path === "/api/auth/logout") return gate.promise;
+      if (path === "/api/candidate") return Promise.resolve({ yaml: "name: Ada Lovelace\n" });
+      return Promise.resolve({});
+    });
     session.mockReturnValue({ status: "in", me: { actor: "ada", role: "admin" } });
     render(
       <MemoryRouter>
         <Home me={{ actor: "ada", role: "admin" }} />
       </MemoryRouter>,
     );
-    await user.click(screen.getByRole("button", { name: "Log out" }));
-    const pending = screen.getByRole("button", { name: "Signing out…" });
+    await user.click(await screen.findByRole("button", { name: /ada lovelace/i }));
+    expect(screen.getByRole("menuitem", { name: "User data" })).toHaveAttribute("href", "/onboarding");
+    expect(screen.getByRole("menuitem", { name: "Memories" })).toHaveAttribute("href", "/admin/memory");
+    await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    const pending = screen.getByRole("menuitem", { name: "Signing out…" });
     expect(pending).toBeDisabled();
     expect(pending).toHaveClass("is-pending");
     gate.resolve({});
-    await waitFor(() => expect(screen.getByRole("button", { name: "Log out" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeEnabled());
   });
 
   it("grays both auth buttons while login is in flight and clears them on failure", async () => {

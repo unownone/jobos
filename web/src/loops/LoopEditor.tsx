@@ -668,7 +668,7 @@ function LoopStudio({
               ) : null}
               <button type="button" onClick={onAdd}>Add step</button>
               {!skills.length ? (
-                <p className="muted small">Skill steps can use the registry after <Link className="text-link" to="/admin/skills">Skills</Link> is seeded.</p>
+                <p className="muted small">Skill steps can use the registry after <Link className="text-link" to="/admin/skills">Knowledge base</Link> is seeded.</p>
               ) : null}
             </div>
           </section>

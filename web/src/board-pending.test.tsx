@@ -288,7 +288,7 @@ describe("loops page", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("loop-editor")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Skills" })).toHaveAttribute("href", "/admin/skills");
+    expect(screen.getByRole("link", { name: "Knowledge base" })).toHaveAttribute("href", "/admin/skills");
     expect(screen.getByRole("link", { name: "Loops" })).toHaveAttribute("href", "/admin/loops");
     expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
     await screen.findByTestId("loop-graph");

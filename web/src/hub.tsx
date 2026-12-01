@@ -459,28 +459,108 @@ function Logout() {
     });
   }
   return (
-    <PendingButton id="logoutBtn" data-hub-logout pending={busy.pending("logout")} pendingLabel="Signing out…" onClick={out}>
-      Log out
+    <PendingButton id="logoutBtn" data-hub-logout role="menuitem" pending={busy.pending("logout")} pendingLabel="Signing out…" onClick={out}>
+      Sign out
     </PendingButton>
   );
 }
 
-function Who({ me, id }: { me: SessionMe; id: string }) {
-  const name = me?.user?.display_name || me?.actor || "admin";
-  const role = me?.role || me?.kind || "admin";
-  return <p id={id} className="who-line">Signed in as {name} · {role}</p>;
+function profileComplete(values: ProfileValues): boolean {
+  return Boolean(values.full_name.trim() && values.email.trim() && values.titles.trim() && values.locations.trim());
 }
 
-function Shell({ me, who = "who", narrow, wide, children }: { me?: SessionMe; who?: string; narrow?: boolean; wide?: boolean; children: ReactNode }) {
+const PROFILE_GROUPS = [
+  { title: "Identity", keys: STEP1 },
+  { title: "Targets", keys: STEP2 },
+  { title: "Proof", keys: STEP3 },
+] as const;
+
+function ProfileMenu({ me }: { me: SessionMe }) {
+  const location = useLocation();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const username = (me.actor || me.user?.display_name || "account").trim();
+  const label = fullName || username;
+
+  useEffect(() => {
+    let gone = false;
+    api<{ yaml?: string }>("/api/candidate")
+      .then((data) => {
+        if (gone) return;
+        setFullName(fromYaml(data.yaml || "").full_name.trim());
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const items = [
+    { to: "/onboarding", label: "User data" },
+    { to: "/admin/memory", label: "Memories" },
+  ] as const;
+
+  return (
+    <div className="profile-menu" ref={rootRef}>
+      <button
+        type="button"
+        className="profile-trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls="profile-menu"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="profile-name">{label}</span>
+        <span className="profile-caret" aria-hidden="true" />
+      </button>
+      {open ? (
+        <div id="profile-menu" className="profile-dropdown" role="menu">
+          {items.map((item) => {
+            const active = location.pathname === item.to;
+            return (
+              <Link
+                key={item.to}
+                role="menuitem"
+                to={item.to}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setOpen(false)}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+          <Logout />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?: boolean; wide?: boolean; children: ReactNode }) {
   const location = useLocation();
   const links = me
     ? ([
         { to: "/board", label: "Board" },
-        { to: "/onboarding", label: "Onboarding" },
-        { to: "/admin", label: "Invites", exact: true },
-        { to: "/admin/skills", label: "Skills" },
+        { to: "/admin/skills", label: "Knowledge base" },
         { to: "/admin/loops", label: "Loops" },
-        { to: "/admin/memory", label: "Memory" },
+        { to: "/admin", label: "MCP", exact: true },
       ] as const)
     : ([] as const);
   return (
@@ -489,7 +569,7 @@ function Shell({ me, who = "who", narrow, wide, children }: { me?: SessionMe; wh
         <Link to={me ? "/board" : "/"} className="brand-lockup">
           <h1>job<span className="accent">OS</span></h1>
         </Link>
-        <nav>
+        <nav aria-label="Hub">
           {links.map((link) => {
             const active = "exact" in link && link.exact
               ? location.pathname === link.to
@@ -500,11 +580,10 @@ function Shell({ me, who = "who", narrow, wide, children }: { me?: SessionMe; wh
               </Link>
             );
           })}
-          {me ? <Logout /> : <Link to="/login">Log in</Link>}
         </nav>
+        {me ? <ProfileMenu me={me} /> : <Link className="nav-login" to="/login">Log in</Link>}
       </header>
       <div className={narrow ? "stage stage-narrow" : "stage"}>
-        {me ? <Who me={me} id={who} /> : null}
         {children}
       </div>
     </div>
@@ -516,9 +595,9 @@ function CandidateGateBanner({ status }: { status: CandidateStatus | null }) {
   return (
     <div className="banner warn" role="status">
       <strong>Candidate profile required.</strong>
-      <span> Finish onboarding before the board, invites, skills, or agents will work.</span>
+      <span> Finish user data before the board, MCP, the knowledge base, or agents will work.</span>
       {" "}
-      <Link className="text-link" to="/onboarding">Open onboarding</Link>
+      <Link className="text-link" to="/onboarding">Open user data</Link>
       {status.missing ? <p className="muted small">Still missing: {status.missing}</p> : null}
     </div>
   );
@@ -559,7 +638,7 @@ export function Login() {
     <Shell narrow>
       <form className="stack card-panel" onSubmit={submit}>
         <h2>Log in</h2>
-        <p className="muted">Same account for the board, invites, and agent keys.</p>
+        <p className="muted">Same account for the board, MCP, and agent keys.</p>
         <label>
           Username or email
           <input id="username" placeholder="you@company.com" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" disabled={busy.any} />
@@ -612,6 +691,7 @@ function Field({
   area,
   hint,
   placeholder,
+  disabled,
 }: {
   id: string;
   labelKey: ProfileKey;
@@ -620,12 +700,14 @@ function Field({
   area?: boolean;
   hint?: string;
   placeholder?: string;
+  disabled?: boolean;
 }) {
   const label = LABELS[labelKey as Exclude<ProfileKey, "revision">] || labelKey;
   const common = {
     id,
     value: value || "",
     placeholder,
+    disabled,
     onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(labelKey, e.target.value),
   };
   return (
@@ -637,7 +719,7 @@ function Field({
   );
 }
 
-function TimezoneField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function TimezoneField({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const zones = useMemo(() => allTimezones(), []);
   const [query, setQuery] = useState("");
   const selected = value || systemTimezone();
@@ -656,11 +738,13 @@ function TimezoneField({ value, onChange }: { value: string; onChange: (value: s
         placeholder="Search timezones…"
         onChange={(e) => setQuery(e.target.value)}
         aria-label="Search timezones"
+        disabled={disabled}
       />
       <select
         id="timezone"
         value={selected}
         onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
       >
         {!filtered.some((zone) => zone === selected) ? (
           <option value={selected}>{selected === systemTimezone() ? `${selected} (system)` : selected}</option>
@@ -687,11 +771,21 @@ export function Onboarding({ me }: { me: SessionMe }) {
   const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify(emptyProfile()));
   const [step, setStep] = useState(1);
   const [editAll, setEditAll] = useState(false);
+  const [openFields, setOpenFields] = useState<ProfileKey[]>([]);
   const [offerResume, setOfferResume] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [sourceYaml, setSourceYaml] = useState("");
   const dirty = JSON.stringify(values) !== savedSnapshot;
+  const savedValues = useMemo(() => {
+    try {
+      return JSON.parse(savedSnapshot) as ProfileValues;
+    } catch {
+      return emptyProfile();
+    }
+  }, [savedSnapshot]);
+  const onboarded = loaded && profileComplete(savedValues);
 
   useEffect(() => {
     api<{ yaml?: string }>("/api/candidate").then((data) => {
@@ -700,7 +794,8 @@ export function Onboarding({ me }: { me: SessionMe }) {
         if (!next.timezone) next.timezone = systemTimezone();
         setValues(next);
         setSavedSnapshot(JSON.stringify(next));
-        setEditAll(true);
+        setSourceYaml(data.yaml);
+        setEditAll(!profileComplete(next));
         setStep(1);
       } else {
         const draft = emptyProfile();
@@ -742,6 +837,23 @@ export function Onboarding({ me }: { me: SessionMe }) {
     setStep(from + 1);
   }
 
+  function openField(id: ProfileKey) {
+    if (openFields.includes(id)) return;
+    if (openFields.length >= 2) {
+      setError("Update one or two fields at a time. Close or save one before opening another.");
+      return;
+    }
+    setError("");
+    setOpenFields((current) => [...current, id]);
+  }
+
+  function closeField(id: ProfileKey) {
+    const saved = savedValues[id] || "";
+    setValues((prev) => ({ ...prev, [id]: saved }));
+    setOpenFields((current) => current.filter((key) => key !== id));
+    setError("");
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -749,6 +861,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
       setError("Name, email, a title, and a target location are required");
       return;
     }
+    const already = profileComplete(savedValues);
     await busy.run("save", async () => {
       const nextValues = {
         ...values,
@@ -756,10 +869,15 @@ export function Onboarding({ me }: { me: SessionMe }) {
         revision: String(Number(values.revision || "0") + 1),
       };
       try {
-        await api("/api/candidate", { method: "PUT", body: toYaml(nextValues), headers: { "Content-Type": "text/yaml" } });
+        const body = toYaml(nextValues, sourceYaml);
+        await api("/api/candidate", { method: "PUT", body, headers: { "Content-Type": "text/yaml" } });
         setValues(nextValues);
         setSavedSnapshot(JSON.stringify(nextValues));
-        setNote("Profile saved. Upload a resume PDF so outreach can attach it.");
+        setSourceYaml(body);
+        setOpenFields([]);
+        setNote(already
+          ? "Saved. Change one or two fields whenever something is out of date."
+          : "Profile saved. Upload a resume PDF so outreach can attach it.");
         setOfferResume(true);
         setStep(4);
         setEditAll(false);
@@ -792,7 +910,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
       <div id={`step${which}`} className="step-panel">
         {ids.map((id) => {
           if (id === "timezone") {
-            return <TimezoneField key={id} value={values.timezone} onChange={(v) => set("timezone", v)} />;
+            return <TimezoneField key={id} value={values.timezone} onChange={(v) => set("timezone", v)} disabled={busy.any} />;
           }
           const htmlId = id === "locations" ? "locations_t" : id;
           const hintKey = id as Exclude<ProfileKey, "revision">;
@@ -806,6 +924,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
               area={id === "must_haves" || id === "deal_breakers" || id === "highlights"}
               hint={HINTS[hintKey]}
               placeholder={HINTS[hintKey]}
+              disabled={busy.any}
             />
           );
         })}
@@ -818,40 +937,147 @@ export function Onboarding({ me }: { me: SessionMe }) {
     ? `Saved · revision ${values.revision}`
     : "Draft — not saved yet";
 
+  function renderProfileField(id: Exclude<ProfileKey, "revision">) {
+    const label = LABELS[id];
+    const open = openFields.includes(id);
+    if (open) {
+      const htmlId = id === "locations" ? "locations_t" : id;
+      return (
+        <div key={id} className="profile-field is-open">
+          {id === "timezone" ? (
+            <TimezoneField value={values.timezone} onChange={(v) => set("timezone", v)} disabled={busy.any} />
+          ) : (
+            <Field
+              id={htmlId}
+              labelKey={id}
+              value={values[id] || ""}
+              onChange={set}
+              area={id === "must_haves" || id === "deal_breakers" || id === "highlights"}
+              hint={HINTS[id]}
+              placeholder={HINTS[id]}
+              disabled={busy.any}
+            />
+          )}
+          <button type="button" className="quiet" disabled={busy.any} onClick={() => closeField(id)}>Close</button>
+        </div>
+      );
+    }
+    const shown = (values[id] || "").trim();
+    return (
+      <div key={id} className="profile-field">
+        <div>
+          <span className="field-label">{label}</span>
+          <p className={shown ? undefined : "muted"}>{shown || "Not set"}</p>
+        </div>
+        <button type="button" className="quiet" disabled={busy.any} onClick={() => openField(id)}>
+          Update {label}
+        </button>
+      </div>
+    );
+  }
+
+  function resumeBlock() {
+    return (
+      <div id="step4" className="step-panel resume-panel">
+        <p>Resume PDF lives in Hub object storage. Outreach emails attach it. LinkedIn DMs cannot.</p>
+        <label className="field">
+          <span className="field-label">Resume PDF</span>
+          <input id="resume" type="file" accept="application/pdf" disabled={busy.any} />
+        </label>
+        <div className="row">
+          <PendingButton
+            id="uploadResume"
+            type="button"
+            pending={busy.pending("upload")}
+            disabled={busy.any}
+            pendingLabel="Uploading…"
+            onClick={upload}
+          >
+            Upload resume
+          </PendingButton>
+          <PendingButton id="skipResume" type="button" className="quiet" disabled={busy.any} onClick={() => navigate("/board")}>
+            Skip for now
+          </PendingButton>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Shell me={me} narrow>
-      <form id="formPanel" className="stack wide card-panel" onSubmit={save}>
-        <div className="onboard-head">
-          <h2>Candidate onboarding</h2>
-          <p id="revLine" className="status">{rev}</p>
-          <p className="muted">Agents refuse to invent a profile. Fill what is true; skip what you do not know.</p>
-        </div>
-
-        <ol className="stepper" aria-label="Onboarding steps">
-          {STEP_META.map((item) => (
-            <li key={item.n} className={step === item.n ? "active" : step > item.n ? "done" : ""}>
-              <PendingButton type="button" disabled={busy.any} onClick={() => goStep(item.n)}>
-                <span className="step-n">{item.n}</span>
-                <span>
-                  <strong>{item.title}</strong>
-                  <em>{item.blurb}</em>
-                </span>
-              </PendingButton>
-            </li>
-          ))}
-        </ol>
-
+      <form id="formPanel" className={onboarded ? "user-data card-panel" : "stack wide card-panel"} onSubmit={save}>
         <div
           data-pending-region="profile"
           aria-busy={!loaded ? true : busy.any ? true : undefined}
         >
           {!loaded ? (
             <Scaffold rows={5} label="Loading profile…" />
+          ) : onboarded ? (
+            <>
+              <header className="who-card">
+                <p className="eyebrow">User data</p>
+                <h2>{values.full_name}</h2>
+                <p className="who-meta">
+                  {[
+                    values.preferred_name && values.preferred_name !== values.full_name ? values.preferred_name : "",
+                    values.headline,
+                    values.email,
+                    values.location || values.locations,
+                  ].filter(Boolean).join(" · ")}
+                </p>
+                <p id="revLine" className="status">{rev}</p>
+                <p className="muted">This is who agents treat as the candidate. Open one or two fields, change them, then save.</p>
+              </header>
+              {note ? <p id="ok" className="live">{note}</p> : null}
+              {error ? <p id="err" className="error">{error}</p> : null}
+              {openFields.length ? (
+                <div className="row actions">
+                  <PendingButton
+                    id="save"
+                    type="submit"
+                    pending={busy.pending("save")}
+                    disabled={busy.any}
+                    pendingLabel="Saving…"
+                  >
+                    Save profile
+                  </PendingButton>
+                </div>
+              ) : null}
+              <div className="profile-sections">
+                {PROFILE_GROUPS.map((group) => (
+                  <section key={group.title} className="profile-section" aria-label={group.title}>
+                    <h3>{group.title}</h3>
+                    {group.keys.map((id) => renderProfileField(id))}
+                  </section>
+                ))}
+              </div>
+              {resumeBlock()}
+            </>
           ) : (
             <>
+              <div className="onboard-head">
+                <h2>User data</h2>
+                <p id="revLine" className="status">{rev}</p>
+                <p className="muted">Agents refuse to invent a profile. Fill what is true; skip what you do not know.</p>
+              </div>
+
+              <ol className="stepper" aria-label="Onboarding steps">
+                {STEP_META.map((item) => (
+                  <li key={item.n} className={step === item.n ? "active" : step > item.n ? "done" : ""}>
+                    <PendingButton type="button" disabled={busy.any} onClick={() => goStep(item.n)}>
+                      <span className="step-n">{item.n}</span>
+                      <span>
+                        <strong>{item.title}</strong>
+                        <em>{item.blurb}</em>
+                      </span>
+                    </PendingButton>
+                  </li>
+                ))}
+              </ol>
+
               {editAll && !reviewing ? (
                 <p className="banner info">
-                  Existing profile loaded. Edit any step, then save on Proof.
+                  This profile is still missing a required field. Fill the gaps, then save.
                   {" "}
                   <PendingButton type="button" className="quiet" disabled={busy.any} onClick={() => { setEditAll(false); setStep(1); }}>
                     Restart guided flow
@@ -863,31 +1089,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
               {(editAll || step === 2) && !reviewing ? renderStepFields(2, STEP2) : null}
               {(editAll || step === 3) && !reviewing ? renderStepFields(3, STEP3) : null}
 
-              {(reviewing || offerResume) && !dirty ? (
-                <div id="step4" className="step-panel">
-                  <p>Profile is saved. Add a resume PDF (stored in Hub object storage / S3 when configured) or open the board.</p>
-                  <label className="field">
-                    <span className="field-label">Resume PDF</span>
-                    <input id="resume" type="file" accept="application/pdf" />
-                    <span className="field-hint">Outreach emails attach this file. LinkedIn DMs cannot.</span>
-                  </label>
-                  <div className="row">
-                    <PendingButton
-                      id="uploadResume"
-                      type="button"
-                      pending={busy.pending("upload")}
-                      disabled={busy.any}
-                      pendingLabel="Uploading…"
-                      onClick={upload}
-                    >
-                      Upload resume
-                    </PendingButton>
-                    <PendingButton id="skipResume" type="button" className="quiet" disabled={busy.any} onClick={() => navigate("/board")}>
-                      Skip for now
-                    </PendingButton>
-                  </div>
-                </div>
-              ) : null}
+              {(reviewing || offerResume) && !dirty ? resumeBlock() : null}
               {reviewing && dirty ? (
                 <div className="banner warn">
                   <p>You have unsaved edits. Save the profile before uploading a resume or opening the board.</p>
@@ -949,12 +1151,16 @@ export function Onboarding({ me }: { me: SessionMe }) {
 
 export function Home({ me }: { me: SessionMe }) {
   return (
-    <Shell me={me} who="whoLabel" narrow>
-      <div className="card-panel">
-        <h2>Home</h2>
-        <p className="muted">Open the board once the candidate profile is saved.</p>
-        <p><Link className="button" to="/board">Open board</Link></p>
-        <p><Link className="button quiet" to="/admin/loops">Open loops</Link></p>
+    <Shell me={me} narrow>
+      <div className="card-panel home-panel">
+        <div>
+          <h2>Home</h2>
+          <p className="muted">Open the board once the candidate profile is saved.</p>
+        </div>
+        <div className="home-links">
+          <Link className="button" to="/board">Open board</Link>
+          <Link className="button quiet" to="/admin/loops">Open loops</Link>
+        </div>
       </div>
     </Shell>
   );
@@ -966,7 +1172,7 @@ export function Loops({ me }: { me: SessionMe }) {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
   }, []);
   return (
-    <Shell me={me} who="whoLabel" wide>
+    <Shell me={me} wide>
       <CandidateGateBanner status={cand} />
       <LoopEditor me={me} />
     </Shell>
@@ -1605,14 +1811,14 @@ export function Board({ me }: { me: SessionMe }) {
   }, [draft, pausing, editing, closing, selected, jobs]);
 
   return (
-    <Shell me={me} who="whoLabel">
+    <Shell me={me}>
       <CandidateGateBanner status={cand} />
       {needsCandidate ? (
         <div className="card-panel empty-state board-gate">
           <p className="eyebrow">Hunt board</p>
           <h2>Finish onboarding first</h2>
           <p className="muted">Jobs and live streams stay locked until the candidate has a name, email, title, and location.</p>
-          <button type="button" onClick={() => navigate("/onboarding")}>Go to onboarding</button>
+          <button type="button" onClick={() => navigate("/onboarding")}>Open user data</button>
           {error ? <p className="error">{error}</p> : null}
         </div>
       ) : (
@@ -1629,7 +1835,7 @@ export function Board({ me }: { me: SessionMe }) {
                 {live ? "Live" : "Connecting"}
               </span>
               <Link className="button quiet" to="/admin/loops">Loops</Link>
-              <Link className="button" to="/admin">Mint invite</Link>
+              <Link className="button" to="/admin">Open MCP</Link>
             </div>
           </header>
 
@@ -1792,8 +1998,8 @@ export function Board({ me }: { me: SessionMe }) {
                 <h3>No jobs on the board yet</h3>
                 <p className="muted">Mint a discovery invite, redeem it from an agent with a browser, and shortlisted roles show up in this list automatically.</p>
                 <div className="row actions">
-                  <Link className="button" to="/admin">Create discovery invite</Link>
-                  <Link className="button quiet" to="/admin/skills">Review skills</Link>
+                  <Link className="button" to="/admin">Create MCP invite</Link>
+                  <Link className="button quiet" to="/admin/skills">Open knowledge base</Link>
                 </div>
               </div>
               <div className="next-grid">
@@ -1801,19 +2007,19 @@ export function Board({ me }: { me: SessionMe }) {
                   <p className="eyebrow">1 · Find</p>
                   <h4>Discovery lane</h4>
                   <p className="muted">Agents catalog openings. Never Easy Apply on this track.</p>
-                  <Link className="text-link" to="/admin">Open invites</Link>
+                  <Link className="text-link" to="/admin">Open MCP</Link>
                 </article>
                 <article className="next-card">
                   <p className="eyebrow">2 · Submit</p>
                   <h4>Application lane</h4>
                   <p className="muted">When a row is apply_ready, send a packet and log proof here.</p>
-                  <Link className="text-link" to="/onboarding">Check candidate</Link>
+                  <Link className="text-link" to="/onboarding">User data</Link>
                 </article>
                 <article className="next-card">
                   <p className="eyebrow">3 · Reach out</p>
                   <h4>Outreach lane</h4>
                   <p className="muted">Email with the resume PDF; keep LinkedIn notes short.</p>
-                  <Link className="text-link" to="/admin/memory">Read memory</Link>
+                  <Link className="text-link" to="/admin/memory">Memories</Link>
                 </article>
               </div>
             </section>
@@ -2045,17 +2251,20 @@ export function Invites({ me }: { me: SessionMe }) {
   return (
     <Shell me={me} narrow>
       <CandidateGateBanner status={cand} />
-      <div className="card-panel">
-        <h2>Invites</h2>
-        <p id="soon" className="muted">One MCP URL. Agents sign in, name themselves, and pick a track.</p>
-        <p className="muted">{connections} live MCP connections · {working} working agents</p>
+      <div className="card-panel mcp-page">
+        <div className="mcp-intro">
+          <h2>MCP</h2>
+          <p id="soon" className="muted">One MCP URL. Agents sign in, name themselves, and pick a track.</p>
+          <p className="muted">{connections} live MCP connections · {working} working agents</p>
+        </div>
         {needsCandidate ? (
           <div className="empty-state">
             <p className="error">{error}</p>
-            <button type="button" onClick={() => navigate("/onboarding")}>Go to onboarding</button>
+            <button type="button" onClick={() => navigate("/onboarding")}>Open user data</button>
           </div>
         ) : (
           <>
+            <div className="mcp-create">
             <form id="form" className="stack" onSubmit={create}>
               <PendingButton
                 type="submit"
@@ -2066,11 +2275,6 @@ export function Invites({ me }: { me: SessionMe }) {
                 Create MCP invite
               </PendingButton>
             </form>
-            {!booted ? (
-              <div data-pending-region="invites" aria-busy="true">
-                <Scaffold rows={6} label="Loading invites…" />
-              </div>
-            ) : null}
             {booted && fresh ? (
               <div id="created" className="banner info invite-share">
                 <p className="eyebrow">Paste this</p>
@@ -2090,6 +2294,13 @@ export function Invites({ me }: { me: SessionMe }) {
               </div>
             ) : booted ? <textarea id="prompt" readOnly value={prompt} /> : null}
             {error ? <p className="error">{error}</p> : null}
+            </div>
+            <div className="mcp-live">
+            {!booted ? (
+              <div data-pending-region="invites" aria-busy="true">
+                <Scaffold rows={6} label="Loading invites…" />
+              </div>
+            ) : null}
             {booted ? <>
             <h3>Live connections</h3>
             <table id="agents">
@@ -2135,6 +2346,7 @@ export function Invites({ me }: { me: SessionMe }) {
             </table>
             {!invites.length ? <p className="muted">No invites yet.</p> : null}
             </> : null}
+            </div>
           </>
         )}
       </div>
@@ -2420,12 +2632,12 @@ export function Skills({ me }: { me: SessionMe }) {
     <Shell me={me}>
       <CandidateGateBanner status={cand} />
       <div className="card-panel">
-        <h2>Skills & MCPs</h2>
-        <p className="muted">Starter skills and MCPs are a read-only catalog shared by every account. Saving a starter writes a private copy on this account. Another account cannot see or change it.</p>
+        <h2>Knowledge base</h2>
+        <p className="muted">Inventory of skills and MCPs. Starter rows are a read-only catalog shared by every account. Saving a starter writes a private copy on this account. Another account cannot see or change it.</p>
         {needsCandidate ? (
           <div className="empty-state">
             <p className="error">{error}</p>
-            <button type="button" onClick={() => navigate("/onboarding")}>Go to onboarding</button>
+            <button type="button" onClick={() => navigate("/onboarding")}>Open user data</button>
           </div>
         ) : (
           <>
@@ -2516,7 +2728,7 @@ export function Skills({ me }: { me: SessionMe }) {
             <p id="msg" className="live">{msg}</p>
             {error ? <p className="error">{error}</p> : null}
 
-            <div className="registry-layout">
+            <div className="registry-layout inventory">
               <div className="registry-list-pane">
                 <h3>Skills <span className="muted mono small">{skillTotal}</span></h3>
                 {!booted ? (
@@ -2560,7 +2772,9 @@ export function Skills({ me }: { me: SessionMe }) {
                   <span className="muted">Page {currentSkillPage + 1} / {skillPageCount}</span>
                   <button type="button" disabled={currentSkillPage >= skillPageCount - 1 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</button>
                 </div>
+              </div>
 
+              <div className="registry-list-pane">
                 <h3>MCPs <span className="muted mono small">{mcpTotal}</span></h3>
                 <div className="row board-toolbar">
                   <label className="board-filter">
@@ -2832,11 +3046,12 @@ export function Memory({ me }: { me: SessionMe }) {
             <button type="button" className="quiet" disabled={(page + 1) * pageSize >= total} onClick={() => { void load(page + 1); }}>Next</button>
           </div>
         </div>
+        <div className="memory-body">
         <div data-pending-region="memory" aria-busy={!booted ? true : undefined}>
           {!booted ? (
             <Scaffold rows={4} label="Loading memory…" />
           ) : (
-            <svg className="hunt-svg" viewBox={`0 0 820 ${layout.height}`} role="img" aria-label="Hunt memory graph">
+            <svg className="hunt-svg" viewBox={`0 0 860 ${layout.height}`} role="img" aria-label="Hunt memory graph">
               {edges.map((edge, i) => {
                 const a = layout.pos[edge.from];
                 const b = layout.pos[edge.to];
@@ -2892,6 +3107,7 @@ export function Memory({ me }: { me: SessionMe }) {
             </form>
           </aside>
         ) : null}
+        </div>
       </div>
     </Shell>
   );
@@ -2990,7 +3206,7 @@ export function Join() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!secret) {
-      setError("This join link is missing the secret (?s=…). Ask the operator to resend the full URL or paste an MCP config from Invites.");
+      setError("This join link is missing the secret (?s=…). Ask the operator to resend the full URL or paste an MCP config from MCP.");
       return;
     }
     await busy.run("redeem", async () => {
@@ -3024,11 +3240,11 @@ export function Join() {
     <Shell narrow>
       <form id="form" className="stack card-panel" onSubmit={submit}>
         <h2>Join {id}</h2>
-        <p className="muted">Browser fallback. Prefer pasting an MCP client block from Invites. Your API key is shown once.</p>
+        <p className="muted">Browser fallback. Prefer pasting an MCP client block from MCP. Your API key is shown once.</p>
         {secret ? (
           <p className="banner info">Invite secret detected in the URL.</p>
         ) : (
-          <p className="banner warn">Missing ?s= secret in this URL. Sharing apps often strip query params — open the original full link, or use MCP paste from Invites.</p>
+          <p className="banner warn">Missing ?s= secret in this URL. Sharing apps often strip query params — open the original full link, or use MCP paste from the MCP page.</p>
         )}
         <input id="name" placeholder="bot name" value={name} onChange={(e) => setName(e.target.value)} disabled={busy.pending("redeem")} />
         <input id="model" placeholder="model" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy.pending("redeem")} />
