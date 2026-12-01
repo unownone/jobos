@@ -46,11 +46,13 @@ If a deploy finds two running loops in the same lane on one account, the newer l
 
 ## Onboarding
 
-The human's message is the script.
+The human's message is the script. Classify it in this order:
 
-- "Hi", thanks, or any text that names no lane asks which of find, apply, or outreach, and waits. No profile field is asked before that answer.
-- A message that names a lane skips the lane question. If several lanes are named, the one that appears first wins, as it does today.
-- The server then returns exactly one missing field for that lane, plus how many required fields remain after it. The agent asks that field, then saves the answer before asking the next.
+1. A question is open (the lane question, a profile field, a run-brief field, or a prep question). The message is the answer. Save it and ask the next gap, even when the answer names no lane. "Jane Doe" after a name question is the name.
+2. The message contains "prep me" or "interview me". Load `interview-prep`. Do not ask the lane question and do not start a lane, even when a lane word is also present.
+3. Otherwise `route_ask` is unchanged. A greeting (`hi`, `hey`, `hello`, `thanks`, `thank you`, `ok`, `okay`) asks which of find, apply, or outreach. A message that names a lane enters that lane, and the lane named first wins. "Get started", "help me get a job", "I need a job", "job hunt", "start hunting", and a generic job word such as "jobs" or "roles" enter find. Any other message that names no lane asks which lane.
+
+No profile field is asked until step 1 or step 3 has produced a lane, or step 2 has started prep. For a lane, the server then returns exactly one missing field, plus how many required fields remain after it. The agent asks that field and saves the answer before asking the next.
 - Each answer is saved immediately. A new chat resumes at the next gap.
 - The board shows the full remaining list on one form and saves the same fields.
 - A client that can show a native form may show the current field. The server still stores one field at a time. A native form is optional.
@@ -86,7 +88,7 @@ Answers given while locking the brief are written onto the profile:
 | Search window | `constraints.search_window`, a standing default. This field is new. The brief says it back on later runs |
 | Values | The existing value fields: must-haves, deal-breakers, remote, company size, salary floor |
 
-"Just this run" keeps that answer off the profile and out of memory. Before `start_loop`, it sits on the session for the lane being locked, and it expires if that session ends with no loop started. Once the loop has started, the value lives on that loop. A client that joins the loop sees it. It expires at `end_loop`. Ending the session that captured it does not drop the value and does not end the loop.
+"Just this run" keeps that answer off the profile and out of memory. Before `start_loop`, it sits on the session for the lane being locked, and it expires if that session ends with no loop started. Once the loop has started, the value lives on that loop. A client that joins the loop sees it, and that client's advances use the loop's values, including a cap. The profile default does not replace them. The value expires at `end_loop`. Ending the session that captured it does not drop the value and does not end the loop.
 
 ## Opening brief
 
@@ -133,7 +135,7 @@ When a loop ends and a needs-you job exists, the agent speaks two sentences, in 
 
 When no needs-you job exists, only the lane sentence is spoken. When the loop is blocked on that same job, one sentence names the stored blocker.
 
-`route_ask` is unchanged for find, apply, and outreach. "Prep me" and "interview me" are specific. They load `interview-prep` and do not enter a loop. When a message contains both a prep phrase and a lane, that turn does the prep and does not start the lane.
+Find, apply, and outreach follow the message order in Onboarding. A prep phrase is the exception stated there: that turn loads `interview-prep` and does not start a lane.
 
 ## Interview prep
 
