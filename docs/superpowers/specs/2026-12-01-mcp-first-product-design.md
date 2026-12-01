@@ -23,7 +23,7 @@ One MCP connection is one job seeker's account. A partner is another AI app conn
 
 The first call to `/mcp` with no token opens the OAuth page that client already uses. That page creates an account or logs an existing one in. The password is typed only on that page.
 
-Signup is open on the hosted product, one account per person. A private self-host can still close signup with `OPEN_SIGNUP`.
+Signup is open on the hosted product. One login identifier has one account. A person may create another account with a different identifier. This design does not verify an inbox and does not merge accounts. A private self-host can still close signup with `OPEN_SIGNUP`.
 
 The page accepts an email or a username as the account identifier. Later logins use that same identifier. An email used to create the account is copied into the profile email when that field is empty. A username leaves the profile email empty until apply or outreach needs it.
 
@@ -86,7 +86,7 @@ Answers given while locking the brief are written onto the profile:
 | Search window | `constraints.search_window`, a standing default. This field is new. The brief says it back on later runs |
 | Values | The existing value fields: must-haves, deal-breakers, remote, company size, salary floor |
 
-"Just this run" keeps that answer off the profile and out of memory. It is stored on the session for the lane being locked. It expires at `end_loop` for that lane, or when the session ends, whichever comes first.
+"Just this run" keeps that answer off the profile and out of memory. Before `start_loop`, it sits on the session for the lane being locked, and it expires if that session ends with no loop started. Once the loop has started, the value lives on that loop. A client that joins the loop sees it. It expires at `end_loop`. Ending the session that captured it does not drop the value and does not end the loop.
 
 ## Opening brief
 
