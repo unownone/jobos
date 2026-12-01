@@ -61,7 +61,7 @@ func TestToolCatalogCoversParitySurface(t *testing.T) {
 		"add_token_burn", "list_token_burns", "token_burn_summary",
 		"a2a_directory", "list_peers", "create_peer", "send_peer", "poll_events",
 		"whoami", "meta", "onboarding",
-		"identify", "start_loop", "next_loop", "end_loop",
+		"identify", "route_ask", "start_loop", "next_loop", "end_loop",
 	}
 	for _, name := range required {
 		if !names[name] {

@@ -366,19 +366,21 @@ Export: [human.md](human.md) (`GET /api/export/ledger`). Agents on maintenance/a
 
 ## Track loops (one-pagers)
 
-Cookie CSRF does not apply to Bearer `$HUB_KEY`. Loop: onboarding → Hub API calls (each one is a heartbeat; **read `memory`** on an explicit ping or recall) → `GET /api/memory/recall` at the start of a work round → `GET /api/registry/skills` for the matching tag → claim → do the skill → patch job / people / events as allowed → maybe `POST /api/memory/items` (0–2 durable facts; solidify track/common facts that should become skills) → ack → read messages. Forks stay `scope=local`. Push recordings; do not claim `skill.record` unless you are maintenance.
+On the human's message, call `route_ask`. `enter_loop` starts that lane without asking permission. `ask_user` asks which of find, apply, or outreach. `specific` uses the tool and does not start a loop. `end_loop` returns `nudge`. Tell the human that one next step and wait.
+
+Cookie CSRF does not apply to Bearer `$HUB_KEY`. Loop: onboarding → Hub API calls (each one is a heartbeat; **read `memory`** on an explicit ping or recall) → `GET /api/memory/recall` at the start of a work round → load the lane skill → claim → do the skill → patch job / people / events as allowed → maybe `POST /api/memory/items` (0–2 durable facts; solidify track/common facts that should become skills) → ack → read messages. A tagged registry skill loads only when that recipe step says so. Forks stay `scope=local`. Push recordings; do not claim `skill.record` unless you are maintenance.
 
 ### Discovery
 
-Catalog skill first unless `catalog_updated_at` is within 7 days. Then `GET /api/registry/skills?tag=source` and pick a match. Claim `discovery.search` / enrich / packet. Write jobs + `apply_packet`. Stop at `apply_ready`. **Never Easy Apply.** Do not download the resume.
+Load `job-discovery` now. Load `skill-and-mcp-catalog` or `GET /api/registry/skills?tag=source` only when that recipe step says so. Claim `discovery.search` / enrich / packet. Write jobs + `apply_packet`. Stop at `apply_ready`. **Never Easy Apply.** Do not download the resume.
 
 ### Application
 
-Claim `apply.ready`. `GET /api/registry/skills?tag=apply` (ATS / URL). Follow the packet. Submit. Proof on the job. Seed `outreach_packet`. Do not invent jobs.
+Load `job-apply` now. `GET /api/registry/skills?tag=apply` (ATS / URL) only when that recipe step says so. Claim `apply.ready`. Follow the packet. Submit. Proof on the job. Seed `outreach_packet`. Do not invent jobs.
 
 ### Outreach
 
-Claim `outreach.ready`. `GET /api/registry/skills?tag=outreach`. Email + LinkedIn DM only. Attach the resume PDF on email (`GET /api/candidate/resume`). Log people + touches. No SMS.
+Load `job-outreach` now. `GET /api/registry/skills?tag=outreach` only when that recipe step says so. Claim `outreach.ready`. Email + LinkedIn DM only. Attach the resume PDF on email (`GET /api/candidate/resume`). Log people + touches. No SMS.
 
 ### Maintenance
 

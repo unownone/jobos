@@ -59,6 +59,65 @@ func TestLoopContextCountsNetworkTargets(t *testing.T) {
 	}
 }
 
+func TestFirstSkillStepLoadsOnlyTheLaneSkill(t *testing.T) {
+	banned := []string{"pick a tagged", "tagged source skill", "tagged apply skill", "tagged outreach skill"}
+	for _, lane := range []string{LaneFind, LaneApply, LaneOutreach} {
+		rec := ShippedRecipe(lane)
+		compiled := CompileRecipe(rec)
+		var firstSkill string
+		for _, n := range rec.Nodes {
+			if n.Kind != "skill" {
+				continue
+			}
+			for _, step := range compiled.Steps {
+				if step.ID == n.ID {
+					firstSkill = step.Text
+				}
+			}
+			break
+		}
+		if firstSkill == "" {
+			t.Fatalf("%s missing first skill step", lane)
+		}
+		if !strings.Contains(firstSkill, "Load only this skill now.") {
+			t.Fatalf("%s first skill step missing gate: %s", lane, firstSkill)
+		}
+		lower := strings.ToLower(firstSkill)
+		for _, phrase := range banned {
+			if strings.Contains(lower, phrase) {
+				t.Fatalf("%s first skill step contains %q:\n%s", lane, phrase, firstSkill)
+			}
+		}
+	}
+}
+
+func TestShippedRecipeAdoptionAudit(t *testing.T) {
+	next := map[string]string{LaneFind: LaneApply, LaneApply: LaneOutreach, LaneOutreach: LaneFind}
+	for _, lane := range []string{LaneFind, LaneApply, LaneOutreach} {
+		compiled := CompileRecipe(ShippedRecipe(lane))
+		if !strings.Contains(compiled.Full, "Load only this skill now") {
+			t.Fatalf("%s missing skill gate", lane)
+		}
+		var done string
+		for _, step := range compiled.Steps {
+			if strings.Contains(step.Text, "Stop this lane (done)") {
+				done = step.Text
+			}
+		}
+		if !strings.Contains(strings.ToLower(done), next[lane]) {
+			t.Fatalf("%s done end missing %s: %s", lane, next[lane], done)
+		}
+	}
+	find := strings.ToLower(CompileRecipe(ShippedRecipe(LaneFind)).Full)
+	if !strings.Contains(find, "indeed") {
+		t.Fatal("find missing indeed")
+	}
+	outreach := strings.ToLower(CompileRecipe(ShippedRecipe(LaneOutreach)).Full)
+	if !strings.Contains(outreach, "gmail") {
+		t.Fatal("outreach missing gmail")
+	}
+}
+
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s

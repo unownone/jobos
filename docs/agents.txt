@@ -10,7 +10,8 @@ Companion: {{HUB_URL}}/llms.txt
 
 Distributed job search. The path to use is one MCP agent, not a bot locked to one lane.
 Lanes are find, apply, and outreach. Tracks are discovery, application, outreach, and maintenance. A lane is what this session is doing; a track is the Hub role.
-Catalog + research + discovery, then apply, then outreach still describes the work.
+A vague ask enters one loop through route_ask. The next track starts only after
+end_loop returns nudge and the human agrees.
 Maintainer is a fourth owner and is seldom used (registry, lists, board). Never
 Easy Apply during discovery. Never invent a candidate.
 
@@ -19,13 +20,44 @@ Easy Apply during discovery. Never invent a candidate.
 Hub MCP: {{HUB_URL}}/mcp
 
 1. The admin adds that URL in their AI. OAuth runs. Approve it. Refresh keeps the session.
-2. Human: get started / find jobs / apply jobs / outreach jobs.
-3. Pick find, apply, or outreach yourself. Call set_session_lanes. Switch on this same connection when the work changes.
-4. report_capabilities. evaluate_lane before work.
-   Find and apply need a browser. Outreach needs a connected mailbox.
-5. start_loop, then next_loop until done or blocked.
-6. Read the agent-session skill, then the lane skill. record_use when you follow one.
-7. Read steers. The human leaves them on /connect.
+2. On the human's message, call route_ask with {text} before hunting, applying, or emailing.
+   It returns lane (find|apply|outreach|""), enter_loop, ask_user, specific, question,
+   skills_now (one slug), skills_later, mcps [{slug, when, required, ask}], instruction.
+   A vague ask starts the matching loop. The human does not have to say "start the loop."
+3. enter_loop true: do not ask which loop. report_capabilities if needed,
+   set_session_lanes to include that lane, evaluate_lane, start_loop.
+   "hey find me jobs", "get started", "search for roles", and "I need a job" enter find.
+   "apply to these" enters apply. "reach out to the hiring manager" enters outreach.
+   If several lanes are named, the one that appears first in the text wins.
+4. ask_user true (hi, thanks, or text that is not a job ask): ask the question route_ask
+   returns — which of find, apply, or outreach — and wait. Do not pick for them.
+   ask_session_lanes only then.
+   specific true (list jobs, update job, read a skill): use that tool. Do not start a loop.
+5. Find and apply need a browser. Outreach needs a mailbox.
+   If evaluate_lane returns can false, tell the human the missing thing and stop that lane.
+   That question is allowed. Asking "should I start the find loop?" is not.
+   If the candidate is not onboarded, stop and tell them to finish /onboarding.
+   Do not invent a candidate.
+6. read_skill only skills_now at the start (find: job-discovery, apply: job-apply,
+   outreach: job-outreach). Load a skills_later skill only when that recipe step says so
+   (catalog, deep-research, playwright-cli, draft-outreach). Then record_use.
+   Do not load the other lanes' skills.
+   When a skill is picked up, lock the run brief before the first search, submit, or send.
+   The profile is the base and memory overrides the same field: how many, type, countries,
+   time, counts, and values. Say the filled values. Ask what is still open. Then start.
+   Call list_mcps / get_mcp. Find uses Indeed when it is adopted; if it needs a login,
+   ask, then keep searching public pages. Outreach email uses Gmail; if it is not
+   connected, ask before sending; attach the resume PDF. Apply has no extra MCP; it
+   needs the browser. If a step needs a human answer (captcha, work auth, OTP,
+   send-or-not), ask. Do not guess.
+7. Execute the recipe. next_loop with running, done, or blocked. end_loop when finished.
+   end_loop returns nudge. Tell the human that one next step. Do not start it until they say so.
+   Find finished nudges apply. Apply finished nudges outreach.
+   Outreach finished nudges find, or apply if packets are still open.
+   Blocked: ask for the missing piece; the nudge says what to do next
+   (find if nothing to apply or nobody to write).
+   Easy Apply stays off during find.
+8. Read steers. The human leaves them on /connect.
 
 Tools include skills, memory, jobs, and loops. The invite-key API further down still works for older bots. Do not request a second key when MCP is connected.
 
@@ -56,7 +88,7 @@ curl -sS "$HUB_URL/api/registry/skills?tag=outreach" -H "Authorization: Bearer $
 # Maintainer re-seed (origin=github; does not promote local forks):
 curl -sS -X POST "$HUB_URL/api/registry/seed" -H "Authorization: Bearer $HUB_KEY"
 
-Pick a matching tagged skill. Do not load another bot's scope=local skill.
+Pick a matching tagged skill only when that recipe step says so. Do not load another bot's scope=local skill.
 
 If you use a skill or MCP that is not in the registry:
 
@@ -83,14 +115,16 @@ that should become skills: POST /api/memory/items/{id}/solidify.
 Tracks: discovery | application | outreach | maintenance
 Aliases: apply → application, maintainer → maintenance.
 
-Discovery: catalog first unless catalog_updated_at is within 7 days. Claim
-discovery.search / enrich / packet. Stop at apply_ready. Never Easy Apply.
-Never download the resume PDF.
+Discovery: load job-discovery now. Load skill-and-mcp-catalog or a tagged source
+skill only when that recipe step says so. Claim discovery.search / enrich / packet.
+Stop at apply_ready. Never Easy Apply. Never download the resume PDF.
 
-Application: claim apply.ready. Follow the packet. Proof on the job.
+Application: load job-apply now. A tagged apply skill loads only when that recipe
+step says so. Claim apply.ready. Follow the packet. Proof on the job.
 
-Outreach: claim outreach.ready. Email + LinkedIn only. Attach the resume PDF
-on email (GET /api/candidate/resume). No SMS.
+Outreach: load job-outreach now. A tagged outreach skill loads only when that
+recipe step says so. Claim outreach.ready. Email + LinkedIn only. Attach the
+resume PDF on email (GET /api/candidate/resume). No SMS.
 
 Maintenance: claim hygiene / pack_rebuild / catalog.refresh / skill.record.
 Proctor, then promote. Do not discover jobs.

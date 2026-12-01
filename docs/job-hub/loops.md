@@ -18,7 +18,21 @@ A saved recipe is stored per account (`loop_recipe:{account}:{lane}`). Only an a
 
 ## MCP
 
-`evaluate_lane` still gates the lane. Find and apply need a browser. Outreach needs a mailbox.
+On the human's message, call `route_ask` with `{text}` before hunting, applying, or emailing. Loops are the entry for vague work. A vague ask starts the matching loop. The human does not have to say "start the loop."
+
+`route_ask` returns `lane` (`find` | `apply` | `outreach` | `""`), `enter_loop`, `ask_user`, `specific`, `question`, `skills_now` (one slug), `skills_later`, `mcps` (`[{slug, when, required, ask}]`), and `instruction`.
+
+`enter_loop` true: do not ask which loop. `report_capabilities` if needed, `set_session_lanes` to include that lane, `evaluate_lane`, `start_loop`. "hey find me jobs", "get started", "search for roles", and "I need a job" enter find with no question. "apply to these" enters apply. "reach out to the hiring manager" enters outreach. If several lanes are named, the one that appears first in the text wins.
+
+`ask_user` true (hi, thanks, or text that is not a job ask): ask the question `route_ask` returns — which of find, apply, or outreach — and wait. Do not pick for them. `ask_session_lanes` only then.
+
+`specific` true (list jobs, update job, read a skill): use that tool. Do not start a loop.
+
+`evaluate_lane` still gates the lane. Find and apply need a browser. Outreach needs a mailbox. If `evaluate_lane` returns `can` false, tell the human the missing thing and stop that lane. That question is allowed. Asking "should I start the find loop?" is not. If the candidate is not onboarded, stop and tell them to finish `/onboarding`. Do not invent a candidate.
+
+`read_skill` only `skills_now` at the start (find: `job-discovery`, apply: `job-apply`, outreach: `job-outreach`). Load a `skills_later` skill only when that recipe step says so (catalog, deep-research, playwright-cli, draft-outreach). Then `record_use`. Do not load the other lanes' skills.
+
+Call `list_mcps` / `get_mcp`. Find uses Indeed when it is adopted; if it needs a login, ask, then keep searching public pages. Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF. Apply has no extra MCP; it needs the browser. If a step needs a human answer (captcha, work auth, OTP, send-or-not), ask. Do not guess. Easy Apply stays off during find.
 
 `start_loop` starts a run and returns:
 
@@ -32,6 +46,11 @@ The agent follows `instruction`. It calls `read_skill` when a step says to load 
 
 `next_loop` requires `status`: `running`, `done`, or `blocked`. A blocked report also needs `note` naming the missing thing. The Hub stores that status and returns the same recipe with fresh context.
 
-`end_loop` still closes the run and may ask whether to skillify a new portal or apply flow.
+`end_loop` closes the run and returns `nudge`. Tell the human that one next step. Do not start it until they say so.
+
+- find finished → nudge apply
+- apply finished → nudge outreach
+- outreach finished → nudge find, or apply if packets are still open
+- blocked → ask for the missing piece; the nudge says what to do next (find if nothing to apply or nobody to write)
 
 `read_steers` returns notes saved on `/connect`. Those are extra instructions for the run. A steer typed on a step is already inside the recipe.

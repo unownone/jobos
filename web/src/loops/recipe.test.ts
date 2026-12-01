@@ -35,4 +35,32 @@ describe("compileRecipe", () => {
     expect(compiled.full).toContain("YES → step 4 · Done");
     expect(validateRecipe(LOOP)).toEqual([]);
   });
+
+  it("loads only the named skill on a skill step", () => {
+    const loop: Recipe = {
+      id: "find-skill",
+      lane: "find",
+      name: "Find",
+      goal: "Load the discovery skill.",
+      must: [],
+      caps: {},
+      nodes: [
+        { id: "s", kind: "start", title: "Start", x: 0, y: 0, instruction: "", override: "", must: [], skill: null, ui: null, conditionKey: "", condition: "", outcome: "", optional: false, disabled: false },
+        { id: "k", kind: "skill", title: "job-discovery", x: 100, y: 0, instruction: "", override: "", must: [], skill: { slug: "job-discovery", tag: "source" }, ui: null, conditionKey: "", condition: "", outcome: "", optional: false, disabled: false },
+        { id: "e", kind: "end", title: "Done", x: 200, y: 0, instruction: "", override: "", must: [], skill: null, ui: null, conditionKey: "", condition: "", outcome: "done", optional: false, disabled: false },
+      ],
+      edges: [
+        { id: "s:out:k", from: "s", to: "k", port: "out" },
+        { id: "k:out:e", from: "k", to: "e", port: "out" },
+      ],
+    };
+    const compiled = compileRecipe(loop);
+    expect(compiled.full).toContain("read_skill");
+    expect(compiled.full).toContain("Load only this skill now");
+    expect(compiled.full).toContain(
+      "Load skill job-discovery (tag source) with read_skill. Then record_use. Load only this skill now. Do not load the other lane skills.",
+    );
+    expect(compiled.full.toLowerCase()).not.toContain("load every lane skill");
+    expect(compiled.full.toLowerCase()).not.toContain("load all lane skills");
+  });
 });
