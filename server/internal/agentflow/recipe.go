@@ -117,6 +117,7 @@ func CompileRecipe(loop Recipe) CompiledRecipe {
 		"Goal: " + loop.Goal,
 		"",
 		"This is a recipe. You execute it. You decide every If. You call the tools. You load the skills. The website does not run these steps.",
+		"Before the first search, submit, or send, lock the run brief. The profile is the base and memory overrides the same field: how many, type, countries, time, counts, and values. Say those values. Ask what is still open. If a skill step already locked the brief, keep going.",
 	}
 	if len(loop.Must) > 0 {
 		intro = append(intro, "", "Rules:")
@@ -206,6 +207,7 @@ func CompileRecipe(loop Recipe) CompiledRecipe {
 			}
 			if step.Kind == "skill" && step.Skill != nil {
 				lines = append(lines, "Load skill "+step.Skill.Slug+" (tag "+step.Skill.Tag+") with read_skill. Then record_use. Load only this skill now. Do not load the other lane skills.")
+				lines = append(lines, "The skill brings a run brief filled from the profile and from memory. Lock how many, type, countries, time, counts, and values for what this skill can do. If this run already locked that brief, do not ask again.")
 			}
 			if step.Kind == "ui" && step.UI != nil {
 				call := "Call " + step.UI.Tool

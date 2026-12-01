@@ -27,8 +27,9 @@ Invites are MCP-first: the operator pastes a Cursor/Claude/Grok/Codex MCP config
 5. `specific` true (list jobs, update job, read a skill): use that tool. Do not start a loop.
 6. Find and apply need a browser. Outreach needs a mailbox. If `evaluate_lane` returns `can` false, tell the human the missing thing and stop that lane. That question is allowed. Asking "should I start the find loop?" is not.
 7. `read_skill` only `skills_now` at the start (find: `job-discovery`, apply: `job-apply`, outreach: `job-outreach`). Load a `skills_later` skill only when that recipe step says so (catalog, deep-research, playwright-cli, draft-outreach). Then `record_use`. Do not load the other lanes' skills.
-8. Call `list_mcps` / `get_mcp`. Find uses Indeed when it is adopted; if it needs a login, ask, then keep searching public pages. Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF. Apply has no extra MCP; it needs the browser. If a step needs a human answer (captcha, work auth, OTP, send-or-not), ask. Do not guess.
-9. Call `recall_memory` and `read_steers` before the first search, submit, or email.
+8. Lock the run brief before the first search, submit, or email. `get_started` and `read_skill` fill it from the profile and from memory. The profile is the base. Memory overrides the same field. Say how many, type, countries, time, counts, and values. Ask only what is still open or what the human wants to change. A field they already named is locked. Then start.
+9. Call `list_mcps` / `get_mcp`. Find uses Indeed when it is adopted; if it needs a login, ask, then keep searching public pages. Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF. Apply has no extra MCP; it needs the browser. If a step needs a human answer (captcha, work auth, OTP, send-or-not), ask. Do not guess.
+10. Call `recall_memory` and `read_steers` before the first search, submit, or email.
 
 ## Capability rules
 

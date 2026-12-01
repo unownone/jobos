@@ -55,7 +55,7 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	}
 	use := s.nudgeSkills(c, p, company, jobID, loop.Lane)
 	recipeText := strAny(step["instruction"])
-	tick := "Read memory.ranked. Write the share_now fact or report nothing_new. Execute the recipe. You decide every If. Call next_loop with status running, done, or blocked. A blocked report names the missing thing. After a break, call next_loop again. When the run is finished, call end_loop."
+	tick := "If the run brief is not locked, lock it before the first search, submit, or send. The profile is the base and memory overrides the same field: how many, type, countries, time, counts, and values. Read memory.ranked. Write the share_now fact or report nothing_new. Execute the recipe. You decide every If. Call next_loop with status running, done, or blocked. A blocked report names the missing thing. After a break, call next_loop again. When the run is finished, call end_loop."
 	if len(use) > 0 {
 		tick = "read_skill the playbooks in use_skills before the task. " + tick
 	}
@@ -69,6 +69,7 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	}
 	if !isNext {
 		out["graph"] = graph
+		out["intake"] = s.huntIntake(c, grant.AccountID, loop.Lane, loop.Lane)
 	}
 	return out, nil
 }

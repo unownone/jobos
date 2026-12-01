@@ -188,7 +188,7 @@
       "title": "Freeze profile",
       "x": 1832,
       "y": 36,
-      "instruction": "Lock titles, seniority, locations, must-haves, deal-breakers, and daily caps for this cycle. Easy Apply stays off. If the human changes the profile mid-cycle, finish the packet in hand, then re-score discovered and enriching jobs.",
+      "instruction": "The run brief is already locked from the profile, memory, and the human's answers: how many, type, countries, time, counts, and values. Keep those for this cycle. Easy Apply stays off. If the human changes the profile mid-cycle, finish the packet in hand, then re-score discovered and enriching jobs.",
       "override": "",
       "must": [],
       "skill": null,

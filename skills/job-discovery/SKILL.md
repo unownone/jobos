@@ -14,6 +14,21 @@ outputs: [job, apply_packet]
 
 You find work. You do not apply.
 
+## Run brief
+
+Be eager. Lock this brief before the first search. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.
+
+The profile is the base. Memory overrides the same field. The human's message and a steer win for this run. Say the filled values in one pass. Ask only for a change, or for a field that is still open. Wait on an open field. A field they already named is locked. Then search.
+
+Gather:
+
+- how many to find and to shortlist
+- what type (titles, seniority, domains)
+- which countries
+- what time (timezone and the window for this cycle)
+- counts (discover cap, shortlist cap)
+- values (must-haves, deal-breakers, remote, company size, salary floor)
+
 ## Capability gate
 
 If you are on jobOS MCP, call `evaluate_lane` with `find` before any step below. Find needs a browser in this agent session. If `can` is false, tell the human and stop. If session lanes are empty, ask which lanes this session should run and `set_session_lanes` before searching. You may also hold apply or outreach when the human said so. Do not assume you are locked to discovery. Do not Easy Apply.

@@ -31,7 +31,7 @@ One grant is one MCP connection. The agent names itself; two names on one grant 
 
 ## Work
 
-`get_started` is the first tool. On the human's message, call `route_ask` with `{text}` before hunting, applying, or emailing. Loops are the entry for vague work. A vague ask starts the matching loop. The human does not have to say "start the loop."
+`get_started` is the first tool. On the human's message, call `route_ask` with `{text}` before hunting, applying, or emailing. Loops are the entry for vague work. A vague ask starts the matching loop. The human does not have to say "start the loop." `get_started` also returns the run brief filled from the profile and from memory. The profile is the base. Memory overrides the same field. The agent says how many, type, countries, time, counts, and values, asks what is still open, and then starts.
 
 `route_ask` returns `lane` (`find` | `apply` | `outreach` | `""`), `enter_loop`, `ask_user`, `specific`, `question`, `skills_now` (one slug), `skills_later`, `mcps` (`[{slug, when, required, ask}]`), and `instruction`.
 

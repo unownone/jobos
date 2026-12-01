@@ -42,7 +42,7 @@ Call `list_mcps` / `get_mcp`. Find uses Indeed when it is adopted; if it needs a
 - `context` — facts, not a chosen branch
 - `tick` — memory write reminder for this connection
 
-The agent follows `instruction`. It calls `read_skill` when a step says to load a skill, and the job, memory, steer, and people tools when a step names them. It decides every If.
+The agent follows `instruction`. It calls `read_skill` when a step says to load a skill, and the job, memory, steer, and people tools when a step names them. It decides every If. A skill step brings a run brief filled from the profile and from memory (how many, type, countries, time, counts, values). The profile is the base. Memory overrides the same field. If that brief is already locked for the run, the agent does not ask again.
 
 `next_loop` requires `status`: `running`, `done`, or `blocked`. A blocked report also needs `note` naming the missing thing. The Hub stores that status and returns the same recipe with fresh context.
 

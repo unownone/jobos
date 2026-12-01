@@ -42,6 +42,9 @@ Hub MCP: {{HUB_URL}}/mcp
    outreach: job-outreach). Load a skills_later skill only when that recipe step says so
    (catalog, deep-research, playwright-cli, draft-outreach). Then record_use.
    Do not load the other lanes' skills.
+   When a skill is picked up, lock the run brief before the first search, submit, or send.
+   The profile is the base and memory overrides the same field: how many, type, countries,
+   time, counts, and values. Say the filled values. Ask what is still open. Then start.
    Call list_mcps / get_mcp. Find uses Indeed when it is adopted; if it needs a login,
    ask, then keep searching public pages. Outreach email uses Gmail; if it is not
    connected, ask before sending; attach the resume PDF. Apply has no extra MCP; it

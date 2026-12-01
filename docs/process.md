@@ -42,17 +42,22 @@ The find loop loads [`job-discovery`](../skills/job-discovery/SKILL.md) now. Run
 7. GitHub starters (`skills/starters/*.yaml` and role `SKILL.md`) plus adopted in-repo skills seed the Hub **skill** registry (`scope=shared`, `status=approved`, `origin=github`) on boot / pack rebuild / migrate. [`skills/lists/`](../skills/lists/) plus `mcp/mcp.example.json` seed the **MCP** registry (`GET /api/registry/mcps`). Lists remain the git inventory — live selection is the Hub DB.
 8. When Hub is up, live selection is `GET /api/registry/skills`, not git. Do not install an auto-apply skill into the discovery bot.
 
-## 2. Profile freeze
+## 2. Run brief
 
-Goal: every bot scores jobs the same way.
+Goal: every bot hunts the same brief, and the human sees the numbers before the work starts.
 
-Lock for the cycle:
+When a skill is picked up, lock the brief before the first search, submit, or send. Be eager. The candidate profile is the base. Memory overrides the same field. The human's message and a steer win for this run. Say the filled values in one pass. Ask only for a change, or for a field that is still open. Wait on an open field. A field they already named is locked. Then start.
 
-- Target titles and seniority
-- Locations / remote
-- Must-haves and deal-breakers
-- Daily caps
-- Easy Apply policy (default: never in discovery)
+The standard fields:
+
+- how many (this run; the profile caps are the base)
+- what type (titles, seniority, domains)
+- which countries (target locations; home is not a search country until they say so)
+- what time (timezone, and the window for this run)
+- counts (discover, shortlist, applies per day, touches per person)
+- values (must-haves, deal-breakers, remote, company size, salary floor, work authorization)
+
+On MCP, `get_started` and `read_skill` fill that brief from the profile and from memory. Off MCP, read the profile and recall memory yourself. Easy Apply stays off during discovery.
 
 If the human changes the profile mid-cycle, finish in-flight packets, then re-score `discovered` and `enriching` jobs.
 
