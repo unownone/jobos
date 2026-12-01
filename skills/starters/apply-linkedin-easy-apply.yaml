@@ -13,6 +13,8 @@ reproducible: true
 inputs: [job, apply_packet, candidate]
 outputs: [proof]
 body: |
+  Run the standard brief before these steps. The profile is the base and memory overrides the same field. Gather how many, type, countries, time, counts, and values for what this playbook can do. Then follow the steps.
+
   # LinkedIn Easy Apply
 
   Apply role only. Discovery must never run this. Same modal flow for every Easy Apply packet.

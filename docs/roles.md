@@ -6,7 +6,7 @@ jobOS is a **job harness**. Job search has **three owners**. A fourth owner, **m
 
 **Coming soon (stubs only):** `review` and `resume`. They are not owners. Do not claim them. Do not mint Hub invites for them.
 
-Discovery, apply, and outreach **consume** matching tagged skills from the registry when Hub is up. They do not promote shared skills. **Always use registry skills/MCPs.** If you use something outside, register it and add a memory fact.
+Discovery, apply, and outreach **consume** matching tagged skills from the registry when Hub is up. They do not promote shared skills. **Always use registry skills/MCPs.** If you use something outside, register it and add a memory fact. When a skill is picked up, lock the run brief first. The profile is the base, memory overrides the same field, and the fields are how many, type, countries, time, counts, and values.
 
 ## The three owners
 

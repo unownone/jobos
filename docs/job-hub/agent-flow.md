@@ -31,7 +31,7 @@ One grant is one MCP connection. The agent names itself; two names on one grant 
 
 ## Work
 
-`get_started` is the first tool. Prompts the human can say: get started, find jobs, apply jobs, outreach jobs.
+`get_started` is the first tool. Prompts the human can say: get started, find jobs, apply jobs, outreach jobs. It returns the run brief filled from the profile and from memory. The profile is the base. Memory overrides the same field. The agent says how many, type, countries, time, counts, and values, asks what is still open, and then starts.
 
 `start_loop` returns the recipe for that lane. The agent executes it and decides every If. `next_loop` reports `running`, `done`, or `blocked` (a blocked report names the missing thing). Each `next_loop` needs a `write_memory` since the last tick or `memory_report.nothing_new`. Call `end_loop` when the run is finished; if Hub asks to skillify a new portal or apply flow, use the client’s native question UI and send the answers back. See [`loops.md`](loops.md).
 

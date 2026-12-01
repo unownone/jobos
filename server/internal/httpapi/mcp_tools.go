@@ -381,7 +381,7 @@ func (s *Server) toolGetSkill(c *gin.Context, grant agentflow.Grant, id string) 
 		}
 		if found {
 			s.noteSkillLoad(c, grant, best, "")
-			return gin.H{"skill": best}, nil
+			return s.skillWithIntake(c, grant, best), nil
 		}
 		return nil, errString("skill not found")
 	}
@@ -389,7 +389,7 @@ func (s *Server) toolGetSkill(c *gin.Context, grant agentflow.Grant, id string) 
 		return nil, errString("skill not found")
 	}
 	s.noteSkillLoad(c, grant, skill, "")
-	return gin.H{"skill": skill}, nil
+	return s.skillWithIntake(c, grant, skill), nil
 }
 
 func (s *Server) noteSkillLoad(c *gin.Context, grant agentflow.Grant, skill store.Skill, agentLabel string) {

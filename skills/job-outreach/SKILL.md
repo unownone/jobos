@@ -14,6 +14,21 @@ outputs: [touches]
 
 You get a conversation. You do not apply. You do not text.
 
+## Run brief
+
+Be eager. Lock this brief before the first email or DM. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.
+
+The profile is the base. Memory overrides the same field. The human's message and a steer win for this run. Say the filled values in one pass. Ask only for a change, or for a field that is still open. Wait on an open field. A field they already named is locked. Then write.
+
+Gather:
+
+- how many people, and the touch cap
+- what type of role or company
+- which countries
+- what time to send
+- counts (touches per person)
+- values for who is in scope (recruiter, hiring manager, teammate, founder at a small company)
+
 ## Capability gate
 
 If you are on jobOS MCP, call `evaluate_lane` with `outreach` before any step below. Outreach needs a connected mailbox. A browser is optional. If `can` is false because `reason` is `lane_not_in_session`, ask the human whether to add outreach. If they decline, stop. If they agree, call `set_session_lanes` with the full lane set, then `evaluate_lane` again and continue only when `can` is true. For any other `can: false`, tell the human and stop. Attach the resume PDF on email.

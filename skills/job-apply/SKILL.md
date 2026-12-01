@@ -14,6 +14,21 @@ outputs: [proof, outreach_packet]
 
 You submit. You do not source. You do not cold-email.
 
+## Run brief
+
+Be eager. Lock this brief before the first submit. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.
+
+The profile is the base. Memory overrides the same field. The human's message and a steer win for this run. Say the filled values in one pass. Ask only for a change, or for a field that is still open. Wait on an open field. A field they already named is locked. Then submit.
+
+Gather:
+
+- how many to submit this run (the daily cap is the base)
+- what type, among the ready jobs
+- which countries to keep
+- what time (today, or the window they name)
+- counts (applies per day)
+- values that veto a submit (must-haves, deal-breakers, work authorization)
+
 ## Capability gate
 
 If you are on jobOS MCP, call `evaluate_lane` with `apply` before any step below. Apply needs a browser in this agent session. If `can` is false, tell the human and stop. Do not type an application into chat and call it submitted. If this session does not include apply, ask the human before adding it with `set_session_lanes`.

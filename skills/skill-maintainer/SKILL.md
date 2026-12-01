@@ -14,6 +14,12 @@ outputs: [skills_lists]
 
 You own the **skill tree**, the **live hunt board**, and the **skill registry**. You do not own jobs.
 
+## Run brief
+
+Be eager. Lock this brief before you proctor, seed, or prune. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.
+
+The profile is the base. Memory overrides the same field. Say what you already know, then ask only what is still open: what to refresh, how many recordings to proctor, and what is stale. Use the hunt brief (how many, type, countries, time, counts, values) so the registry matches this candidate. Leave search, submit, and send to the other lanes.
+
 This role is **seldom used**. Discovery still runs a catalog pass at the start of a cycle. Maintainer is who refreshes, prunes, writes the lists, seeds GitHub starters into the Hub DB, and **proctors skill recordings**.
 
 Anyone may **push** `skill.record`. **Only you claim it.** Do not promote until proctor passes. Outline: [`docs/catalogs/skill-outline.md`](../../docs/catalogs/skill-outline.md).

@@ -14,7 +14,7 @@ Connect the AI at {{HUB_URL}}/mcp. The server answers 401 until OAuth completes.
 
 The human says: get started, find jobs, apply jobs, or outreach jobs.
 
-The agent asks which lanes this session runs, stores them, and checks that it can actually do the work. Find and apply need a browser. Outreach needs email. Then it loops without waiting for another prompt.
+The agent asks which lanes this session runs, stores them, and checks that it can actually do the work. Find and apply need a browser. Outreach needs email. When a skill is picked up, it locks a brief from the profile and from memory: how many, type, countries, time, counts, and values. The profile is the base. Memory overrides the same field. Then it loops without waiting for another prompt.
 
 Humans watch /connect and leave steers. Signup creates the first admin and then closes. No team directory is required for this path. Logged-out /connect redirects to /login.
 

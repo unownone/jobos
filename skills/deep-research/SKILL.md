@@ -14,6 +14,14 @@ outputs: [research]
 
 Shared skill. You do not own jobs. You return briefs other roles paste into the ledger.
 
+## Run brief
+
+Be eager. Lock this brief before the first lookup. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.
+
+The profile is the base. Memory overrides the same field. The human's message and a steer win for this run. Say the filled values in one pass. Ask only for a change, or for a field that is still open. A field they already named is locked. Then research.
+
+Gather what this skill can act on: what to prove, which company or role, how deep, the time box, and countries when the search is for people. Use the hunt's type, countries, and values so the brief matches the candidate. Leave submit and send to the other lanes.
+
 Hub registry: `GET /api/registry/skills?tag=research`. Forks stay local. Outline: `docs/catalogs/skill-outline.md`.
 
 ## Stack (use the first that exists)

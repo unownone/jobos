@@ -27,6 +27,10 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"Call end_loop when the run is done. If end_loop returns ask_user, ask the human with this client's native question UI " +
 	"whether to skillify that new portal or apply flow — do not answer for them — then call end_loop with their answer. " +
 	"When use_skills is set, read_skill that playbook before the task. " +
+	"Be eager. When a skill is picked up, lock its run brief before the first search, submit, or send. " +
+	"The profile is the base and memory overrides the same field: how many, type, countries, time, counts, and values. " +
+	"Say the filled values. Ask only what is still open or what the human wants to change. " +
+	"A field they already named is locked. Then start. " +
 	"Operate exclusively through these MCP tools."
 
 func (s *Server) flow() *agentflow.Flow {
@@ -710,12 +714,18 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 	for _, lane := range targets {
 		checks[lane] = agentflow.EvaluateLane(viewOf(session), lane)
 	}
+	lane := ""
+	if len(session.Lanes) > 0 {
+		lane = session.Lanes[0]
+	}
+	intake := s.huntIntake(c, grant.AccountID, session.Track, lane)
 	return gin.H{
 		"prompts": []string{"get started", "find jobs", "apply jobs", "outreach jobs"},
 		"session": session, "lane_checks": checks, "steers": s.flow().Steers(grant.AccountID),
 		"loops":       s.flow().Loops(session.ID),
 		"candidate":   gin.H{"onboarded": state["onboarded"], "resume_present": state["resume_present"], "missing": state["missing"], "onboarding_url": "/onboarding"},
-		"instruction": "Call identify with your name and track. Report capabilities. Pick a lane and start_loop. Write key facts every tick. Switch tracks on this same connection.",
+		"intake":      intake,
+		"instruction": "Call identify with your name and track. Report capabilities. Lock the run brief in intake before start_loop: the profile is the base, memory overrides the same field. Ask what is still open, then start. Write key facts every tick. Switch tracks on this same connection.",
 	}
 }
 
@@ -837,7 +847,8 @@ func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session ag
 	}
 	if found {
 		s.noteSkillLoad(c, grant, best, session.Label)
-		return gin.H{"id": best.ID, "slug": best.Slug, "name": best.Name, "body": best.Body, "role": best.Role}, nil
+		intake, body := s.withIntake(c, grant, best.Role, sessionLane(session), best.Body)
+		return gin.H{"id": best.ID, "slug": best.Slug, "name": best.Name, "body": body, "intake": intake, "role": best.Role}, nil
 	}
 	recs, err := s.DB.ListRecordings(c.Request.Context(), grant.AccountID, "")
 	if err != nil {
@@ -845,7 +856,8 @@ func (s *Server) toolReadSkill(c *gin.Context, grant agentflow.Grant, session ag
 	}
 	for _, rec := range recs {
 		if (rec.ID == name || rec.SkillID == name) && canSeeRecording(p, rec) {
-			return gin.H{"id": rec.ID, "origin": rec.Origin, "status": rec.Status, "body": rec.Body, "pending": rec.Status == "pending"}, nil
+			intake, body := s.withIntake(c, grant, "", sessionLane(session), rec.Body)
+			return gin.H{"id": rec.ID, "origin": rec.Origin, "status": rec.Status, "body": body, "intake": intake, "pending": rec.Status == "pending"}, nil
 		}
 	}
 	return nil, errString("skill not found")

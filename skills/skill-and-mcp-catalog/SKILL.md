@@ -14,6 +14,12 @@ outputs: [skills_and_mcps]
 
 You are the procurement desk for this workspace. Find tools, vet them, write them down. Do not run job applications.
 
+## Run brief
+
+Be eager. Lock this brief before you search a registry. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.
+
+The profile is the base. Memory overrides the same field. Say what you already know, then ask only what is still open: what to refresh, how many registries, and what is stale. Use the hunt brief (how many, type, countries, time, counts, values) only to pick tools that match this candidate. Leave search, submit, and send to the other lanes.
+
 Live Hub skills are a **different** store: `GET /api/registry/skills`. This catalog skill finds third-party tools. Maintainer seeds GitHub starters into the registry and proctors recordings. Outline: `docs/catalogs/skill-outline.md`.
 
 ## When

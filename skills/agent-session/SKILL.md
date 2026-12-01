@@ -26,6 +26,7 @@ Invites are MCP-first: the operator pastes a Cursor/Claude/Grok/Codex MCP config
 4. Call `evaluate_lane` for each chosen lane. If `can` is false, tell the human what is missing and do not start that lane.
 5. Call `read_skill` for `agent-session` once, then the lane skill (`job-discovery`, `job-apply`, `job-outreach`). Call `record_use` when you follow a skill or an external MCP.
 6. Call `recall_memory` and `read_steers` before the first search, submit, or email.
+7. Lock the run brief before that work. `get_started` and `read_skill` fill it from the profile and from memory. The profile is the base. Memory overrides the same field. Say how many, type, countries, time, counts, and values. Ask only what is still open or what the human wants to change. A field they already named is locked. Then start.
 
 ## Capability rules
 

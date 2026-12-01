@@ -17,6 +17,8 @@ reproducible: true
 inputs: [candidate, companies]
 outputs: [job, apply_packet]
 body: |
+  Run the standard brief before these steps. The profile is the base and memory overrides the same field. Gather how many, type, countries, time, counts, and values for what this playbook can do. Then follow the steps.
+
   # Big-tech careers source
 
   Company career sites in `docs/catalogs/big-tech-careers.md`. Amazon, Microsoft, Google, Uber, and fork extras.

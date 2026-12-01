@@ -11,6 +11,8 @@ curl -sS "$HUB_URL/agents.txt"
 
 If `HUB_URL` (or `BOARD_URL`) is set, Hub is the live list **and** the live skill registry. Git `ledger/` is export-only (`GET /api/export/ledger`), not a second source of truth. After the pack, `GET /api/registry/skills` — do not treat git `skills/` as live. **Always use registry skills/MCPs.** If you use something outside, `POST /api/registry/recordings` (or a local skill) and `POST /api/memory/items`. Only maintainer consumes `skill.record`.
 
+When a skill is picked up, lock the run brief before the first search, submit, or send. The candidate profile is the base. Memory overrides the same field. Say how many, type, countries, time, counts, and values. Ask what is still open. Then start.
+
 **Maintainer ≠ discovery.** Track `maintenance` does not search portals, Easy Apply, or send employer mail. Discovery never Easy Applies (that is the **application** track). Only maintenance / admin **claim** `skill.record` and promote after proctor. Every track may **push** recordings. Local skills are per-bot.
 
 Operator runbook: [human.md](human.md). Process: [`docs/process.md`](../process.md). Roles: [`docs/roles.md`](../roles.md).

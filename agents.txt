@@ -25,7 +25,8 @@ Hub MCP: {{HUB_URL}}/mcp
    Find and apply need a browser. Outreach needs a connected mailbox.
 5. start_loop, then next_loop until done or blocked.
 6. Read the agent-session skill, then the lane skill. record_use when you follow one.
-7. Read steers. The human leaves them on /connect.
+7. When a skill is picked up, lock the run brief before the first search, submit, or send. The profile is the base and memory overrides the same field: how many, type, countries, time, counts, and values. Say the filled values. Ask what is still open. Then start.
+8. Read steers. The human leaves them on /connect.
 
 Tools include skills, memory, jobs, and loops. The invite-key API further down still works for older bots. Do not request a second key when MCP is connected.
 

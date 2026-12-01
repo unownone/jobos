@@ -44,7 +44,52 @@ func TestToolGetSkillPrefersAccountFork(t *testing.T) {
 		t.Fatal(err)
 	}
 	skill, ok := got["skill"].(store.Skill)
-	if !ok || skill.ID != "skl_fork" || !strings.Contains(skill.Body, "FORK-BODY") {
+	if !ok || skill.ID != "skl_fork" || !strings.Contains(skill.Body, "FORK-BODY") || !strings.Contains(skill.Body, "Run brief") {
 		t.Fatalf("got %#v", got["skill"])
+	}
+	if _, ok := got["intake"].(string); !ok {
+		t.Fatal("missing intake")
+	}
+}
+
+func TestReadSkillFillsBriefFromProfile(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := store.NewMemory()
+	blobs := blob.NewMemory()
+	srv := New(config.Config{}, db, blobs, cache.NewMemory(), realtime.New())
+	ctx := context.Background()
+	if err := db.SaveSkill(ctx, store.Skill{
+		ID: "skl_job-apply", AccountID: "shared", Slug: "job-apply", Name: "Job apply",
+		Role: "apply", Scope: "shared", Status: "approved", Body: "Submit from the packet.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateAccount(ctx, store.Account{ID: "acc_a", Username: "ada"}, store.User{
+		ID: "usr_a", AccountID: "acc_a", Kind: "agent", Track: "apply", DisplayName: "ada",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	profile := "identity:\n  timezone: Asia/Kolkata\ntarget:\n  titles:\n    - Staff Engineer\n  locations:\n    - India\nconstraints:\n  max_applies_per_day: 3\n"
+	if err := blobs.Put(ctx, "acc_a", "candidate.yaml", []byte(profile), "text/yaml", "candidate.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveMemory(ctx, store.MemoryItem{
+		ID: "mem_1", AccountID: "acc_a", Pod: "common", Kind: "preference", Title: "Countries",
+		Body: "India only", Importance: "2", CreatedAt: "2026-12-01T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00Z",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	got, err := srv.toolReadSkill(c, agentflow.Grant{AccountID: "acc_a", UserID: "usr_a"}, agentflow.AgentSession{Track: "application"}, "job-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := got["body"].(string)
+	for _, want := range []string{"Run brief", "Staff Engineer", "India", "up to 3 applies today", "Countries: India only", "Submit from the packet."} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q\n%s", want, body)
+		}
 	}
 }
