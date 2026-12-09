@@ -551,6 +551,52 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		payload, err = s.toolRecall(c, grant, args)
 	case "write_memory":
 		payload, err = s.toolWriteMemory(c, grant, *session, args)
+	case "list_job_tags":
+		var defs []store.TagDefinition
+		defs, err = s.DB.ListTagDefinitions(c.Request.Context(), grant.AccountID)
+		if defs == nil {
+			defs = []store.TagDefinition{}
+		}
+		payload = gin.H{"tags": defs}
+	case "define_job_tag":
+		d := store.TagDefinition{Name: strAny(args["name"]), ValueType: strAny(args["value_type"])}
+		if err = gateLane(*session, "find"); err == nil {
+			err = store.ValidateTag(store.JobTag{Name: d.Name, ValueType: d.ValueType})
+		}
+		if err == nil {
+			err = s.DB.SaveTagDefinition(c.Request.Context(), grant.AccountID, d)
+		}
+		payload = gin.H{"tag": d}
+	case "set_job_tags":
+		if err = gateLane(*session, agentflow.NormalizeLane(strAny(args["lane"]))); err == nil {
+			var tags []store.JobTag
+			raw, e := json.Marshal(args["tags"])
+			if e != nil {
+				err = e
+			} else {
+				err = json.Unmarshal(raw, &tags)
+			}
+			if err == nil && tags == nil {
+				err = errString("tags must be an array")
+			}
+			id := strAny(args["id"])
+			if err == nil {
+				var job store.Job
+				job, err = s.DB.Job(c.Request.Context(), grant.AccountID, id)
+				if err == nil && job.Stopped {
+					err = errString("job is stopped")
+				}
+			}
+			if err == nil {
+				err = s.DB.SetJobTags(c.Request.Context(), grant.AccountID, id, tags)
+			}
+			if err == nil {
+				_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: grant.AccountID, TS: now(), JobID: id, ActorRole: "agent", Action: "patch", Fields: mustJSON(gin.H{"tags": tags})})
+				s.invalidateJobs(c, grant.AccountID)
+				s.RT.Publish(grant.AccountID, "job", gin.H{"action": "patch", "id": id})
+			}
+			payload = gin.H{"tags": tags}
+		}
 	case "list_jobs":
 		payload, err = s.toolListJobs(c, grant, args)
 	case "get_job":
@@ -981,7 +1027,7 @@ func (s *Server) toolListJobs(c *gin.Context, grant agentflow.Grant, args map[st
 	}
 	jobs, matched, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{
 		AccountID: grant.AccountID, Status: strAny(args["status"]), ApplyURL: strAny(args["apply_url"]),
-		Sort: strAny(args["sort"]), Dir: strAny(args["dir"]),
+		Sort: strAny(args["sort"]), Dir: strAny(args["dir"]), Tag: strAny(args["tag"]), SortTag: strAny(args["sort_tag"]),
 		View: "card", Limit: limit, Offset: offset,
 	})
 	if err != nil {
@@ -1195,7 +1241,10 @@ func toolCatalog() []gin.H {
 		{"name": "write_memory", "description": "Write a key fact immediately. Importance 2–3 skips the write cap. title is 8–120 characters. pod defaults to this session's track.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string", "enum": []string{"working_note", "reminder", "fact", "portal_quirk", "blocker", "tool_failure", "company_note", "process_note", "person_hint", "search_coverage", "catalog_note", "candidate_constraint", "hub_note"}}, "body": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}, "title": gin.H{"type": "string", "minLength": 8, "maxLength": 120}, "job_id": gin.H{"type": "string"}, "company": gin.H{"type": "string"}, "person_id": gin.H{"type": "string"}, "importance": gin.H{"type": "integer"}, "tags": gin.H{"type": "array", "items": gin.H{"type": "string"}}}, "kind", "body", "title")},
 		{"name": "delete_memory", "description": "Delete a memory item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "solidify_memory", "description": "Mark a memory item for solidify/playbook promotion.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
-		{"name": "list_jobs", "description": "List jobs. sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "apply_url": gin.H{"type": "string"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
+		{"name": "list_job_tags", "description": "List account tag definitions.", "inputSchema": obj(gin.H{})},
+		{"name": "define_job_tag", "description": "Define an account tag and its fixed value type (find lane).", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}}, "name", "value_type")},
+		{"name": "set_job_tags", "description": "Replace a job's tags. Values may be null or match the definition type.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "tags": gin.H{"type": "array", "items": gin.H{"type": "object", "properties": gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}, "value": gin.H{}}, "required": []string{"name", "value_type"}}}}, "id", "lane", "tags")},
+		{"name": "list_jobs", "description": "List jobs. sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "apply_url": gin.H{"type": "string"}, "tag": gin.H{"type": "string", "description": "Filter by tag presence"}, "sort_tag": gin.H{"type": "string", "description": "Sort by this tag value, with missing values last"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "normalize_hit", "description": "Normalize one public job object into the shared hit. Pass the starter's source string and the raw object. Does not guess a publish time. Pass the returned create_job object to create_job with company and title.", "inputSchema": obj(gin.H{"source": gin.H{"type": "string"}, "raw": gin.H{"type": "object"}}, "source", "raw")},
 		{"name": "create_job", "description": "Create a discovered job. Find lane only. Write posted_at only when research.date_quality is employer_publish. Pass research and apply_packet on this call.", "inputSchema": obj(jobWriteProps(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}), "company", "title")},

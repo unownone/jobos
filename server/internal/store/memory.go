@@ -19,6 +19,7 @@ type Memory struct {
 	keyByHash    map[string]string
 	invites      map[string]Invite
 	jobs         map[string]Job
+	tagDefs      map[string]TagDefinition
 	events       []Event
 	eventSeq     int64
 	queue        map[string]QueueItem
@@ -54,6 +55,7 @@ func NewMemory() *Memory {
 		keyByHash:    map[string]string{},
 		invites:      map[string]Invite{},
 		jobs:         map[string]Job{},
+		tagDefs:      map[string]TagDefinition{},
 		queue:        map[string]QueueItem{},
 		people:       map[string]Person{},
 		memory:       map[string]MemoryItem{},
@@ -331,6 +333,18 @@ func (m *Memory) Job(_ context.Context, accountID, id string) (Job, error) {
 }
 
 func matchJob(j Job, f JobFilter) bool {
+	if f.Tag != "" {
+		found := false
+		for _, t := range j.Tags {
+			if t.Name == f.Tag {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
 	if j.AccountID != f.AccountID {
 		return false
 	}
@@ -418,6 +432,9 @@ func (m *Memory) ListJobs(_ context.Context, f JobFilter) ([]Job, int, int, erro
 		start = len(matched)
 	}
 	sort.SliceStable(matched, func(i, j int) bool {
+		if f.SortTag != "" {
+			return tagSortLess(matched[i], matched[j], f.SortTag, strings.EqualFold(f.Dir, "asc"))
+		}
 		less := jobSortLess(matched[i], matched[j], f.Sort)
 		if strings.EqualFold(f.Dir, "asc") {
 			return less
