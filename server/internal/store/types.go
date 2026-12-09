@@ -68,6 +68,7 @@ type Invite struct {
 }
 
 type Job struct {
+	Tags           []JobTag        `json:"tags,omitempty"`
 	AccountID      string          `json:"account_id"`
 	ID             string          `json:"id"`
 	Company        string          `json:"company"`
@@ -103,6 +104,8 @@ type Job struct {
 }
 
 type JobFilter struct {
+	Tag       string
+	SortTag   string
 	AccountID string
 	Status    string
 	Q         string
@@ -373,6 +376,9 @@ type Store interface {
 	ListInvites(ctx context.Context, accountID string) ([]Invite, error)
 	SaveInvite(ctx context.Context, inv Invite) error
 
+	ListTagDefinitions(ctx context.Context, account string) ([]TagDefinition, error)
+	SaveTagDefinition(ctx context.Context, account string, d TagDefinition) error
+	SetJobTags(ctx context.Context, account, id string, tags []JobTag) error
 	SaveJob(ctx context.Context, j Job) error
 	Job(ctx context.Context, accountID, id string) (Job, error)
 	ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, error)

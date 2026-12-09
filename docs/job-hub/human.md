@@ -197,3 +197,9 @@ Documented from live `board/` routes on the Hub API branch:
 ## If Hub is down
 
 Airgap git (`ledger/`) if those agents already have files. Cloud agents with only `HUB_URL` cannot invent jobs or mark `applied`. Do not pretend you submitted.
+
+### Job tags
+
+Open a job on the board to define tags and assign them to the job. A tag has a fixed type (integer, string, or boolean) within the account. A tag can be present without a value. Use the board's tag filter to find jobs with that tag, and the tag sort selector and direction button to order by its value. Jobs without a value sort last in either direction.
+
+For API clients, `POST /api/job-tags` creates a definition, for example `{"name":"salary","value_type":"int"}`; `GET /api/job-tags` lists definitions. `PUT /api/jobs/{id}/tags` replaces a job's assignments with `{"tags":[{"name":"salary","value_type":"int","value":120000}]}`. Use `null` for an optional value and an empty array to remove all tags. Values must match the definition; integers are restricted to the JavaScript safe integer range. `GET /api/jobs?tag=salary&sort_tag=salary&dir=desc` filters by presence and sorts by the value before pagination. MCP clients can use `list_job_tags`, `define_job_tag`, and `set_job_tags`, and the `tag` and `sort_tag` options on `list_jobs`.

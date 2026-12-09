@@ -24,8 +24,8 @@ func TestGooseMigrationSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := provider.ListSources()
-	if len(got) != 8 {
-		t.Fatalf("got %d sources, want 8", len(got))
+	if len(got) != 9 {
+		t.Fatalf("got %d sources, want 9", len(got))
 	}
 	if got[0].Version != 1 || got[0].Type != goose.TypeGo {
 		t.Fatalf("want go v1, got %+v", got[0])
@@ -50,5 +50,8 @@ func TestGooseMigrationSources(t *testing.T) {
 	}
 	if got[7].Version != 8 || got[7].Type != goose.TypeSQL {
 		t.Fatalf("want sql v8, got %+v", got[7])
+	}
+	if got[8].Version != 9 || got[8].Type != goose.TypeSQL {
+		t.Fatalf("want sql v9, got %+v", got[8])
 	}
 }

@@ -86,6 +86,7 @@ func etagFor(rev int64) string {
 func jobCard(j store.Job) store.Job {
 	return store.Job{
 		AccountID:  j.AccountID,
+		Tags:       j.Tags,
 		ID:         j.ID,
 		Company:    j.Company,
 		Title:      j.Title,

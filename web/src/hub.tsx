@@ -36,7 +36,10 @@ const KINDS = {
 };
 
 type JobRejection = { by?: string; company_remarks?: string; user_remarks?: string };
+type TagDefinition = { name: string; value_type: "int" | "string" | "boolean" };
+type JobTag = TagDefinition & { value: number | string | boolean | null };
 type JobRow = {
+  tags?: JobTag[];
   id: string;
   company?: string;
   title?: string;
@@ -1211,8 +1214,43 @@ function statusTone(status: string): string {
   }
 }
 
+function JobTags({ job, definitions, onChanged }: { job: JobRow; definitions: TagDefinition[]; onChanged: () => void }) {
+  const [tags, setTags] = useState<JobTag[]>(job.tags || []);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<TagDefinition["value_type"]>("string");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  useEffect(() => setTags(job.tags || []), [job.id, job.tags]);
+  async function createDefinition() {
+    setPending(true); setError("");
+    try { await api("/api/job-tags", { method: "POST", body: JSON.stringify({ name: name.trim(), value_type: kind }) }); setName(""); onChanged(); }
+    catch (err) { setError(errMessage(err)); } finally { setPending(false); }
+  }
+  async function saveTags() {
+    setPending(true); setError("");
+    try { await api(`/api/jobs/${encodeURIComponent(job.id)}/tags`, { method: "PUT", body: JSON.stringify({ tags }) }); onChanged(); }
+    catch (err) { setError(errMessage(err)); } finally { setPending(false); }
+  }
+  return <section aria-label="Job tags">
+    <h4>Tags</h4>
+    {definitions.map((d) => {
+      const tag = tags.find((t) => t.name === d.name);
+      function update(value: JobTag["value"]) { setTags((current) => current.map((t) => t.name === d.name ? { ...t, value } : t)); }
+      return <div className="row" key={d.name}>
+        <label><input type="checkbox" checked={!!tag} onChange={(e) => setTags((current) => e.target.checked ? [...current, { ...d, value: null }] : current.filter((t) => t.name !== d.name))} /> {d.name} <small>({d.value_type})</small></label>
+        {tag && (d.value_type === "boolean" ? <select aria-label={`${d.name} value`} value={tag.value === null ? "" : String(tag.value)} onChange={(e) => update(e.target.value === "" ? null : e.target.value === "true")}><option value="">No value</option><option value="true">True</option><option value="false">False</option></select> : <input aria-label={`${d.name} value`} type={d.value_type === "int" ? "number" : "text"} step={d.value_type === "int" ? 1 : undefined} placeholder="No value" value={tag.value === null ? "" : String(tag.value)} onChange={(e) => update(e.target.value === "" ? null : d.value_type === "int" ? Number(e.target.value) : e.target.value)} />)}
+      </div>;
+    })}
+    {definitions.length > 0 && <button type="button" disabled={pending} onClick={() => void saveTags()}>Save tags</button>}
+    <div className="row"><input aria-label="New tag name" placeholder="New tag name" value={name} onChange={(e) => setName(e.target.value)} /><select aria-label="New tag type" value={kind} onChange={(e) => setKind(e.target.value as TagDefinition["value_type"])}><option value="string">String</option><option value="int">Integer</option><option value="boolean">Boolean</option></select><button type="button" disabled={pending || !name.trim()} onClick={() => void createDefinition()}>Create tag</button></div>
+    {error && <p className="error" role="alert">{error}</p>}
+  </section>;
+}
+
 function JobDetailDialog({
   job,
+  definitions,
+  onTagsChanged,
   draft,
   editing,
   closing,
@@ -1236,6 +1274,8 @@ function JobDetailDialog({
   pendingResume,
 }: {
   job: JobRow | null;
+  definitions: TagDefinition[];
+  onTagsChanged: () => void;
   draft: JobDraft;
   editing: boolean;
   closing: boolean;
@@ -1396,6 +1436,7 @@ function JobDetailDialog({
             </dl>
           )}
           </fieldset>
+          {job && <JobTags job={job} definitions={definitions} onChanged={onTagsChanged} />}
         </div>
         <footer className="job-modal-foot">
           {side ? <p id="sideErr" className={side === "Saved" ? "job-modal-note ok" : "job-modal-note error"}>{side}</p> : <p id="sideErr" className="job-modal-note sr-only" />}
@@ -1438,6 +1479,9 @@ function JobDetailDialog({
 export function Board({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState<JobRow[]>([]);
+  const [definitions, setDefinitions] = useState<TagDefinition[]>([]);
+  const [tagFilter, setTagFilter] = useState("");
+  const [sortTag, setSortTag] = useState("");
   const [matched, setMatched] = useState(0);
   const [jobTotal, setJobTotal] = useState(0);
   const [q, setQ] = useState("");
@@ -1472,8 +1516,8 @@ export function Board({ me }: { me: SessionMe }) {
   const [showAgents, setShowAgents] = useState(true);
   const [booted, setBooted] = useState(false);
   const busy = useKeyedPending();
-  const loadArgs = useRef({ q, statusFilter, pausedFilter, sortKey, sortDir, page });
-  loadArgs.current = { q, statusFilter, pausedFilter, sortKey, sortDir, page };
+  const loadArgs = useRef({ q, statusFilter, pausedFilter, sortKey, sortDir, page, tagFilter, sortTag });
+  loadArgs.current = { q, statusFilter, pausedFilter, sortKey, sortDir, page, tagFilter, sortTag };
 
   const jobsRegionBusy = busy.pending("jobs") || busy.pending("save") || busy.pending("pause") || busy.pending("resume");
 
@@ -1518,6 +1562,8 @@ export function Board({ me }: { me: SessionMe }) {
     params.set("offset", String((args.page - 1) * pageSize));
     params.set("sort", args.sortKey === "updated" ? "updated" : args.sortKey);
     params.set("dir", args.sortDir);
+    if (args.tagFilter) params.set("tag", args.tagFilter);
+    if (args.sortTag) params.set("sort_tag", args.sortTag);
     const needle = args.q.trim();
     if (needle) params.set("q", needle);
     if (args.statusFilter !== "all" && args.statusFilter !== "stopped") params.set("status", args.statusFilter);
@@ -1532,20 +1578,23 @@ export function Board({ me }: { me: SessionMe }) {
     return data.jobs || [];
   }
 
+  async function loadDefinitions() { const data = await api<{ tags: TagDefinition[] }>("/api/job-tags"); setDefinitions(data.tags || []); }
+
   async function load(): Promise<JobRow[]> {
     const rows = await loadJobs();
     loadMetrics().catch(() => {});
+    loadDefinitions().catch(() => {});
     return rows;
   }
 
   useEffect(() => {
     setPage(1);
-  }, [q, statusFilter, pausedFilter, sortKey, sortDir]);
+  }, [q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag]);
 
   useEffect(() => {
     if (!booted) return;
     void busy.run("jobs", () => loadJobs().catch((err) => setError(errMessage(err))));
-  }, [page, q, statusFilter, pausedFilter, sortKey, sortDir]);
+  }, [page, q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag]);
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
@@ -1660,6 +1709,7 @@ export function Board({ me }: { me: SessionMe }) {
   }
 
   function toggleSort(key: BoardSortKey) {
+    setSortTag("");
     if (sortKey === key) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
       return;
@@ -1958,9 +2008,11 @@ export function Board({ me }: { me: SessionMe }) {
                 <option value="paused">Paused only</option>
               </select>
             </label>
+            <label className="board-filter"><span className="sr-only">Filter by tag</span><select aria-label="Filter by tag" value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}><option value="">All tags</option>{definitions.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}</select></label>
+            <label className="board-filter"><span className="sr-only">Sort by tag</span><select aria-label="Sort by tag value" value={sortTag} onChange={(e) => setSortTag(e.target.value)}><option value="">No tag sort</option>{definitions.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}</select></label>
             <label className="board-filter">
               <span className="sr-only">Sort</span>
-              <select id="sortKey" value={sortKey} onChange={(e) => setSortKey(e.target.value as BoardSortKey)} aria-label="Sort by">
+              <select id="sortKey" value={sortKey} onChange={(e) => { setSortTag(""); setSortKey(e.target.value as BoardSortKey); }} aria-label="Sort by">
                 <option value="updated">Sort · updated</option>
                 <option value="company">Sort · company</option>
                 <option value="title">Sort · title</option>
@@ -2040,6 +2092,7 @@ export function Board({ me }: { me: SessionMe }) {
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("company")}>Company{sortKey === "company" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("title")}>Title{sortKey === "title" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                           <th>Source</th>
+                          <th>Tags</th>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("status")}>Status{sortKey === "status" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                         </tr>
                       </thead>
@@ -2066,6 +2119,7 @@ export function Board({ me }: { me: SessionMe }) {
                                   <span className="muted">—</span>
                                 )}
                               </td>
+                              <td>{job.tags?.map((tag) => `${tag.name}${tag.value === null ? "" : `: ${String(tag.value)}`}`).join(", ") || "—"}</td>
                               <td><span className={`status-pill ${statusTone(status)}`}>{status.replaceAll("_", " ")}</span></td>
                             </tr>
                           );
@@ -2088,6 +2142,8 @@ export function Board({ me }: { me: SessionMe }) {
                 <JobDetailDialog
                   key={selected}
                   job={selectedJob}
+                  definitions={definitions}
+                  onTagsChanged={() => { void load(); }}
                   draft={draft}
                   editing={editing}
                   closing={closing}

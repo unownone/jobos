@@ -65,6 +65,31 @@ describe("board pending", () => {
     });
   });
 
+  it("assigns a typed tag and filters and sorts by it", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
+    const salary = { name: "salary", value_type: "int" };
+    fetchApi.mockImplementation((path, init) => {
+      if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
+      if (path === "/api/metrics") return Promise.resolve({ jobs: { total: 1, by_status: { discovered: 1 } }, agents: {} });
+      if (path === "/api/job-tags") return Promise.resolve({ tags: [salary] });
+      if (path === "/api/jobs/j1" && !init?.method) return Promise.resolve({ job: JOB });
+      if (typeof path === "string" && path.startsWith("/api/jobs?") && !init?.method) return Promise.resolve({ jobs: [JOB], matched: 1, total: 1 });
+      return Promise.resolve({});
+    });
+    setupBoard();
+    await user.click(await screen.findByText("Acme"));
+    await user.click(await screen.findByRole("checkbox", { name: /salary/ }));
+    await user.type(screen.getByLabelText("salary value"), "120000");
+    await user.click(screen.getByRole("button", { name: "Save tags" }));
+    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith("/api/jobs/j1/tags", expect.objectContaining({ method: "PUT", body: JSON.stringify({ tags: [{ ...salary, value: 120000 }] }) })));
+    await user.click(screen.getByRole("button", { name: "Close job details" }));
+    await user.selectOptions(screen.getByLabelText("Filter by tag"), "salary");
+    await user.selectOptions(screen.getByLabelText("Sort by tag value"), "salary");
+    await waitFor(() => expect(fetchApi.mock.calls.some(([path]) => typeof path === "string" && path.includes("tag=salary") && path.includes("sort_tag=salary"))).toBe(true));
+    vi.unstubAllGlobals();
+  });
+
   it("scaffolds jobs while the first load is deferred", () => {
     setupBoard();
     const region = document.querySelector('[data-pending-region="jobs"]');

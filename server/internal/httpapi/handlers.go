@@ -21,6 +21,8 @@ import (
 func (s *Server) listJobs(c *gin.Context) {
 	p := principalFrom(c)
 	f := store.JobFilter{AccountID: p.AccountID, Status: c.Query("status"), Q: c.Query("q"), Location: c.Query("location"), ApplyKind: c.Query("apply_kind"), Remote: c.Query("remote"), Company: c.Query("company"), ApplyURL: c.Query("apply_url")}
+	f.Tag = c.Query("tag")
+	f.SortTag = c.Query("sort_tag")
 	if v := c.Query("stopped"); v != "" {
 		b := v == "true" || v == "1"
 		f.Stopped = &b
@@ -327,6 +329,7 @@ func (s *Server) patchJob(c *gin.Context) {
 		merged[k] = v
 	}
 	next := jobFromMap(j.AccountID, j.ID, merged)
+	next.Tags = j.Tags
 	next.Status = j.Status
 	next.CreatedAt = j.CreatedAt
 	next.CreatedByRole = j.CreatedByRole

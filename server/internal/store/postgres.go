@@ -729,19 +729,22 @@ func (p *Postgres) SaveJob(ctx context.Context, j Job) error {
 const jobSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats, req_id,
 	sources_json, status, score, owners_json, apply_packet_json, outreach_packet_json, research_json, proof_json,
 	notes, description, expectations, pay, posted_at, rejection_json, conflicts_json, stopped, stop_reason,
-	created_at, updated_at, created_by_role FROM jobs`
+	created_at, updated_at, created_by_role, ` + jobTagsSelect + ` FROM jobs`
 
 const jobCardSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats,
-	status, score, pay, posted_at, notes, rejection_json, stopped, stop_reason, updated_at FROM jobs`
+	status, score, pay, posted_at, notes, rejection_json, stopped, stop_reason, updated_at, ` + jobTagsSelect + ` FROM jobs`
+
+const jobTagsSelect = `(SELECT COALESCE(json_agg(json_build_object('name', t.name, 'value_type', t.value_type, 'value', CASE t.value_type WHEN 'int' THEN to_json(t.int_value) WHEN 'string' THEN to_json(t.string_value) WHEN 'boolean' THEN to_json(t.boolean_value) END) ORDER BY t.name), '[]'::json) FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id)`
 
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
 	var sources, owners, apply, outreach, research, proof, rejection, conflicts string
+	var tags []byte
 	err := row.Scan(
 		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL, &j.ApplyKind, &j.ATS, &j.ReqID,
 		&sources, &j.Status, &j.Score, &owners, &apply, &outreach, &research, &proof,
 		&j.Notes, &j.Description, &j.Expectations, &j.Pay, &j.PostedAt, &rejection, &conflicts, &j.Stopped, &j.StopReason,
-		&j.CreatedAt, &j.UpdatedAt, &j.CreatedByRole,
+		&j.CreatedAt, &j.UpdatedAt, &j.CreatedByRole, &tags,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
@@ -749,6 +752,7 @@ func scanJob(row pgx.Row) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	j.Tags = decodeTags(tags)
 	j.Sources, j.Owners, j.ApplyPacket, j.OutreachPacket = []byte(sources), []byte(owners), []byte(apply), []byte(outreach)
 	j.Research, j.Proof, j.Rejection, j.Conflicts = []byte(research), []byte(proof), []byte(rejection), []byte(conflicts)
 	return j, nil
@@ -757,10 +761,11 @@ func scanJob(row pgx.Row) (Job, error) {
 func scanJobCard(row pgx.Row) (Job, error) {
 	var j Job
 	var rejection string
+	var tags []byte
 	err := row.Scan(
 		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL,
 		&j.ApplyKind, &j.ATS, &j.Status, &j.Score, &j.Pay, &j.PostedAt,
-		&j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt,
+		&j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt, &tags,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
@@ -768,6 +773,7 @@ func scanJobCard(row pgx.Row) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	j.Tags = decodeTags(tags)
 	j.Rejection = []byte(rejection)
 	return j, nil
 }
@@ -805,6 +811,9 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 	add := func(cond string, val any) {
 		args = append(args, val)
 		where = append(where, fmt.Sprintf(cond, len(args)))
+	}
+	if f.Tag != "" {
+		add("EXISTS (SELECT 1 FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id AND t.name=$%d)", f.Tag)
 	}
 	if f.Status != "" {
 		add("status=$%d", f.Status)
@@ -862,8 +871,19 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 	if card {
 		selectSQL = jobCardSelect
 	}
-	q := selectSQL + ` WHERE ` + clause + ` ORDER BY ` + jobOrderSQL(f)
 	qArgs := append([]any{}, args...)
+	order := jobOrderSQL(f)
+	if f.SortTag != "" {
+		qArgs = append(qArgs, f.SortTag)
+		n := len(qArgs)
+		dir := "DESC"
+		if strings.EqualFold(f.Dir, "asc") {
+			dir = "ASC"
+		}
+		// The definition guarantees a consistent type; missing and valueless tags sort last.
+		order = fmt.Sprintf(`(SELECT t.int_value FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id AND t.name=$%d) %s NULLS LAST, (SELECT t.string_value FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id AND t.name=$%d) %s NULLS LAST, (SELECT t.boolean_value FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id AND t.name=$%d) %s NULLS LAST, id DESC`, n, dir, n, dir, n, dir)
+	}
+	q := selectSQL + ` WHERE ` + clause + ` ORDER BY ` + order
 	if f.Limit > 0 {
 		qArgs = append(qArgs, f.Limit)
 		q += fmt.Sprintf(" LIMIT $%d", len(qArgs))
