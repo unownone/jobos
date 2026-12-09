@@ -320,6 +320,18 @@ func (s *Server) patchJob(c *gin.Context) {
 			fail(c, 422, "status is outside this role's lane")
 			return
 		}
+		if (st == "applying" || st == "applied") && st != from {
+			if err := s.refuseLane(c, p.AccountID, "apply"); err != nil {
+				if gate, ok := err.(gateRefusal); ok {
+					c.JSON(http.StatusUnprocessableEntity, gin.H{
+						"detail": gate.Error(), "missing_field": gate.field, "remaining_after": gate.remaining, "upload_url": gate.upload,
+					})
+					return
+				}
+				fail(c, 422, err.Error())
+				return
+			}
+		}
 		j.Status = st
 	}
 	merged := map[string]any{}
@@ -2216,6 +2228,7 @@ func (s *Server) Seed(ctx context.Context) int {
 		{"job-outreach", "Job outreach", "outreach", "outreach", "Email with the resume PDF and a short LinkedIn note."},
 		{"deep-research", "Deep research", "research", "research", "Check the company and the hiring manager."},
 		{"skill-maintainer", "Skill maintainer", "maintain", "maintain", "Proctor recordings and keep the registry."},
+		{"interview-prep", "Interview prep", "prep", "prep", interviewPrepSkill},
 	}
 	n := 0
 	for _, row := range rows {

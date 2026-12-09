@@ -53,6 +53,7 @@ type JobRow = {
   stop_reason?: string;
   updated_at?: string;
   rejection?: JobRejection | null;
+  research?: Record<string, unknown>;
 };
 type JobDraft = {
   company: string;
@@ -64,6 +65,12 @@ type JobDraft = {
   rejection_by: string;
   company_remarks: string;
   user_remarks: string;
+  prep_round: string;
+  prep_draft: string;
+  prep_offer: string;
+  prep_debrief: string;
+  prep_loaded: boolean;
+  research?: Record<string, unknown>;
 };
 type BoardSortKey = "company" | "title" | "status" | "updated";
 
@@ -145,8 +152,15 @@ function jobOriginLabel(raw: string): string {
 function jobStatusKey(job: JobRow): string {
   return job.stopped ? "stopped" : (job.status || "discovered");
 }
+function prepOf(job: JobRow): PrepRecord {
+  const prep = job.research?.prep;
+  if (!prep || typeof prep !== "object") return {};
+  return prep as PrepRecord;
+}
+
 function draftFromJob(job: JobRow): JobDraft {
   const rejection = job.rejection && typeof job.rejection === "object" ? job.rejection : {};
+  const prep = prepOf(job);
   return {
     company: job.company || "",
     title: job.title || "",
@@ -157,6 +171,12 @@ function draftFromJob(job: JobRow): JobDraft {
     rejection_by: rejection.by || "",
     company_remarks: rejection.company_remarks || "",
     user_remarks: rejection.user_remarks || "",
+    prep_round: prep.round || "",
+    prep_draft: prep.draft || "",
+    prep_offer: prep.offer_terms || "",
+    prep_debrief: (prep.debriefs || []).join("\n\n"),
+    prep_loaded: job.research != null,
+    research: job.research,
   };
 }
 
@@ -401,11 +421,20 @@ type McpRow = {
   notes?: string;
   auth?: string;
 };
+type PrepPack = { excerpts?: string[]; matches?: string[]; gaps?: string[] };
+type PrepRecord = {
+  round?: string;
+  draft?: string;
+  offer_terms?: string;
+  debriefs?: string[];
+  pack?: PrepPack;
+};
 type CandidateStatus = {
   onboarded?: boolean;
   resume_present?: boolean;
   ready_for_agents?: boolean;
-  missing?: string;
+  missing?: string | string[];
+  gap?: string;
   present?: boolean;
 };
 
@@ -595,13 +624,14 @@ function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?: boolea
 
 function CandidateGateBanner({ status }: { status: CandidateStatus | null }) {
   if (!status || status.onboarded) return null;
+  const missing = Array.isArray(status.missing) ? status.missing.join(", ") : status.missing;
   return (
     <div className="banner warn" role="status">
-      <strong>Candidate profile required.</strong>
-      <span> Finish user data before the board, MCP, the knowledge base, or agents will work.</span>
+      <strong>{status.gap || "Candidate profile required."}</strong>
+      <span> Finish user data before the board, MCP, the knowledge base, or agents will work. The board waits. It does not start a lane.</span>
       {" "}
       <Link className="text-link" to="/onboarding">Open user data</Link>
-      {status.missing ? <p className="muted small">Still missing: {status.missing}</p> : null}
+      {missing ? <p className="muted small">Still missing: {missing}</p> : null}
     </div>
   );
 }
@@ -1372,6 +1402,27 @@ function JobDetailDialog({
                 <span className="field-name">Notes</span>
                 <textarea id="f_notes" value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} />
               </label>
+              <label htmlFor="f_prep_round">
+                <span className="field-name">Interview round</span>
+                <select id="f_prep_round" value={draft.prep_round} onChange={(e) => patch({ prep_round: e.target.value })}>
+                  <option value="">—</option>
+                  <option value="screen">screen</option>
+                  <option value="onsite">onsite</option>
+                  <option value="later">later</option>
+                </select>
+              </label>
+              <label htmlFor="f_prep_debrief">
+                <span className="field-name">Debrief</span>
+                <textarea id="f_prep_debrief" value={draft.prep_debrief} onChange={(e) => patch({ prep_debrief: e.target.value })} />
+              </label>
+              <label htmlFor="f_prep_draft">
+                <span className="field-name">Unsent draft</span>
+                <textarea id="f_prep_draft" value={draft.prep_draft} onChange={(e) => patch({ prep_draft: e.target.value })} />
+              </label>
+              <label htmlFor="f_prep_offer">
+                <span className="field-name">Offer terms</span>
+                <textarea id="f_prep_offer" value={draft.prep_offer} onChange={(e) => patch({ prep_offer: e.target.value })} />
+              </label>
               <div className="job-field-pair">
                 <label htmlFor="f_status">
                   <span className="field-name">Status</span>
@@ -1416,6 +1467,22 @@ function JobDetailDialog({
               <div className="job-read-row">
                 <dt>Notes</dt>
                 <dd><ReadText value={draft.notes} /></dd>
+              </div>
+              <div className="job-read-row">
+                <dt>Interview round</dt>
+                <dd><ReadText value={draft.prep_round} /></dd>
+              </div>
+              <div className="job-read-row">
+                <dt>Debrief</dt>
+                <dd><ReadText value={draft.prep_debrief} /></dd>
+              </div>
+              <div className="job-read-row">
+                <dt>Unsent draft</dt>
+                <dd><ReadText value={draft.prep_draft} /></dd>
+              </div>
+              <div className="job-read-row">
+                <dt>Offer terms</dt>
+                <dd><ReadText value={draft.prep_offer} /></dd>
               </div>
               {showRejection ? (
                 <>
@@ -1734,6 +1801,18 @@ export function Board({ me }: { me: SessionMe }) {
     if (draft.status === "rejected") {
       body.rejection = { by: draft.rejection_by, company_remarks: draft.company_remarks, user_remarks: draft.user_remarks };
     }
+    if (draft.prep_loaded || draft.prep_round || draft.prep_draft || draft.prep_offer || draft.prep_debrief) {
+      const research = { ...(draft.research || {}) };
+      const prev = research.prep && typeof research.prep === "object" ? research.prep as PrepRecord : {};
+      research.prep = {
+        ...prev,
+        round: draft.prep_round,
+        draft: draft.prep_draft,
+        offer_terms: draft.prep_offer,
+        debriefs: draft.prep_debrief.split(/\n\n+/).map((part) => part.trim()).filter(Boolean),
+      };
+      body.research = research;
+    }
     await busy.run("save", async () => {
       try {
         const data = await api<{ job: JobRow }>(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -1866,8 +1945,8 @@ export function Board({ me }: { me: SessionMe }) {
       {needsCandidate ? (
         <div className="card-panel empty-state board-gate">
           <p className="eyebrow">Hunt board</p>
-          <h2>Finish onboarding first</h2>
-          <p className="muted">Jobs and live streams stay locked until the candidate has a name, email, title, and location.</p>
+          <h2>{cand?.gap || "Finish user data first"}</h2>
+          <p className="muted">The board waits. Jobs and live streams stay locked until the candidate has a name, email, title, and location. A loop starts when you ask for one.</p>
           <button type="button" onClick={() => navigate("/onboarding")}>Open user data</button>
           {error ? <p className="error">{error}</p> : null}
         </div>
@@ -2048,6 +2127,7 @@ export function Board({ me }: { me: SessionMe }) {
             >
               <div className="board-empty-hero card-panel">
                 <h3>No jobs on the board yet</h3>
+                {cand?.gap ? <p>{cand.gap}</p> : null}
                 <p className="muted">Mint a discovery invite, redeem it from an agent with a browser, and shortlisted roles show up in this list automatically.</p>
                 <div className="row actions">
                   <Link className="button" to="/admin">Create MCP invite</Link>

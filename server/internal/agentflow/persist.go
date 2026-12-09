@@ -241,7 +241,12 @@ func (f *Flow) LiveStatus(accountID string) map[string]any {
 				sess := map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track, "agent_name": session.AgentName}
 				var current Loop
 				for _, loop := range f.loops {
-					if loop.SessionID != session.ID || loop.Status == "ended" {
+					if loop.Status == "ended" {
+						continue
+					}
+					sameSession := loop.SessionID == session.ID
+					sameAccount := loop.AccountID != "" && loop.AccountID == session.AccountID
+					if !sameSession && !sameAccount {
 						continue
 					}
 					if current.ID == "" || loop.LastTickAt >= current.LastTickAt {
