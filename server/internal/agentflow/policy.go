@@ -112,6 +112,19 @@ func EvaluateLane(session SessionView, lane string) map[string]any {
 	}
 }
 
+// Restrict the reserved name to ChatGPT callback destinations. This does
+// not authenticate the registrant or waive consent.
+var chatGPTCallback = regexp.MustCompile(`^https://chatgpt\.com/(connector_platform_oauth_redirect|connector/oauth/[A-Za-z0-9_-]+)$`)
+
+func chatGPTCallbacksOnly(redirects []string) bool {
+	for _, uri := range redirects {
+		if !chatGPTCallback.MatchString(uri) {
+			return false
+		}
+	}
+	return len(redirects) > 0
+}
+
 func RedirectURIAllowed(uri string) bool {
 	text := strings.TrimSpace(uri)
 	if text == "" || len(text) > 500 || strings.ContainsAny(text, "\n\r ") {

@@ -152,7 +152,7 @@ func (f *Flow) RegisterClient(name, method string, redirects []string) (map[stri
 	if name == "" {
 		name = "AI client"
 	}
-	if ImpersonatesClient(name) {
+	if ImpersonatesClient(name) && !(strings.EqualFold(name, "ChatGPT") && chatGPTCallbacksOnly(redirects)) {
 		return nil, errors.New("client_name must not impersonate a known app")
 	}
 	if len(name) > 120 {
