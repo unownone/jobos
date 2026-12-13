@@ -5,6 +5,76 @@ import (
 	"strings"
 )
 
+func (m *Memory) OAuthClient(_ context.Context, id string) (OAuthClient, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	client, ok := m.oauthClients[id]
+	if !ok {
+		return OAuthClient{}, ErrNotFound
+	}
+	return client, nil
+}
+
+func (m *Memory) ConsumeOAuthCode(_ context.Context, hash, at string) (OAuthCode, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	code, ok := m.oauthCodes[hash]
+	if !ok || code.UsedAt != "" || code.ExpiresAt < at {
+		return OAuthCode{}, ErrNotFound
+	}
+	code.UsedAt = at
+	m.oauthCodes[hash] = code
+	return code, nil
+}
+
+func (m *Memory) OAuthGrantByAccessHash(_ context.Context, hash, at string) (OAuthGrant, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, grant := range m.oauthGrants {
+		if grant.AccessHash != hash {
+			continue
+		}
+		if grant.RevokedAt != "" || grant.AccessExpiresAt < at {
+			return OAuthGrant{}, ErrNotFound
+		}
+		grant.LastUsedAt = at
+		m.oauthGrants[id] = grant
+		return grant, nil
+	}
+	return OAuthGrant{}, ErrNotFound
+}
+
+func (m *Memory) RotateOAuthGrant(_ context.Context, clientID, presented string, replacement OAuthGrant, at string) (OAuthGrant, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, grant := range m.oauthGrants {
+		if grant.ClientID != clientID || grant.RevokedAt != "" {
+			continue
+		}
+		if grant.RefreshExpiresAt < at {
+			continue
+		}
+		if grant.RefreshHash == presented {
+			replacement.ID = grant.ID
+			replacement.AccountID, replacement.UserID = grant.AccountID, grant.UserID
+			replacement.ClientID, replacement.ClientName, replacement.Scope = grant.ClientID, grant.ClientName, grant.Scope
+			replacement.SessionID = grant.SessionID
+			replacement.PreviousRefreshHash = grant.RefreshHash
+			m.oauthGrants[id] = replacement
+			m.oauthSpent = append(m.oauthSpent, OAuthSpent{GrantID: id, Hash: grant.RefreshHash})
+			return replacement, false, nil
+		}
+		for _, spent := range m.oauthSpent {
+			if spent.GrantID == id && spent.Hash == presented {
+				grant.RevokedAt = at
+				m.oauthGrants[id] = grant
+				return OAuthGrant{}, true, nil
+			}
+		}
+	}
+	return OAuthGrant{}, false, ErrNotFound
+}
+
 func (m *Memory) SaveOAuthClient(_ context.Context, c OAuthClient) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -66,6 +136,11 @@ func (m *Memory) ListOAuthGrants(_ context.Context) ([]OAuthGrant, error) {
 func (m *Memory) SaveOAuthSpent(_ context.Context, grantID, hash string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, row := range m.oauthSpent {
+		if row.GrantID == grantID && row.Hash == hash {
+			return nil
+		}
+	}
 	m.oauthSpent = append(m.oauthSpent, OAuthSpent{GrantID: grantID, Hash: hash})
 	return nil
 }

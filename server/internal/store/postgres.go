@@ -1826,6 +1826,17 @@ func (p *Postgres) SaveOAuthClient(ctx context.Context, c OAuthClient) error {
 	return err
 }
 
+func (p *Postgres) OAuthClient(ctx context.Context, id string) (OAuthClient, error) {
+	var c OAuthClient
+	var redirects string
+	err := p.pool.QueryRow(ctx, `SELECT id,name,redirects_json,auth_method,secret_hash,created_at FROM oauth_clients WHERE id=$1`, id).Scan(&c.ID, &c.Name, &redirects, &c.AuthMethod, &c.SecretHash, &c.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OAuthClient{}, ErrNotFound
+	}
+	c.Redirects = []byte(redirects)
+	return c, err
+}
+
 func (p *Postgres) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
 	rows, err := p.pool.Query(ctx, `SELECT id, name, redirects_json, auth_method, secret_hash, created_at FROM oauth_clients`)
 	if err != nil {
@@ -1852,6 +1863,15 @@ func (p *Postgres) SaveOAuthCode(ctx context.Context, c OAuthCode) error {
 		ON CONFLICT (hash) DO UPDATE SET used_at=EXCLUDED.used_at`,
 		c.Hash, c.ClientID, c.AccountID, c.UserID, c.Redirect, c.Challenge, c.Scope, c.ExpiresAt, c.UsedAt)
 	return err
+}
+
+func (p *Postgres) ConsumeOAuthCode(ctx context.Context, hash, at string) (OAuthCode, error) {
+	var c OAuthCode
+	err := p.pool.QueryRow(ctx, `UPDATE oauth_codes SET used_at=$2 WHERE hash=$1 AND used_at='' AND expires_at >= $2 RETURNING hash,client_id,account_id,user_id,redirect,challenge,scope,expires_at,used_at`, hash, at).Scan(&c.Hash, &c.ClientID, &c.AccountID, &c.UserID, &c.Redirect, &c.Challenge, &c.Scope, &c.ExpiresAt, &c.UsedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OAuthCode{}, ErrNotFound
+	}
+	return c, err
 }
 
 func (p *Postgres) ListOAuthCodes(ctx context.Context) ([]OAuthCode, error) {
@@ -1886,6 +1906,65 @@ func (p *Postgres) SaveOAuthGrant(ctx context.Context, g OAuthGrant) error {
 			refresh_expires_at=EXCLUDED.refresh_expires_at, session_id=EXCLUDED.session_id, revoked_at=EXCLUDED.revoked_at, last_used_at=EXCLUDED.last_used_at`,
 		g.ID, g.AccountID, g.UserID, g.ClientID, g.ClientName, g.Scope, g.AccessHash, g.RefreshHash, g.PreviousRefreshHash, g.AccessExpiresAt, g.RefreshExpiresAt, g.SessionID, g.RevokedAt, g.LastUsedAt)
 	return err
+}
+
+func scanOAuthGrant(row pgx.Row) (OAuthGrant, error) {
+	var g OAuthGrant
+	err := row.Scan(&g.ID, &g.AccountID, &g.UserID, &g.ClientID, &g.ClientName, &g.Scope, &g.AccessHash, &g.RefreshHash, &g.PreviousRefreshHash, &g.AccessExpiresAt, &g.RefreshExpiresAt, &g.SessionID, &g.RevokedAt, &g.LastUsedAt)
+	return g, err
+}
+
+func (p *Postgres) OAuthGrantByAccessHash(ctx context.Context, hash, at string) (OAuthGrant, error) {
+	g, err := scanOAuthGrant(p.pool.QueryRow(ctx, `UPDATE oauth_grants SET last_used_at=$2 WHERE access_hash=$1 AND revoked_at='' AND access_expires_at >= $2 RETURNING id,account_id,user_id,client_id,client_name,scope,access_hash,refresh_hash,previous_refresh_hash,access_expires_at,refresh_expires_at,session_id,revoked_at,last_used_at`, hash, at))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OAuthGrant{}, ErrNotFound
+	}
+	return g, err
+}
+
+func (p *Postgres) RotateOAuthGrant(ctx context.Context, clientID, presented string, replacement OAuthGrant, at string) (OAuthGrant, bool, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return OAuthGrant{}, false, err
+	}
+	defer tx.Rollback(ctx)
+	current, err := scanOAuthGrant(tx.QueryRow(ctx, `SELECT id,account_id,user_id,client_id,client_name,scope,access_hash,refresh_hash,previous_refresh_hash,access_expires_at,refresh_expires_at,session_id,revoked_at,last_used_at FROM oauth_grants WHERE client_id=$1 AND refresh_hash=$2 AND revoked_at='' AND refresh_expires_at >= $3 FOR UPDATE`, clientID, presented, at))
+	if err == nil {
+		replacement.ID = current.ID
+		replacement.AccountID, replacement.UserID = current.AccountID, current.UserID
+		replacement.ClientID, replacement.ClientName, replacement.Scope = current.ClientID, current.ClientName, current.Scope
+		replacement.SessionID, replacement.PreviousRefreshHash = current.SessionID, current.RefreshHash
+		_, err = tx.Exec(ctx, `INSERT INTO oauth_spent(grant_id,token_hash) VALUES($1,$2) ON CONFLICT DO NOTHING`, current.ID, current.RefreshHash)
+		if err != nil {
+			return OAuthGrant{}, false, err
+		}
+		_, err = tx.Exec(ctx, `UPDATE oauth_grants SET access_hash=$2,refresh_hash=$3,previous_refresh_hash=$4,access_expires_at=$5,refresh_expires_at=$6,last_used_at=$7 WHERE id=$1`, replacement.ID, replacement.AccessHash, replacement.RefreshHash, replacement.PreviousRefreshHash, replacement.AccessExpiresAt, replacement.RefreshExpiresAt, replacement.LastUsedAt)
+		if err != nil {
+			return OAuthGrant{}, false, err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return OAuthGrant{}, false, err
+		}
+		return replacement, false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return OAuthGrant{}, false, err
+	}
+	var grantID string
+	err = tx.QueryRow(ctx, `SELECT g.id FROM oauth_grants g JOIN oauth_spent s ON s.grant_id=g.id WHERE g.client_id=$1 AND s.token_hash=$2 AND g.revoked_at='' AND g.refresh_expires_at >= $3 FOR UPDATE OF g`, clientID, presented, at).Scan(&grantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OAuthGrant{}, false, ErrNotFound
+	}
+	if err != nil {
+		return OAuthGrant{}, false, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE oauth_grants SET revoked_at=$2 WHERE id=$1`, grantID, at); err != nil {
+		return OAuthGrant{}, false, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return OAuthGrant{}, false, err
+	}
+	return OAuthGrant{}, true, nil
 }
 
 func (p *Postgres) ListOAuthGrants(ctx context.Context) ([]OAuthGrant, error) {

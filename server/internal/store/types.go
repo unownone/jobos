@@ -442,11 +442,15 @@ type Store interface {
 	GetKV(ctx context.Context, key string) (string, error)
 
 	SaveOAuthClient(ctx context.Context, c OAuthClient) error
+	OAuthClient(ctx context.Context, id string) (OAuthClient, error)
 	ListOAuthClients(ctx context.Context) ([]OAuthClient, error)
 	SaveOAuthCode(ctx context.Context, c OAuthCode) error
+	ConsumeOAuthCode(ctx context.Context, hash, at string) (OAuthCode, error)
 	ListOAuthCodes(ctx context.Context) ([]OAuthCode, error)
 	DeleteOAuthCode(ctx context.Context, hash string) error
 	SaveOAuthGrant(ctx context.Context, g OAuthGrant) error
+	OAuthGrantByAccessHash(ctx context.Context, hash, at string) (OAuthGrant, error)
+	RotateOAuthGrant(ctx context.Context, clientID, presentedRefreshHash string, replacement OAuthGrant, at string) (OAuthGrant, bool, error)
 	ListOAuthGrants(ctx context.Context) ([]OAuthGrant, error)
 	SaveOAuthSpent(ctx context.Context, grantID, hash string) error
 	ListOAuthSpent(ctx context.Context) ([]OAuthSpent, error)

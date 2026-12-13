@@ -1,13 +1,19 @@
 package httpapi
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/unownone/jobos/server/internal/agentflow"
 	"github.com/unownone/jobos/server/internal/blob"
 	"github.com/unownone/jobos/server/internal/cache"
 	"github.com/unownone/jobos/server/internal/config"
@@ -32,9 +38,169 @@ func TestOAuthPersistsAcrossReload(t *testing.T) {
 	ts.Close()
 
 	reloaded := New(config.Config{}, db, blob.NewMemory(), cache.NewMemory(), realtime.New())
-	if _, ok := reloaded.Flow.Client(clientID); !ok {
+	if _, ok, err := reloaded.Flow.Client(clientID); err != nil || !ok {
 		t.Fatalf("client %s missing after load", clientID)
 	}
+}
+
+func TestOAuthWorksAcrossServerInstances(t *testing.T) {
+	telemetry.Init(telemetry.Options{Exporter: "none", ServiceName: "jobos-hub-test"})
+	db := store.NewMemory()
+	serverA := New(config.Config{}, db, blob.NewMemory(), cache.NewMemory(), realtime.New())
+	serverB := New(config.Config{}, db, blob.NewMemory(), cache.NewMemory(), realtime.New())
+	tsA, tsB := httptest.NewServer(serverA.Router()), httptest.NewServer(serverB.Router())
+	defer tsA.Close()
+	defer tsB.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	res := postJSON(t, client, tsA.URL+"/api/auth/signup", `{"username":"oauthmulti","password":"long-enough"}`, "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("signup %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
+	res = postJSON(t, client, tsA.URL+"/oauth/register", `{"client_name":"Connector Test","redirect_uris":["http://127.0.0.1:9/cb"],"token_endpoint_auth_method":"none"}`, "")
+	var registered map[string]any
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("register %d %s", res.StatusCode, readBody(res))
+	}
+	if err := json.NewDecoder(res.Body).Decode(&registered); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	clientID := registered["client_id"].(string)
+	verifier := strings.Repeat("a", 64)
+	challenge := agentflow.PKCSES256(verifier)
+	code := oauthAuthorizeCode(t, client, tsA.URL, clientID, challenge)
+	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code}, "redirect_uri": {"http://127.0.0.1:9/cb"}, "code_verifier": {verifier}}
+	res, err := client.PostForm(tsB.URL+"/oauth/token", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tokens map[string]any
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("exchange on instance B: %d %s", res.StatusCode, readBody(res))
+	}
+	if err = json.NewDecoder(res.Body).Decode(&tokens); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	access := tokens["access_token"].(string)
+	refresh := tokens["refresh_token"].(string)
+	if _, reason, err := serverA.Flow.GrantForAccess(access); err != nil || reason != "" {
+		t.Fatalf("access rejected on instance A: reason=%s err=%v", reason, err)
+	}
+	accessDigest := sha256.Sum256([]byte(access))
+	grant, err := db.OAuthGrantByAccessHash(context.Background(), hex.EncodeToString(accessDigest[:]), time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant.AccessExpiresAt = "2000-01-01T00:00:00Z"
+	if err = db.SaveOAuthGrant(context.Background(), grant); err != nil {
+		t.Fatal(err)
+	}
+	if _, reason, err := serverA.Flow.GrantForAccess(access); err != nil || reason != "invalid_token" {
+		t.Fatalf("expired access accepted from stale local cache: reason=%s err=%v", reason, err)
+	}
+
+	// A refresh on the other instance rotates the shared grant.
+	res, err = client.PostForm(tsA.URL+"/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {refresh}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rotated map[string]any
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("refresh on instance A: %d %s", res.StatusCode, readBody(res))
+	}
+	if err = json.NewDecoder(res.Body).Decode(&rotated); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	newAccess, oldRefresh := rotated["access_token"].(string), refresh
+	if _, reason, err := serverB.Flow.GrantForAccess(newAccess); err != nil || reason != "" {
+		t.Fatalf("rotated access rejected on instance B: reason=%s err=%v", reason, err)
+	}
+
+	// Reusing a rotated refresh token revokes the grant, even when replay lands elsewhere.
+	res, err = client.PostForm(tsB.URL+"/oauth/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {oldRefresh}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := readBody(res)
+	if res.StatusCode != http.StatusBadRequest || !strings.Contains(body, "invalid_grant") {
+		t.Fatalf("replay response %d %s", res.StatusCode, body)
+	}
+	if _, reason, err := serverA.Flow.GrantForAccess(newAccess); err != nil || reason != "invalid_token" {
+		t.Fatalf("replay did not revoke grant: reason=%s err=%v", reason, err)
+	}
+}
+
+func TestOAuthRejectsUnknownExpiredReusedAndBadPKCECodes(t *testing.T) {
+	telemetry.Init(telemetry.Options{Exporter: "none", ServiceName: "jobos-hub-test"})
+	db := store.NewMemory()
+	srv := New(config.Config{}, db, blob.NewMemory(), cache.NewMemory(), realtime.New())
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"oauthcases","password":"long-enough"}`, "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("signup %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
+	res = postJSON(t, client, ts.URL+"/oauth/register", `{"client_name":"Test Client","redirect_uris":["http://127.0.0.1:9/cb"],"token_endpoint_auth_method":"none"}`, "")
+	var registered map[string]any
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("register %d %s", res.StatusCode, readBody(res))
+	}
+	if err := json.NewDecoder(res.Body).Decode(&registered); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	clientID := registered["client_id"].(string)
+	verifier := strings.Repeat("b", 64)
+	challenge := agentflow.PKCSES256(verifier)
+	postCode := func(code, proof string) *http.Response {
+		t.Helper()
+		r, e := client.PostForm(ts.URL+"/oauth/token", url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code}, "redirect_uri": {"http://127.0.0.1:9/cb"}, "code_verifier": {proof}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	assertInvalid := func(label string, r *http.Response) {
+		t.Helper()
+		b := readBody(r)
+		if r.StatusCode != http.StatusBadRequest || !strings.Contains(b, "invalid_grant") {
+			t.Fatalf("%s: %d %s", label, r.StatusCode, b)
+		}
+	}
+	assertInvalid("unknown code", postCode("jhmcp_cd_unknown", verifier))
+	badCode := oauthAuthorizeCode(t, client, ts.URL, clientID, challenge)
+	assertInvalid("bad PKCE", postCode(badCode, strings.Repeat("c", 64)))
+	assertInvalid("bad PKCE code reuse", postCode(badCode, verifier))
+
+	expiredCode, err := srv.Flow.IssueCode(clientID, "account", "user", "http://127.0.0.1:9/cb", challenge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte(expiredCode))
+	if err = db.SaveOAuthCode(context.Background(), store.OAuthCode{Hash: hex.EncodeToString(digest[:]), ClientID: clientID, AccountID: "account", UserID: "user", Redirect: "http://127.0.0.1:9/cb", Challenge: challenge, Scope: "jobos", ExpiresAt: "2000-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	assertInvalid("expired code", postCode(expiredCode, verifier))
+
+	reusable := oauthAuthorizeCode(t, client, ts.URL, clientID, challenge)
+	r := postCode(reusable, verifier)
+	var issued map[string]any
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("valid code %d %s", r.StatusCode, readBody(r))
+	}
+	if err = json.NewDecoder(r.Body).Decode(&issued); err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	assertInvalid("reused code", postCode(reusable, verifier))
 }
 
 func TestNextLoopMemoryGate(t *testing.T) {

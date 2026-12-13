@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,8 @@ const (
 )
 
 var ErrInvalidGrant = errors.New("invalid_grant")
+var ErrOAuthNotFound = errors.New("oauth record not found")
+var ErrOAuthStorage = errors.New("oauth storage failure")
 
 type Client struct {
 	ID         string
@@ -121,6 +124,15 @@ type Flow struct {
 	spent     map[string]map[string]bool
 }
 
+// SharedOAuthBackend exposes the OAuth operations that must be consistent
+// across server instances. Other agent-flow state remains process-local.
+type SharedOAuthBackend interface {
+	FindOAuthClient(id string) (Client, error)
+	ConsumeOAuthCode(hash, at string) (Code, error)
+	FindOAuthGrantByAccessHash(hash, at string) (Grant, error)
+	RotateOAuthGrant(clientID, presentedRefreshHash string, replacement Grant, at string) (Grant, bool, error)
+}
+
 func New() *Flow {
 	return &Flow{
 		clients: map[string]Client{}, codes: map[string]Code{}, approvals: map[string]bool{}, grants: map[string]Grant{},
@@ -169,8 +181,14 @@ func (f *Flow) RegisterClient(name, method string, redirects []string) (map[stri
 	client := Client{ID: id, Name: name, Redirects: uris, AuthMethod: method, SecretHash: hash, CreatedAt: now()}
 	f.mu.Lock()
 	f.clients[id] = client
-	f.persistClient(client)
+	err := f.persistClient(client)
 	f.mu.Unlock()
+	if err != nil {
+		f.mu.Lock()
+		delete(f.clients, id)
+		f.mu.Unlock()
+		return nil, fmt.Errorf("%w: %v", ErrOAuthStorage, err)
+	}
 	out := map[string]any{
 		"client_id": id, "client_name": name, "redirect_uris": uris,
 		"token_endpoint_auth_method": method,
@@ -184,11 +202,24 @@ func (f *Flow) RegisterClient(name, method string, redirects []string) (map[stri
 	return out, nil
 }
 
-func (f *Flow) Client(id string) (Client, bool) {
+func (f *Flow) Client(id string) (Client, bool, error) {
+	f.mu.Lock()
+	b := f.backend
+	cached, cachedOK := f.clients[id]
+	f.mu.Unlock()
+	if shared, ok := b.(SharedOAuthBackend); ok {
+		client, err := shared.FindOAuthClient(id)
+		if err != nil {
+			if errors.Is(err, ErrOAuthNotFound) {
+				return Client{}, false, nil
+			}
+			return Client{}, false, err
+		}
+		return client, true, nil
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, ok := f.clients[id]
-	return c, ok
+	return cached, cachedOK, nil
 }
 
 func (f *Flow) SecretOK(client Client, secret string) bool {
@@ -201,7 +232,7 @@ func (f *Flow) SecretOK(client Client, secret string) bool {
 	return subtle.ConstantTimeCompare([]byte(sha(secret)), []byte(client.SecretHash)) == 1
 }
 
-func (f *Flow) IssueCode(clientID, accountID, userID, redirectURI, challenge string) string {
+func (f *Flow) IssueCode(clientID, accountID, userID, redirectURI, challenge string) (string, error) {
 	code := codePrefix + token(32)
 	row := Code{
 		Hash: sha(code), ClientID: clientID, AccountID: accountID, UserID: userID,
@@ -210,12 +241,41 @@ func (f *Flow) IssueCode(clientID, accountID, userID, redirectURI, challenge str
 	}
 	f.mu.Lock()
 	f.codes[row.Hash] = row
-	f.persistCode(row)
+	err := f.persistCode(row)
+	if err != nil {
+		delete(f.codes, row.Hash)
+	}
 	f.mu.Unlock()
-	return code
+	if err != nil {
+		return "", err
+	}
+	return code, nil
 }
 
 func (f *Flow) ExchangeCode(code, clientID, redirectURI, verifier string) (map[string]any, error) {
+	if shared, ok := f.backend.(SharedOAuthBackend); ok {
+		client, err := shared.FindOAuthClient(clientID)
+		if err != nil {
+			if errors.Is(err, ErrOAuthNotFound) {
+				return nil, ErrInvalidGrant
+			}
+			return nil, err
+		}
+		row, err := shared.ConsumeOAuthCode(sha(code), now())
+		if err != nil {
+			if errors.Is(err, ErrOAuthNotFound) {
+				return nil, ErrInvalidGrant
+			}
+			return nil, err
+		}
+		if row.ClientID != clientID || row.Redirect != redirectURI || !PKCEVerifierOK(verifier) || PKCSES256(verifier) != row.Challenge {
+			return nil, ErrInvalidGrant
+		}
+		f.mu.Lock()
+		out, err := f.mintLocked(row.AccountID, row.UserID, clientID, client.Name, row.Scope, "", "")
+		f.mu.Unlock()
+		return out, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	row, ok := f.codes[sha(code)]
@@ -236,10 +296,30 @@ func (f *Flow) ExchangeCode(code, clientID, redirectURI, verifier string) (map[s
 	if name == "" {
 		name = "AI client"
 	}
-	return f.mintLocked(row.AccountID, row.UserID, clientID, name, row.Scope, "", ""), nil
+	return f.mintLocked(row.AccountID, row.UserID, clientID, name, row.Scope, "", "")
 }
 
 func (f *Flow) Refresh(refreshToken, clientID string) (map[string]any, error) {
+	if shared, ok := f.backend.(SharedOAuthBackend); ok {
+		digest := sha(refreshToken)
+		access := accessPrefix + token(32)
+		refresh := refreshPrefix + token(32)
+		replacement := Grant{AccessHash: sha(access), RefreshHash: sha(refresh), AccessExpiresAt: time.Now().UTC().Add(AccessTTL).Format(time.RFC3339), RefreshExpiresAt: time.Now().UTC().Add(RefreshTTL).Format(time.RFC3339), LastUsedAt: now()}
+		grant, replay, err := shared.RotateOAuthGrant(clientID, digest, replacement, now())
+		if err != nil {
+			if errors.Is(err, ErrOAuthNotFound) {
+				return nil, ErrInvalidGrant
+			}
+			return nil, err
+		}
+		if replay {
+			return nil, ErrInvalidGrant
+		}
+		f.mu.Lock()
+		f.grants[grant.ID] = grant
+		f.mu.Unlock()
+		return map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": ExpiresInSec, "refresh_token": refresh, "scope": grant.Scope, "grant_id": grant.ID}, nil
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	digest := sha(refreshToken)
@@ -264,10 +344,10 @@ func (f *Flow) Refresh(refreshToken, clientID string) (map[string]any, error) {
 		f.persistGrant(grant)
 		return nil, ErrInvalidGrant
 	}
-	return f.mintLocked(grant.AccountID, grant.UserID, grant.ClientID, grant.ClientName, grant.Scope, grant.SessionID, grant.ID), nil
+	return f.mintLocked(grant.AccountID, grant.UserID, grant.ClientID, grant.ClientName, grant.Scope, grant.SessionID, grant.ID)
 }
 
-func (f *Flow) mintLocked(accountID, userID, clientID, clientName, scopeValue, sessionID, replaceID string) map[string]any {
+func (f *Flow) mintLocked(accountID, userID, clientID, clientName, scopeValue, sessionID, replaceID string) (map[string]any, error) {
 	access := accessPrefix + token(32)
 	refresh := refreshPrefix + token(32)
 	id := replaceID
@@ -291,16 +371,32 @@ func (f *Flow) mintLocked(accountID, userID, clientID, clientName, scopeValue, s
 		SessionID:        sessionID, LastUsedAt: now(),
 	}
 	f.grants[id] = grant
-	f.persistGrant(grant)
+	if err := f.persistGrant(grant); err != nil {
+		delete(f.grants, id)
+		return nil, err
+	}
 	return map[string]any{
 		"access_token": access, "token_type": "Bearer", "expires_in": ExpiresInSec,
 		"refresh_token": refresh, "scope": scopeValue, "grant_id": id,
-	}
+	}, nil
 }
 
-func (f *Flow) GrantForAccess(token string) (Grant, string) {
+func (f *Flow) GrantForAccess(token string) (Grant, string, error) {
 	if token == "" {
-		return Grant{}, "invalid_token"
+		return Grant{}, "invalid_token", nil
+	}
+	if shared, ok := f.backend.(SharedOAuthBackend); ok {
+		grant, err := shared.FindOAuthGrantByAccessHash(sha(token), now())
+		if err != nil {
+			if errors.Is(err, ErrOAuthNotFound) {
+				return Grant{}, "invalid_token", nil
+			}
+			return Grant{}, "", err
+		}
+		f.mu.Lock()
+		f.grants[grant.ID] = grant
+		f.mu.Unlock()
+		return grant, "", nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -310,14 +406,14 @@ func (f *Flow) GrantForAccess(token string) (Grant, string) {
 			continue
 		}
 		if grant.RevokedAt != "" || grant.AccessExpiresAt < now() {
-			return Grant{}, "invalid_token"
+			return Grant{}, "invalid_token", nil
 		}
 		grant.LastUsedAt = now()
 		f.grants[id] = grant
 		f.persistGrant(grant)
-		return grant, ""
+		return grant, "", nil
 	}
-	return Grant{}, "invalid_token"
+	return Grant{}, "invalid_token", nil
 }
 
 func (f *Flow) EnsureSession(grant Grant) AgentSession {
