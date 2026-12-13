@@ -19,7 +19,11 @@ func (s *Server) resolveMCPGrant(c *gin.Context, token string) (agentflow.Grant,
 	if strings.HasPrefix(token, "jh_") {
 		return agentflow.Grant{}, "invalid_token"
 	}
-	if grant, reason := s.flow().GrantForAccess(token); reason == "" {
+	grant, reason, err := s.flow().GrantForAccess(token)
+	if err != nil {
+		return agentflow.Grant{}, "storage_error"
+	}
+	if reason == "" {
 		return grant, ""
 	}
 	return agentflow.Grant{}, "invalid_token"

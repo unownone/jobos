@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/unownone/jobos/server/internal/agentflow"
 	"github.com/unownone/jobos/server/internal/store"
@@ -11,6 +12,49 @@ import (
 type flowBackend struct {
 	db  store.Store
 	ctx context.Context
+}
+
+func oauthNotFound(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return agentflow.ErrOAuthNotFound
+	}
+	return err
+}
+
+func (b flowBackend) FindOAuthClient(id string) (agentflow.Client, error) {
+	c, err := b.db.OAuthClient(b.ctx, id)
+	if err != nil {
+		return agentflow.Client{}, oauthNotFound(err)
+	}
+	var redirects []string
+	if err = json.Unmarshal(c.Redirects, &redirects); err != nil {
+		return agentflow.Client{}, err
+	}
+	return agentflow.Client{ID: c.ID, Name: c.Name, Redirects: redirects, AuthMethod: c.AuthMethod, SecretHash: c.SecretHash, CreatedAt: c.CreatedAt}, nil
+}
+
+func (b flowBackend) ConsumeOAuthCode(hash, at string) (agentflow.Code, error) {
+	c, err := b.db.ConsumeOAuthCode(b.ctx, hash, at)
+	if err != nil {
+		return agentflow.Code{}, oauthNotFound(err)
+	}
+	return agentflow.Code{Hash: c.Hash, ClientID: c.ClientID, AccountID: c.AccountID, UserID: c.UserID, Redirect: c.Redirect, Challenge: c.Challenge, Scope: c.Scope, ExpiresAt: c.ExpiresAt, UsedAt: c.UsedAt}, nil
+}
+
+func (b flowBackend) FindOAuthGrantByAccessHash(hash, at string) (agentflow.Grant, error) {
+	g, err := b.db.OAuthGrantByAccessHash(b.ctx, hash, at)
+	if err != nil {
+		return agentflow.Grant{}, oauthNotFound(err)
+	}
+	return agentflow.Grant{ID: g.ID, AccountID: g.AccountID, UserID: g.UserID, ClientID: g.ClientID, ClientName: g.ClientName, Scope: g.Scope, AccessHash: g.AccessHash, RefreshHash: g.RefreshHash, PreviousRefreshHash: g.PreviousRefreshHash, AccessExpiresAt: g.AccessExpiresAt, RefreshExpiresAt: g.RefreshExpiresAt, SessionID: g.SessionID, RevokedAt: g.RevokedAt, LastUsedAt: g.LastUsedAt}, nil
+}
+
+func (b flowBackend) RotateOAuthGrant(clientID, presented string, replacement agentflow.Grant, at string) (agentflow.Grant, bool, error) {
+	g, replay, err := b.db.RotateOAuthGrant(b.ctx, clientID, presented, store.OAuthGrant{AccessHash: replacement.AccessHash, RefreshHash: replacement.RefreshHash, AccessExpiresAt: replacement.AccessExpiresAt, RefreshExpiresAt: replacement.RefreshExpiresAt, LastUsedAt: replacement.LastUsedAt}, at)
+	if err != nil {
+		return agentflow.Grant{}, false, oauthNotFound(err)
+	}
+	return agentflow.Grant{ID: g.ID, AccountID: g.AccountID, UserID: g.UserID, ClientID: g.ClientID, ClientName: g.ClientName, Scope: g.Scope, AccessHash: g.AccessHash, RefreshHash: g.RefreshHash, PreviousRefreshHash: g.PreviousRefreshHash, AccessExpiresAt: g.AccessExpiresAt, RefreshExpiresAt: g.RefreshExpiresAt, SessionID: g.SessionID, RevokedAt: g.RevokedAt, LastUsedAt: g.LastUsedAt}, replay, nil
 }
 
 func (b flowBackend) SaveClient(c agentflow.Client) error {

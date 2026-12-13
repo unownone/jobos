@@ -95,22 +95,25 @@ func (f *Flow) Load(ctx context.Context) error {
 	return nil
 }
 
-func (f *Flow) persistClient(c Client) {
+func (f *Flow) persistClient(c Client) error {
 	if f.backend != nil {
-		_ = f.backend.SaveClient(c)
+		return f.backend.SaveClient(c)
 	}
+	return nil
 }
 
-func (f *Flow) persistCode(c Code) {
+func (f *Flow) persistCode(c Code) error {
 	if f.backend != nil {
-		_ = f.backend.SaveCode(c)
+		return f.backend.SaveCode(c)
 	}
+	return nil
 }
 
-func (f *Flow) persistGrant(g Grant) {
+func (f *Flow) persistGrant(g Grant) error {
 	if f.backend != nil {
-		_ = f.backend.SaveGrant(g)
+		return f.backend.SaveGrant(g)
 	}
+	return nil
 }
 
 func (f *Flow) persistSpent(grantID, hash string) {

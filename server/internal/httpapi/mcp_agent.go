@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -98,6 +99,10 @@ func (s *Server) oauthRegister(c *gin.Context) {
 	}
 	out, err := s.flow().RegisterClient(body.ClientName, body.Method, body.Redirects)
 	if err != nil {
+		if errors.Is(err, agentflow.ErrOAuthStorage) {
+			oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
+			return
+		}
 		oauthFail(c, 400, "invalid_client_metadata", err.Error())
 		return
 	}
@@ -115,7 +120,11 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 		c.Data(http.StatusForbidden, "text/html; charset=utf-8", []byte("<p>Only the admin can connect an agent.</p>"))
 		return
 	}
-	client, ok := s.flow().Client(c.Query("client_id"))
+	client, ok, err := s.flow().Client(c.Query("client_id"))
+	if err != nil {
+		oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
+		return
+	}
 	redirectURI := c.Query("redirect_uri")
 	if !ok || !containsStr(client.Redirects, redirectURI) {
 		c.Data(http.StatusBadRequest, "text/html; charset=utf-8", []byte("<p>Unknown client or redirect URI.</p>"))
@@ -136,7 +145,11 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 		return
 	}
 	if s.flow().Consented(p.UserID, client.ID, scope) {
-		code := s.flow().IssueCode(c.Query("client_id"), p.AccountID, p.UserID, redirectURI, c.Query("code_challenge"))
+		code, err := s.flow().IssueCode(c.Query("client_id"), p.AccountID, p.UserID, redirectURI, c.Query("code_challenge"))
+		if err != nil {
+			oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
+			return
+		}
 		c.Redirect(http.StatusFound, agentflow.WithQuery(redirectURI, map[string]string{"code": code, "state": c.Query("state")}))
 		return
 	}
@@ -214,7 +227,11 @@ func (s *Server) oauthAuthorizePost(c *gin.Context) {
 			}
 		}
 	}
-	client, ok := s.flow().Client(body["client_id"])
+	client, ok, err := s.flow().Client(body["client_id"])
+	if err != nil {
+		oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
+		return
+	}
 	if !ok || !containsStr(client.Redirects, body["redirect_uri"]) || !agentflow.RedirectURIAllowed(body["redirect_uri"]) {
 		oauthFail(c, 400, "invalid_request", "unknown client or redirect_uri")
 		return
@@ -237,7 +254,11 @@ func (s *Server) oauthAuthorizePost(c *gin.Context) {
 		return
 	}
 	s.flow().RememberConsent(p.UserID, client.ID, scope)
-	code := s.flow().IssueCode(body["client_id"], p.AccountID, p.UserID, body["redirect_uri"], body["code_challenge"])
+	code, err := s.flow().IssueCode(body["client_id"], p.AccountID, p.UserID, body["redirect_uri"], body["code_challenge"])
+	if err != nil {
+		oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
+		return
+	}
 	c.Redirect(http.StatusFound, agentflow.WithQuery(body["redirect_uri"], map[string]string{"code": code, "state": body["state"]}))
 }
 
@@ -258,14 +279,17 @@ func (s *Server) oauthToken(c *gin.Context) {
 		oauthFail(c, 429, "temporarily_unavailable", "too many attempts")
 		return
 	}
-	client, ok := s.flow().Client(clientID)
+	client, ok, err := s.flow().Client(clientID)
+	if err != nil {
+		oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
+		return
+	}
 	if !ok || !s.flow().SecretOK(client, form["client_secret"]) {
 		s.noteAuthFailure(c, "token", clientID)
 		oauthFail(c, 401, "invalid_client", "unknown client")
 		return
 	}
 	var issued map[string]any
-	var err error
 	switch strings.TrimSpace(form["grant_type"]) {
 	case "authorization_code":
 		issued, err = s.flow().ExchangeCode(form["code"], client.ID, form["redirect_uri"], form["code_verifier"])
@@ -276,6 +300,10 @@ func (s *Server) oauthToken(c *gin.Context) {
 		return
 	}
 	if err != nil {
+		if !errors.Is(err, agentflow.ErrInvalidGrant) {
+			oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
+			return
+		}
 		s.noteAuthFailure(c, "token", clientID)
 		oauthFail(c, 400, "invalid_grant", "code or refresh token was rejected")
 		return
@@ -290,6 +318,10 @@ func (s *Server) mcpPost(c *gin.Context) {
 	token := bearerToken(c)
 	grant, reason := s.resolveMCPGrant(c, token)
 	if reason != "" {
+		if reason == "storage_error" {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "OAuth storage unavailable"})
+			return
+		}
 		s.mcpUnauthorized(c, reason)
 		return
 	}
@@ -363,6 +395,10 @@ func (s *Server) mcpGet(c *gin.Context) {
 func (s *Server) mcpDelete(c *gin.Context) {
 	grant, reason := s.resolveMCPGrant(c, bearerToken(c))
 	if reason != "" {
+		if reason == "storage_error" {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "OAuth storage unavailable"})
+			return
+		}
 		s.mcpUnauthorized(c, reason)
 		return
 	}
