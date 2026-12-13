@@ -67,27 +67,75 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 		"use_skills": use, "adoption": adoption, "instruction": recipeText, "tick": tick,
 		"context": step["context"],
 	}
+	applyRunCaps(step, loop.RunValues)
 	if !isNext {
 		out["graph"] = graph
-		out["intake"] = s.huntIntake(c, grant.AccountID, loop.Lane, loop.Lane)
+		out["intake"] = s.huntIntake(c, grant.AccountID, loop.Lane, loop.Lane) + runBriefNote(loop.RunValues)
 	}
 	return out, nil
 }
 
+func loopVisible(loop agentflow.Loop, grant agentflow.Grant, session agentflow.AgentSession) bool {
+	if loop.AccountID != "" {
+		return loop.AccountID == grant.AccountID
+	}
+	return loop.SessionID == session.ID
+}
+
+func (s *Server) spokenNudge(c *gin.Context, grant agentflow.Grant, loop agentflow.Loop) agentflow.SpokenNudge {
+	base := agentflow.EndNudge(loop.Lane, nudgeOutcome(loop))
+	jobs := s.briefJobs(c, grant.AccountID)
+	top := agentflow.TopNeedsYou(jobs)
+	blocked := nudgeOutcome(loop) == "blocked"
+	same := false
+	blocker := strings.TrimSpace(loop.Note)
+	if top != nil && blocked {
+		for _, id := range loop.JobIDs {
+			if id == top.JobID {
+				same = true
+				break
+			}
+		}
+		if blocker == "" {
+			for _, job := range jobs {
+				if job.ID == top.JobID {
+					blocker = job.Blocker
+					break
+				}
+			}
+		}
+	}
+	return agentflow.SpeakNudge(base, top, blocked, blocker, same)
+}
+
+func (s *Server) markLoopEnded(c *gin.Context, loop agentflow.Loop) agentflow.Loop {
+	s.flow().WithLane(loop.AccountID, loop.Lane, func() {
+		current, ok := s.flow().LoopByID(loop.ID)
+		if !ok {
+			return
+		}
+		current.Status = "ended"
+		current.AskUser = nil
+		current.RunValues = nil
+		s.flow().SaveLoop(current)
+		loop = current
+	})
+	s.persistLoops(c, loop.AccountID)
+	return loop
+}
+
 func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) (gin.H, error) {
+	s.hydrateLoops(c, grant.AccountID)
 	loop, ok := s.flow().LoopByID(strAny(args["loop_id"]))
-	if !ok || loop.SessionID != session.ID {
+	if !ok || !loopVisible(loop, grant, session) {
 		return nil, errString("loop not found")
 	}
 	// Nudge from the outcome saved before skillify. A bare awaiting_skillify status
 	// would look done and send a blocked apply loop on to outreach.
-	nudge := agentflow.EndNudge(loop.Lane, nudgeOutcome(loop))
+	nudge := s.spokenNudge(c, grant, loop)
 	if answers, ok := args["answers"].([]any); ok && loop.Status == "awaiting_skillify" {
 		s.applySkillifyAnswers(c, grant, loop, answers)
-		loop, _ = s.flow().LoopByID(loop.ID)
-		loop.Status = "ended"
-		loop.AskUser = nil
-		s.flow().SaveLoop(loop)
+		loop = s.markLoopEnded(c, loop)
 		return gin.H{"loop": loop, "status": "ended", "nudge": nudge}, nil
 	}
 	p, err := s.principalFromGrant(c, grant)
@@ -96,14 +144,21 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 	}
 	questions := s.skillifyQuestions(c, p, loop)
 	if len(questions) == 0 {
-		loop.Status = "ended"
-		s.flow().SaveLoop(loop)
+		loop = s.markLoopEnded(c, loop)
 		return gin.H{"loop": loop, "status": "ended", "nudge": nudge}, nil
 	}
-	rememberEndOutcome(&loop)
-	loop.Status = "awaiting_skillify"
-	loop.AskUser = gin.H{"via": "native_question", "questions": questions}
-	s.flow().SaveLoop(loop)
+	s.flow().WithLane(loop.AccountID, loop.Lane, func() {
+		current, ok := s.flow().LoopByID(loop.ID)
+		if !ok {
+			return
+		}
+		rememberEndOutcome(&current)
+		current.Status = "awaiting_skillify"
+		current.AskUser = gin.H{"via": "native_question", "questions": questions}
+		s.flow().SaveLoop(current)
+		loop = current
+	})
+	s.persistLoops(c, grant.AccountID)
 	return gin.H{
 		"loop": loop, "status": "awaiting_skillify", "ask_user": loop.AskUser, "nudge": nudge,
 		"instruction": "Ask the human each question with this client's native question UI. Do not answer for them. Then call end_loop with answers: [{id, yes}].",

@@ -174,8 +174,10 @@ func TestStartLoopStopsWhenCandidateMissing(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &stopped); err != nil {
 		t.Fatalf("start_loop error shape %v %s", err, text)
 	}
-	const onboardingStop = "The candidate profile is not onboarded. Tell the human to finish /onboarding. Do not invent one."
-	if stopped["error"] != onboardingStop {
+	if stopped["missing_field"] != "full_name" {
+		t.Fatalf("next missing field %#v", stopped)
+	}
+	if !strings.Contains(strAny(stopped["error"]), "real name") {
 		t.Fatalf("onboarding stop %#v", stopped)
 	}
 	if _, ok := stopped["loop_id"]; ok {
@@ -236,6 +238,8 @@ func TestBlockedApplySkillifyKeepsBlockedNudge(t *testing.T) {
 	csrf := res.Header.Get("X-CSRF")
 	res.Body.Close()
 	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate/resume", "application/pdf", "%PDF-1.4 resume", csrf)
 	res.Body.Close()
 	created := postJSON(t, client, ts.URL+"/api/jobs", `{"company":"Obscura","title":"Engineer","status":"apply_ready","ats":"obscura-board","apply_url":"https://example.com/obscura"}`, csrf)
 	if created.StatusCode != 201 {

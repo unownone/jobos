@@ -103,6 +103,19 @@ var (
 	}
 )
 
+// PrepMode reports a prep phrase. "interview me" is a mock. "prep me" builds the pack.
+// The caller checks this before RouteAsk, including when a lane word is also present.
+func PrepMode(text string) (mode string, ok bool) {
+	norm := stripLeading(normalizeAsk(text))
+	if strings.Contains(norm, "interview me") {
+		return "mock", true
+	}
+	if strings.Contains(norm, "prep me") {
+		return "pack", true
+	}
+	return "", false
+}
+
 // RouteAsk classifies a human message. The server decides the loop.
 func RouteAsk(text string) AskDecision {
 	norm := stripLeading(normalizeAsk(text))

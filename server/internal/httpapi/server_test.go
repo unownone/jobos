@@ -27,12 +27,19 @@ import (
 
 func testServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	ts, _ := testServerParts(t)
+	return ts
+}
+
+func testServerParts(t *testing.T) (*httptest.Server, blob.Store) {
+	t.Helper()
 	telemetry.Init(telemetry.Options{Exporter: "none", ServiceName: "jobos-hub-test"})
-	srv := New(config.Config{}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	blobs := blob.NewMemory()
+	srv := New(config.Config{}, store.NewMemory(), blobs, cache.NewMemory(), realtime.New())
 	if n := srv.Seed(context.Background()); n < 5 {
 		t.Fatalf("seeded %d", n)
 	}
-	return httptest.NewServer(srv.Router())
+	return httptest.NewServer(srv.Router()), blobs
 }
 
 func TestSignupOnboardJobQueueAndStream(t *testing.T) {
