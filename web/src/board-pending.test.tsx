@@ -65,6 +65,36 @@ describe("board pending", () => {
     });
   });
 
+  it("saves filters, changes status and links an existing person without replacing prior links", async () => {
+    const user = userEvent.setup();
+    const tags: unknown[] = [];
+    fetchApi.mockImplementation(async (path, init) => {
+      if (path === "/api/candidate/status") return CANDIDATE_STATUS;
+      if (path === "/api/metrics") return {jobs: {total: 1}, agents: {}};
+      if (path === "/api/job-tags") {
+        if (init?.method === "POST") tags.push(JSON.parse(String(init.body)));
+        return {tags};
+      }
+      if (path.startsWith("/api/jobs?")) return {jobs: [JOB], matched: 1, total: 1, next_statuses: {discovered: ["shortlisted"]}};
+      if (path === "/api/people") return {people: [{name: "Pat", id: "p1", job_id: "j2"}]};
+      return {};
+    });
+    setupBoard();
+    await screen.findByText("Acme");
+    await user.selectOptions(screen.getByLabelText("Filter by status"), "discovered");
+    await user.click(screen.getByText("Create board"));
+    await user.type(screen.getByLabelText("Board name"), "A-List");
+    await user.click(screen.getByText("Save board"));
+    await waitFor(() => expect(fetchApi.mock.calls.some(([path]) => path.includes("board=A-List"))).toBe(true));
+    expect(tags).toEqual([{name: "A-List", value_type: "boolean", board: {status: "discovered"}}]);
+    await user.click(screen.getByRole("button", {name: "Status view"}));
+    await user.selectOptions(screen.getByLabelText("Status for Acme Engineer"), "shortlisted");
+    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith("/api/jobs/j1", {method: "PATCH", body: JSON.stringify({status: "shortlisted"})}));
+    await user.click(screen.getByRole("button", {name: "Outreach view"}));
+    await user.selectOptions(await screen.findByLabelText("Link existing contact"), "p1");
+    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith("/api/people/p1", {method: "PATCH", body: JSON.stringify({job_id: "j2", other_job_ids: ["j1"]})}));
+  });
+
   it("assigns a typed tag and filters and sorts by it", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));

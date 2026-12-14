@@ -4,6 +4,10 @@ This is the contract. Skills implement slices of it. If a skill and this documen
 
 jobOS is the job harness. Agents curl `$HUB_URL/llms.txt` and `$HUB_URL/agents.txt` (not HTML) for identity and next steps. **Always use registry skills/MCPs** when Hub is up. If you use something outside, record it and add a memory fact. `review` and `resume` roles are coming soon — stubs only, not part of this contract’s owners. **Deployed agents** (advanced browser handling, cheaper hosted workers) are also coming soon — not shipped, not a claimable track.
 
+## Feature coverage
+
+Every feature includes MCP support unless explicitly excluded. For saved boards, use `manage_board`, `list_job_tags` and `list_jobs`. For shared contacts, use `create_person` and `update_person`. See the [MCP examples](job-hub/human.md#editing-boards-and-contacts-through-mcp).
+
 ## Preferred path
 
 One agent, connected with MCP. The human is the admin: they observe and steer. The agent is not locked to a single track. A vague ask is the trigger. `route_ask` picks the lane. The agent asks only when `route_ask` says `ask_user`, or a capability or onboarding fact is missing.

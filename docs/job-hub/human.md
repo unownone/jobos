@@ -203,3 +203,45 @@ Airgap git (`ledger/`) if those agents already have files. Cloud agents with onl
 Open a job on the board to define tags and assign them to the job. A tag has a fixed type (integer, string, or boolean) within the account. A tag can be present without a value. Use the board's tag filter to find jobs with that tag, and the tag sort selector and direction button to order by its value. Jobs without a value sort last in either direction.
 
 For API clients, `POST /api/job-tags` creates a definition, for example `{"name":"salary","value_type":"int"}`; `GET /api/job-tags` lists definitions. `PUT /api/jobs/{id}/tags` replaces a job's assignments with `{"tags":[{"name":"salary","value_type":"int","value":120000}]}`. Use `null` for an optional value and an empty array to remove all tags. Values must match the definition; integers are restricted to the JavaScript safe integer range. `GET /api/jobs?tag=salary&sort_tag=salary&dir=desc` filters by presence and sorts by the value before pagination. MCP clients can use `list_job_tags`, `define_job_tag`, and `set_job_tags`, and the `tag` and `sort_tag` options on `list_jobs`.
+
+## Tracking jobs on /board
+
+1. Start on **Main board**. Set search, status, pause and tag filters as needed. Open **Create board**, enter a name and save. Each board uses a new tag name for the account. Sorting and pagination stay separate from membership.
+2. Use **A-List** with no filters for a manual shortlist. For **Open Source**, select a source tag or search for a phrase before saving. Jobs that match every saved condition appear automatically. The search checks company, title, location and notes.
+3. Open a job, check one or more boards in **Tags** and choose **Save tags**. Each check pins the job even when it falls outside the filters. Unchecking a pin leaves automatic matches visible. Changing a job in any view updates the same record.
+4. **Status** offers the next states allowed for your role. Resume a paused job before changing its state. For a rejection choose who declined. Use the full editor to add remarks.
+5. In **Outreach**, admins and outreach users can add a contact or link an existing person. Editing a person changes their details everywhere. Unlinking removes only that job relationship. Do not contact applies to the whole person. No message is sent by these controls.
+
+### Board clients
+
+Use `/mcp?tools=board` for a smaller advertised tool list. The default endpoint keeps the full catalog. The query changes discovery only and grants no additional access.
+
+- Call `list_job_tags` to see saved criteria. Use `list_jobs` with `{"board":"Open Source"}` for all members. A `tag` filter checks explicit tags only. Read existing tags before using `set_job_tags`, which replaces the whole list.
+- Preview a transition with `update_job` and `{"id":"JOB_ID","lane":"find","status":"shortlisted","dry_run":true}`. The response shows the proposed job and next states from the current status. Omit `dry_run` to write. The server reads the job back and returns `verified_status` with the new next states. This verifies stored status only. It cannot confirm submission or delivery outside jobOS.
+- Use `list_people` with `job_id` to find contacts across primary and additional links. The REST people endpoints accept `job_id` and `other_job_ids`. Use an empty string and an empty array to remove all links without deleting a person.
+
+### Looking up a named board from a skill
+
+Discovery, apply and outreach skills explain how to retrieve saved boards. For example, ask “Show active jobs on the Open Source board.” A lookup runs without starting a search or sending messages.
+
+1. Call `list_job_tags` with `{"boards_only":true}` to see names and criteria for this account. Copy the exact name, including case.
+2. Call `list_jobs` with `{"board":"Open Source","stopped":false,"limit":10}`. Use `q` for a literal, case-insensitive search across company, title, location and notes. Additional filters narrow both pinned and automatically matched jobs.
+3. Keep the same arguments and pass the returned `next_offset` as `offset` until it is zero. The result echoes the board name and the total matched count. A valid empty board returns zero matches. An unknown board produces an error. Check the names before retrying.
+
+### Editing boards and contacts through MCP
+
+The full catalog and `/mcp?tools=board` expose the same board operations. After a server upgrade, refresh the client's tool catalog. Check that `tools/list` advertises `manage_board` and that `list_jobs` includes `board`.
+
+| Tool | Example arguments |
+| --- | --- |
+| `manage_board` | `{"action":"save","name":"Open Source","tag":"oss","stopped":false}` |
+| `manage_board` | `{"action":"pin","name":"Open Source","job_id":"j1"}` |
+| `manage_board` | `{"action":"unpin","name":"Open Source","job_id":"j1"}` |
+| `list_jobs` | `{"board":"Open Source","lane":"find"}` |
+| `create_person` | `{"name":"Sam","job_id":"j1","other_job_ids":["j2"],"do_not_contact":true}` |
+| `update_person` | `{"id":"p1","link_job_id":"j3"}` |
+| `update_person` | `{"id":"p1","unlink_job_id":"j1"}` |
+
+Use existing tag and job IDs. Omit filters to create a manual board. To replace saved rules, send all desired criteria and `replace:true`. A pin change leaves other tags intact. The response distinguishes the manual `pinned` flag from current `member` status. Pass a lane to `list_jobs` for the allowed next statuses. Use `update_job` with `dry_run:true` to check a specific transition.
+
+Contact edits apply across linked jobs. Use `linkedin_url` for profiles. Clear optional text with an empty string. The contact preference applies to the whole person.

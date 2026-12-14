@@ -4,11 +4,22 @@ import (
 	"context"
 	"errors"
 	"github.com/jackc/pgx/v5"
+	"strings"
 )
 
 // WorkflowChange receives only this account's jobs. Failed writes discard both
 // decisions and job mutations. Never call back into the store while locked.
-type WorkflowChange func([]byte, map[string]Job) ([]byte, []Job, error)
+type BoardDelta struct {
+	Definitions map[string]TagDefinition
+	Create      string
+	Pins        map[string]map[string]bool
+}
+
+func newDelta() *BoardDelta {
+	return &BoardDelta{Definitions: map[string]TagDefinition{}, Pins: map[string]map[string]bool{}}
+}
+
+type WorkflowChange func([]byte, map[string]Job, *BoardDelta) ([]byte, []Job, error)
 
 func (m *Memory) Workflow(_ context.Context, a string, write, load bool, fn WorkflowChange) error {
 	m.mu.Lock()
@@ -21,7 +32,15 @@ func (m *Memory) Workflow(_ context.Context, a string, write, load bool, fn Work
 			}
 		}
 	}
-	data, dirty, err := fn(m.workflows[a], jobs)
+	delta := newDelta()
+	if load {
+		for key, d := range m.tagDefs {
+			if strings.HasPrefix(key, a+"\x00") {
+				delta.Definitions[d.Name] = d
+			}
+		}
+	}
+	data, dirty, err := fn(m.workflows[a], jobs, delta)
 	if err != nil || !write {
 		return err
 	}
@@ -32,6 +51,26 @@ func (m *Memory) Workflow(_ context.Context, a string, write, load bool, fn Work
 	}
 	if m.workflows == nil {
 		m.workflows = map[string][]byte{}
+	}
+	if name := delta.Create; name != "" {
+		m.tagDefs[jobKey(a, name)] = TagDefinition{Name: name, ValueType: "boolean", Board: &BoardRules{}}
+	}
+	for id, changes := range delta.Pins {
+		key := jobKey(a, id)
+		j := m.jobs[key]
+		tags := []JobTag{}
+		for _, tag := range j.Tags {
+			if _, ok := changes[tag.Name]; !ok {
+				tags = append(tags, tag)
+			}
+		}
+		for name, add := range changes {
+			if add {
+				tags = append(tags, JobTag{Name: name, ValueType: delta.Definitions[name].ValueType})
+			}
+		}
+		j.Tags = tags
+		m.jobs[key] = j
 	}
 	m.workflows[a] = data
 	for _, j := range dirty {
@@ -78,7 +117,29 @@ func (p *Postgres) Workflow(ctx context.Context, a string, write, load bool, fn 
 			return e
 		}
 	}
-	data, dirty, err := fn(raw, jobs)
+	delta := newDelta()
+	if load {
+		sql := "SELECT name,value_type,board FROM job_tag_definitions WHERE account_id=$1 ORDER BY name"
+		if write {
+			sql += " FOR UPDATE"
+		}
+		rows, e := tx.Query(ctx, sql, a)
+		if e != nil {
+			return e
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d TagDefinition
+			if e = rows.Scan(&d.Name, &d.ValueType, &d.Board); e != nil {
+				return e
+			}
+			delta.Definitions[d.Name] = d
+		}
+		if e = rows.Err(); e != nil {
+			return e
+		}
+	}
+	data, dirty, err := fn(raw, jobs, delta)
 	if err != nil || !write {
 		return err
 	}
@@ -88,6 +149,23 @@ func (p *Postgres) Workflow(ctx context.Context, a string, write, load bool, fn 
 		}
 		if err = saveJob(ctx, tx, j); err != nil {
 			return err
+		}
+	}
+	if delta.Create != "" {
+		if _, err = tx.Exec(ctx, "INSERT INTO job_tag_definitions(account_id,name,value_type,board) VALUES($1,$2,'boolean','{}')", a, delta.Create); err != nil {
+			return err
+		}
+	}
+	for id, changes := range delta.Pins {
+		for name, add := range changes {
+			if add {
+				_, err = tx.Exec(ctx, "INSERT INTO job_tags(account_id,job_id,name,value_type) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", a, id, name, delta.Definitions[name].ValueType)
+			} else {
+				_, err = tx.Exec(ctx, "DELETE FROM job_tags WHERE account_id=$1 AND job_id=$2 AND name=$3", a, id, name)
+			}
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if _, err = tx.Exec(ctx, "UPDATE workflow_state SET snapshot=$2 WHERE account_id=$1", a, string(data)); err != nil {

@@ -10,6 +10,10 @@ Owner: [`skills/skill-maintainer/SKILL.md`](../skill-maintainer/SKILL.md) (seldo
 
 Narrative inventory: [`docs/catalogs/skills-and-mcps.md`](../../docs/catalogs/skills-and-mcps.md).
 
+## Built-in jobOS tools
+
+[Board and contact operations](../../docs/job-hub/human.md#editing-boards-and-contacts-through-mcp) use the Hub MCP connection. `manage_board` saves filters and changes individual pins. `list_job_tags` discovers boards and `list_jobs` reads their members.
+
 ## Registries this pass
 
 - **skills.sh** (`npx skills find`)

@@ -69,8 +69,8 @@ func workflow(ctx context.Context, db store.Store, a, actor, op string, in comma
 		return nil, errString("workspace, authenticated actor and operation_key required")
 	}
 	var res gin.H
-	load := op == "checkpoint_run" || op == "preview_board_assignment" || op == "assign_jobs_to_boards"
-	err := db.Workflow(ctx, a, write, load, func(raw []byte, jobs map[string]store.Job) ([]byte, []store.Job, error) {
+	load := op == "checkpoint_run" || strings.Contains(op, "board")
+	err := db.Workflow(ctx, a, write, load, func(raw []byte, jobs map[string]store.Job, delta *store.BoardDelta) ([]byte, []store.Job, error) {
 		w, err := readWorkspace(raw)
 		if err != nil {
 			return nil, nil, err
@@ -90,7 +90,7 @@ func workflow(ctx context.Context, db store.Store, a, actor, op string, in comma
 		}
 		var dirty []store.Job
 		if strings.Contains(op, "board") {
-			res, err = w.boardCommand(op, in, jobs)
+			res, err = w.boardCommand(op, in, jobs, delta)
 		} else {
 			res, dirty, err = w.runCommand(op, a, actor, in, jobs, t)
 		}

@@ -201,3 +201,17 @@ func mustJSON(v any) json.RawMessage {
 	}
 	return b
 }
+
+func nextStatuses(status, role string) []string {
+	lane := laneFor(role)
+	out := []string{}
+	if !canPatch(role) {
+		return out
+	}
+	for _, st := range statusNext[status] {
+		if lane[st] || st == "rejected" {
+			out = append(out, st)
+		}
+	}
+	return out
+}

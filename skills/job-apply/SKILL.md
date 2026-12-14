@@ -19,6 +19,14 @@ A lane, status, packet or earlier discovery instruction cannot authorize executi
 
 You submit. You do not source. You do not cold-email. Claim order, hosted apply URLs, and Greenhouse / Ashby questions are in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md). Open `apply_packet.url`. Do not POST Greenhouse's application endpoint or Lever's keyed apply endpoint.
 
+## Named boards
+
+Use `manage_board` with `{"action":"save","name":"A-List"}` for a manual board. Add filters with `q`, `status`, `tag` or `stopped`. To change an existing board, supply all intended rules and `replace:true`. For one job use `{"action":"pin","name":"A-List","job_id":"JOB_ID"}` or `unpin`. Check `member` after unpinning. Automatic matches remain visible.
+
+For a named board, call `list_job_tags` with `{"boards_only":true}`. Copy the exact name into `list_jobs`, for example `{"board":"A-List","stopped":false}`. Omit stopped to include paused jobs for review. Keep the board and filters on every page until `next_offset` is zero. Only the board filter includes both automatic matches and pins. If the name is unclear or missing, clarify it before continuing. Never broaden the search to all jobs.
+
+With REST, inspect the `board` field on definitions from `GET /api/job-tags`. Fetch `GET /api/jobs?board=Open%20Source&limit=10&offset=0` and advance the offset until you have `matched` jobs.
+
 ## Run brief
 
 Be eager. Lock this brief before the first submit. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.

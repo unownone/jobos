@@ -7,8 +7,9 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("not found")
-	ErrConflict = errors.New("conflict")
+	ErrBoardNotFound = errors.New("unknown board, use list_job_tags with boards_only=true for exact names")
+	ErrNotFound      = errors.New("not found")
+	ErrConflict      = errors.New("conflict")
 )
 
 type Account struct {
@@ -103,8 +104,15 @@ type Job struct {
 	Claim          *QueueItem      `json:"claim,omitempty"`
 }
 
+type BoardRules struct {
+	Q       string `json:"q,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Tag     string `json:"tag,omitempty"`
+	Stopped *bool  `json:"stopped,omitempty"`
+}
+
 type JobFilter struct {
-	BoardIDs  map[string]bool
+	Board     string
 	Tag       string
 	SortTag   string
 	AccountID string
@@ -169,6 +177,7 @@ type QueueItem struct {
 }
 
 type Person struct {
+	OtherJobIDs     []string        `json:"other_job_ids,omitempty"`
 	AccountID       string          `json:"account_id"`
 	ID              string          `json:"id"`
 	Name            string          `json:"name"`
@@ -381,6 +390,7 @@ type Store interface {
 
 	ListTagDefinitions(ctx context.Context, account string) ([]TagDefinition, error)
 	SaveTagDefinition(ctx context.Context, account string, d TagDefinition) error
+	SetBoardPin(ctx context.Context, account, id, name string, pinned bool) error
 	SetJobTags(ctx context.Context, account, id string, tags []JobTag) error
 	SaveJob(ctx context.Context, j Job) error
 	Job(ctx context.Context, accountID, id string) (Job, error)

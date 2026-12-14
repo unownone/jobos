@@ -1,5 +1,9 @@
 # Agent operating rules
 
+## MCP support
+
+Every user-facing feature must be accessible through jobOS MCP unless the user explicitly requests an exception. Cover reads and writes, role checks, validation, and verification. Extend existing tools where practical. Update the advertised schemas, routing and relevant skills. Test the workflow through MCP, including the compact catalog when applicable.
+
 You are working in **jobOS**, a job harness — the only harness you need to find a job. It can be distributed among multiple agents for an efficient loop and better recon.
 
 If Hub is up, start with curl (not a browser):

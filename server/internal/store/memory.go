@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -416,13 +417,27 @@ func matchJob(j Job, f JobFilter) bool {
 func (m *Memory) ListJobs(_ context.Context, f JobFilter) ([]Job, int, int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var automatic *JobFilter
+	if f.Board != "" {
+		rules := m.tagDefs[jobKey(f.AccountID, f.Board)].Board
+		if rules == nil {
+			return nil, 0, 0, ErrBoardNotFound
+		}
+		if *rules != (BoardRules{}) {
+			automatic = &JobFilter{AccountID: f.AccountID, Q: rules.Q, Status: rules.Status, Tag: rules.Tag, Stopped: rules.Stopped}
+		}
+	}
 	var matched []Job
 	total := 0
 	for _, j := range m.jobs {
-		if j.AccountID == f.AccountID {
-			total++
+		if j.AccountID != f.AccountID {
+			continue
 		}
-		if (f.BoardIDs == nil || f.BoardIDs[j.ID]) && matchJob(j, f) {
+		total++
+		if f.Board != "" && !matchJob(j, JobFilter{AccountID: f.AccountID, Tag: f.Board}) && (automatic == nil || !matchJob(j, *automatic)) {
+			continue
+		}
+		if matchJob(j, f) {
 			matched = append(matched, j)
 		}
 	}
@@ -485,6 +500,22 @@ func (m *Memory) DeleteJob(_ context.Context, accountID, id string) error {
 		return ErrNotFound
 	}
 	delete(m.jobs, key)
+	for key, p := range m.people {
+		if p.AccountID != accountID {
+			continue
+		}
+		if p.JobID == id {
+			p.JobID = ""
+			if len(p.OtherJobIDs) > 0 {
+				p.JobID, p.OtherJobIDs = p.OtherJobIDs[0], p.OtherJobIDs[1:]
+			}
+		} else if i := slices.Index(p.OtherJobIDs, id); i >= 0 {
+			p.OtherJobIDs = slices.Delete(slices.Clone(p.OtherJobIDs), i, i+1)
+		} else {
+			continue
+		}
+		m.people[key] = p
+	}
 	return nil
 }
 
@@ -738,7 +769,7 @@ func (m *Memory) ListPeople(_ context.Context, accountID, company, jobID string)
 		if company != "" && !strings.EqualFold(p.Company, company) {
 			continue
 		}
-		if jobID != "" && p.JobID != jobID {
+		if jobID != "" && p.JobID != jobID && !slices.Contains(p.OtherJobIDs, jobID) {
 			continue
 		}
 		out = append(out, p)

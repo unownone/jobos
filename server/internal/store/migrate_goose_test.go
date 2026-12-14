@@ -30,8 +30,8 @@ func TestGooseMigrationSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := provider.ListSources()
-	if len(got) != 11 {
-		t.Fatalf("got %d sources, want 11", len(got))
+	if len(got) != 12 {
+		t.Fatalf("got %d sources, want 12", len(got))
 	}
 	if got[0].Version != 1 || got[0].Type != goose.TypeGo {
 		t.Fatalf("want go v1, got %+v", got[0])
@@ -59,6 +59,9 @@ func TestGooseMigrationSources(t *testing.T) {
 	}
 	if got[8].Version != 9 || got[8].Type != goose.TypeSQL {
 		t.Fatalf("want sql v9, got %+v", got[8])
+	}
+	if got[9].Version != 10 || got[9].Type != goose.TypeSQL {
+		t.Fatalf("want sql v10, got %+v", got[9])
 	}
 }
 
@@ -89,14 +92,14 @@ func TestWorkflowUpgradeLegacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = db.withGoose(func(p *goose.Provider) error { _, err := p.UpTo(ctx, 9); return err }); err != nil {
+	if err = db.withGoose(func(p *goose.Provider) error { _, err := p.UpTo(ctx, 10); return err }); err != nil {
 		t.Fatal(err)
 	}
 	j := Job{ID: "legacy", AccountID: "fixture", Status: "shortlisted", Notes: "historical note", Company: "Fixture", Title: "Engineer", CreatedAt: "2026-01-01", UpdatedAt: "2026-01-01"}
 	if err = db.SaveJob(ctx, j); err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []func(context.Context) error{db.Migrate, db.Migrate, func(ctx context.Context) error { return db.MigrateDownTo(ctx, 9) }, db.Migrate} {
+	for _, step := range []func(context.Context) error{db.Migrate, db.Migrate, func(ctx context.Context) error { return db.MigrateDownTo(ctx, 10) }, db.Migrate} {
 		if err = step(ctx); err != nil {
 			t.Fatal(err)
 		}

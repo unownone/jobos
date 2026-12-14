@@ -15,7 +15,6 @@ type Run = {
   review_complete: boolean;
   partitions: Record<string, { failure: string; cursor: string; heartbeat: string; retry_after: string }>;
 };
-type Board = { id: string; name: string; members: Record<string, string> };
 type Preview = {
   preview: string;
   changed: number;
@@ -32,27 +31,19 @@ function post<T>(op: string, body: object) {
 }
 export function Discovery({
   board,
-  select,
   refresh,
 }: {
   board: string;
-  select: (id: string) => void;
   refresh: () => void;
 }) {
-  const [boards, setBoards] = useState<Board[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
-  const [name, setName] = useState("");
   const [ids, setIDs] = useState("");
   const [remove, setRemove] = useState(false);
   const [preview, setPreview] = useState<{ result: Preview; args: object; key: string }>();
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   async function reload() {
-    const [list, progress] = await Promise.all([
-      api<{ boards: Record<string, Board> }>(base + "list_boards"),
-      api<{ runs: Run[] }>(base + "list_runs"),
-    ]);
-    setBoards(Object.values(list.boards || {}).sort((a, b) => a.name.localeCompare(b.name)));
+    const progress = await api<{ runs: Run[] }>(base + "list_runs");
     setRuns((progress.runs || []).sort((a, b) => b.last_write.localeCompare(a.last_write)));
     setError("");
   }
@@ -67,15 +58,6 @@ export function Discovery({
     return () => clearInterval(timer);
   }, []);
   useEffect(() => setPreview(undefined), [board, ids, remove]);
-  async function create() {
-    try {
-      await post("create_board", { name, operation_key: crypto.randomUUID() });
-      setName("");
-      await reload();
-    } catch (e) {
-      setError(String(e));
-    }
-  }
   async function check(args: object) {
     setMessage("");
     setPreview(undefined);
@@ -142,23 +124,6 @@ export function Discovery({
           </button>
         </article>
       ))}
-      <div className="row toolbar">
-        <label>
-          Board{" "}
-          <select value={board} onChange={(e) => select(e.target.value)}>
-            <option value="">All</option>
-            {boards.map((b) => (
-              <option value={b.id} key={b.id}>
-                {b.name} ({Object.keys(b.members).length})
-              </option>
-            ))}
-          </select>
-        </label>
-        <input aria-label="New board name" value={name} onChange={(e) => setName(e.target.value)} />
-        <button type="button" disabled={!name.trim()} onClick={create}>
-          Create board
-        </button>
-      </div>
       {board && (
         <div className="row toolbar">
           <input

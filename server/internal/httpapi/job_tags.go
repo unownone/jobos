@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/unownone/jobos/server/internal/store"
@@ -31,6 +32,13 @@ func (s *Server) createTagDefinition(c *gin.Context) {
 		fail(c, 400, "invalid tag definition")
 		return
 	}
+	if d.Board != nil {
+		d.Board.Q = strings.TrimSpace(d.Board.Q)
+		if d.Board.Status != "" && !knownStatus(d.Board.Status) {
+			fail(c, 422, "unknown board status")
+			return
+		}
+	}
 	if err := store.ValidateTag(store.JobTag{Name: d.Name, ValueType: d.ValueType}); err != nil {
 		fail(c, 422, err.Error())
 		return
@@ -42,6 +50,9 @@ func (s *Server) createTagDefinition(c *gin.Context) {
 			fail(c, 500, err.Error())
 		}
 		return
+	}
+	if d.Board != nil {
+		s.invalidateJobs(c, p.AccountID)
 	}
 	c.JSON(http.StatusCreated, gin.H{"tag": d})
 }

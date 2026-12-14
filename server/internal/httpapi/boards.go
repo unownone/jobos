@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"github.com/gin-gonic/gin"
 	"github.com/unownone/jobos/server/internal/store"
 	"sort"
@@ -28,7 +27,29 @@ func boardClass(e evidence) string {
 	}
 	return ""
 }
-func (w *workspace) boardCommand(op string, in command, jobs map[string]store.Job) (gin.H, error) {
+func (w *workspace) boardCommand(op string, in command, jobs map[string]store.Job, delta *store.BoardDelta) (gin.H, error) {
+	// Native board definitions and tags are authoritative. The snapshot only
+	// remembers which pins were created by the classification rule.
+	previous := w.Boards
+	w.Boards = map[string]*board{}
+	for name, d := range delta.Definitions {
+		if d.Board == nil {
+			continue
+		}
+		b := &board{name, name, map[string]string{}}
+		for id, j := range jobs {
+			for _, tag := range j.Tags {
+				if tag.Name == name {
+					b.Members[id] = "manual"
+					if old := previous[name]; old != nil && old.Members[id] == "rule" {
+						b.Members[id] = "rule"
+					}
+				}
+			}
+		}
+		w.Boards[name] = b
+	}
+	before := digestOf([]any{w.Boards, delta.Definitions})
 	named := map[string]*board{}
 	for _, b := range w.Boards {
 		named[strings.ToLower(b.Name)] = b
@@ -41,7 +62,14 @@ func (w *workspace) boardCommand(op string, in command, jobs map[string]store.Jo
 		if name == "" || strings.EqualFold(name, "All") || named[strings.ToLower(name)] != nil {
 			return nil, errString("board name reserved or already exists")
 		}
-		b := &board{newID("board_"), name, map[string]string{}}
+		if _, exists := delta.Definitions[name]; exists {
+			return nil, errString("tag already exists")
+		}
+		if err := store.ValidateTag(store.JobTag{Name: name, ValueType: "boolean"}); err != nil {
+			return nil, err
+		}
+		delta.Create = name
+		b := &board{name, name, map[string]string{}}
 		w.Boards[b.ID] = b
 		w.Revision++
 		return gin.H{"board": b}, nil
@@ -59,6 +87,11 @@ func (w *workspace) boardCommand(op string, in command, jobs map[string]store.Jo
 		for _, b := range group {
 			if b == nil {
 				return nil, errString("create Remote, Fortune and Normal first")
+			}
+		}
+		for _, b := range group {
+			if *delta.Definitions[b.Name].Board != (store.BoardRules{}) {
+				return nil, errString("exclusive classification requires boards without automatic filters")
 			}
 		}
 		if len(ids) == 0 {
@@ -81,6 +114,10 @@ func (w *workspace) boardCommand(op string, in command, jobs map[string]store.Jo
 		seen[id] = true
 		if _, ok := jobs[id]; !ok {
 			missing = append(missing, id)
+			continue
+		}
+		if jobs[id].Stopped {
+			conflicts = append(conflicts, id)
 			continue
 		}
 		b := w.Boards[in.Board]
@@ -115,6 +152,10 @@ func (w *workspace) boardCommand(op string, in command, jobs map[string]store.Jo
 			}
 		}
 		change := false
+		pins := map[string]bool{}
+		for name, b := range w.Boards {
+			pins[name] = b.Members[id] != ""
+		}
 		if in.Remove {
 			change = b.Members[id] != ""
 			delete(b.Members, id)
@@ -135,9 +176,15 @@ func (w *workspace) boardCommand(op string, in command, jobs map[string]store.Jo
 		}
 		if change {
 			changed = append(changed, id)
+			delta.Pins[id] = map[string]bool{}
+			for name, board := range w.Boards {
+				if pinned := board.Members[id] != ""; pinned != pins[name] {
+					delta.Pins[id][name] = pinned
+				}
+			}
 		}
 	}
-	token := digestOf([]any{w.Revision, ids, in.Board, in.Remove, in.Rule, in.RunID, assignments, changed, missing, ambiguous, exceptions, conflicts})
+	token := digestOf([]any{before, w.Revision, ids, in.Board, in.Remove, in.Rule, in.RunID, assignments, changed, missing, ambiguous, exceptions, conflicts})
 	res := gin.H{"preview": token, "assignments": assignments, "changed_ids": changed, "changed": len(changed), "unmatched": missing, "ambiguous": ambiguous, "exceptions": exceptions, "conflicts": conflicts, "unchanged": len(ids) - len(changed) - len(missing) - len(ambiguous) - len(exceptions) - len(conflicts)}
 	if op == "assign_jobs_to_boards" {
 		if token != in.Preview {
@@ -151,25 +198,4 @@ func (w *workspace) boardCommand(op string, in command, jobs map[string]store.Jo
 		}
 	}
 	return res, nil
-}
-func (s *Server) boardIDs(ctx context.Context, a, id string) (map[string]bool, error) {
-	if id == "" || id == "all" {
-		return nil, nil
-	}
-	ids := map[string]bool{}
-	err := s.DB.Workflow(ctx, a, false, false, func(raw []byte, _ map[string]store.Job) ([]byte, []store.Job, error) {
-		w, err := readWorkspace(raw)
-		if err != nil {
-			return nil, nil, err
-		}
-		b := w.Boards[id]
-		if b == nil {
-			return nil, nil, errString("board not found")
-		}
-		for id := range b.Members {
-			ids[id] = true
-		}
-		return nil, nil, nil
-	})
-	return ids, err
 }

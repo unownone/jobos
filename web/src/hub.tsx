@@ -1,4 +1,5 @@
 import {Discovery, ReviewHistory} from "./Discovery";
+import { Contacts, usePeople } from "./Outreach";
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -37,7 +38,8 @@ const KINDS = {
 };
 
 type JobRejection = { by?: string; company_remarks?: string; user_remarks?: string };
-type TagDefinition = { name: string; value_type: "int" | "string" | "boolean" };
+type BoardRules = { q?: string; tag?: string; status?: string; stopped?: boolean };
+type TagDefinition = { board?: BoardRules; name: string; value_type: "int" | "string" | "boolean" };
 type JobTag = TagDefinition & { value: number | string | boolean | null };
 type JobRow = {
   tags?: JobTag[];
@@ -1238,8 +1240,8 @@ function JobTags({ job, definitions, onChanged }: { job: JobRow; definitions: Ta
       const tag = tags.find((t) => t.name === d.name);
       function update(value: JobTag["value"]) { setTags((current) => current.map((t) => t.name === d.name ? { ...t, value } : t)); }
       return <div className="row" key={d.name}>
-        <label><input type="checkbox" checked={!!tag} onChange={(e) => setTags((current) => e.target.checked ? [...current, { ...d, value: null }] : current.filter((t) => t.name !== d.name))} /> {d.name} <small>({d.value_type})</small></label>
-        {tag && (d.value_type === "boolean" ? <select aria-label={`${d.name} value`} value={tag.value === null ? "" : String(tag.value)} onChange={(e) => update(e.target.value === "" ? null : e.target.value === "true")}><option value="">No value</option><option value="true">True</option><option value="false">False</option></select> : <input aria-label={`${d.name} value`} type={d.value_type === "int" ? "number" : "text"} step={d.value_type === "int" ? 1 : undefined} placeholder="No value" value={tag.value === null ? "" : String(tag.value)} onChange={(e) => update(e.target.value === "" ? null : d.value_type === "int" ? Number(e.target.value) : e.target.value)} />)}
+        <label><input type="checkbox" checked={!!tag} onChange={(e) => setTags((current) => e.target.checked ? [...current, { name: d.name, value_type: d.value_type, value: null }] : current.filter((t) => t.name !== d.name))} /> {d.name} <small>({d.board ? "pin to board" : d.value_type})</small></label>
+        {tag && !d.board && (d.value_type === "boolean" ? <select aria-label={`${d.name} value`} value={tag.value === null ? "" : String(tag.value)} onChange={(e) => update(e.target.value === "" ? null : e.target.value === "true")}><option value="">No value</option><option value="true">True</option><option value="false">False</option></select> : <input aria-label={`${d.name} value`} type={d.value_type === "int" ? "number" : "text"} step={d.value_type === "int" ? 1 : undefined} placeholder="No value" value={tag.value === null ? "" : String(tag.value)} onChange={(e) => update(e.target.value === "" ? null : d.value_type === "int" ? Number(e.target.value) : e.target.value)} />)}
       </div>;
     })}
     {definitions.length > 0 && <button type="button" disabled={pending} onClick={() => void saveTags()}>Save tags</button>}
@@ -1482,7 +1484,12 @@ export function Board({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [definitions, setDefinitions] = useState<TagDefinition[]>([]);
-  const [boardID,setBoardID]=useState("");
+  const [board, setBoard] = useState("");
+  const [boardName, setBoardName] = useState("");
+  const [view, setView] = useState("Jobs");
+  const [nextStatuses, setNextStatuses] = useState<Record<string, string[]>>({});
+  const contacts = usePeople(view === "Outreach");
+  const request = useRef(0);
   const [tagFilter, setTagFilter] = useState("");
   const [sortTag, setSortTag] = useState("");
   const [matched, setMatched] = useState(0);
@@ -1519,8 +1526,8 @@ export function Board({ me }: { me: SessionMe }) {
   const [showAgents, setShowAgents] = useState(true);
   const [booted, setBooted] = useState(false);
   const busy = useKeyedPending();
-  const loadArgs = useRef({ q, statusFilter, pausedFilter, sortKey, sortDir, page, tagFilter, sortTag });
-  loadArgs.current = { q, statusFilter, pausedFilter, sortKey, sortDir, page, tagFilter, sortTag };
+  const loadArgs = useRef({ q, statusFilter, pausedFilter, sortKey, sortDir, page, tagFilter, sortTag, board });
+  loadArgs.current = { q, statusFilter, pausedFilter, sortKey, sortDir, page, tagFilter, sortTag, board };
 
   const jobsRegionBusy = busy.pending("jobs") || busy.pending("save") || busy.pending("pause") || busy.pending("resume");
 
@@ -1558,6 +1565,7 @@ export function Board({ me }: { me: SessionMe }) {
   }
 
   async function loadJobs(): Promise<JobRow[]> {
+    const version = ++request.current;
     const args = loadArgs.current;
     const params = new URLSearchParams();
     params.set("view", "card");
@@ -1565,7 +1573,7 @@ export function Board({ me }: { me: SessionMe }) {
     params.set("offset", String((args.page - 1) * pageSize));
     params.set("sort", args.sortKey === "updated" ? "updated" : args.sortKey);
     params.set("dir", args.sortDir);
-    if(boardID) params.set("board_id",boardID);
+    if (args.board) params.set("board", args.board);
     if (args.tagFilter) params.set("tag", args.tagFilter);
     if (args.sortTag) params.set("sort_tag", args.sortTag);
     const needle = args.q.trim();
@@ -1573,13 +1581,63 @@ export function Board({ me }: { me: SessionMe }) {
     if (args.statusFilter !== "all" && args.statusFilter !== "stopped") params.set("status", args.statusFilter);
     if (args.pausedFilter === "paused" || args.statusFilter === "stopped") params.set("stopped", "true");
     if (args.pausedFilter === "active") params.set("stopped", "false");
-    const data = await api<{ jobs?: JobRow[]; matched?: number; total?: number }>(`/api/jobs?${params}`);
+    const data = await api<{ jobs?: JobRow[]; next_statuses?: Record<string, string[]>; matched?: number; total?: number }>(`/api/jobs?${params}`);
+    if (version !== request.current) return data.jobs || [];
+    setNextStatuses(data.next_statuses || {});
     setJobs(data.jobs || []);
     setMatched(data.matched ?? (data.jobs || []).length);
     setJobTotal(data.total ?? data.matched ?? (data.jobs || []).length);
     setNeedsCandidate(false);
     setLoaded(true);
     return data.jobs || [];
+  }
+
+  const rules: BoardRules = {
+    q: q.trim() || undefined,
+    status: ["all", "stopped"].includes(statusFilter) ? undefined : statusFilter,
+    tag: tagFilter || undefined,
+    stopped: statusFilter === "stopped" || pausedFilter === "paused" ? true : pausedFilter === "active" ? false : undefined,
+  };
+  const boards = definitions.filter(d => d.board);
+  const activeRules = boards.find(d => d.name === board)?.board;
+  function describe(r: BoardRules) {
+    return [r.q, r.status, r.tag && "#" + r.tag, r.stopped === undefined ? "" : r.stopped ? "paused" : "active"].filter(Boolean).join(" · ");
+  }
+  function switchBoard(name: string) {
+    setBoard(name);
+    setQ("");
+    setStatusFilter("all");
+    setPausedFilter("all");
+    setTagFilter("");
+    setPage(1);
+  }
+  async function saveBoard() {
+    const name = boardName.trim();
+    if (definitions.some(d => d.name === name)) {
+      setError("Choose a name that isn’t already a board or tag.");
+      return;
+    }
+    await busy.run("board", async () => {
+      try {
+        await api("/api/job-tags", {method:"POST", body: JSON.stringify({name, value_type:"boolean", board: rules})});
+        await loadDefinitions();
+        setError("");
+        setBoardName("");
+        switchBoard(name);
+      } catch (err) { setError(errMessage(err)); }
+    });
+  }
+
+  async function changeStatus(job: JobRow, value: string) {
+    const [status, by] = value.split("/");
+    await busy.run("save", async () => {
+      try {
+        setError("");
+        const body = {status, rejection: by ? {by} : undefined};
+        await api("/api/jobs/" + encodeURIComponent(job.id), {method:"PATCH", body: JSON.stringify(body)});
+        await load();
+      } catch (err) { setError(errMessage(err)); }
+    });
   }
 
   async function loadDefinitions() { const data = await api<{ tags: TagDefinition[] }>("/api/job-tags"); setDefinitions(data.tags || []); }
@@ -1593,12 +1651,12 @@ export function Board({ me }: { me: SessionMe }) {
 
   useEffect(() => {
     setPage(1);
-  }, [q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag, boardID]);
+  }, [q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag, board]);
 
   useEffect(() => {
     if (!booted) return;
     void busy.run("jobs", () => loadJobs().catch((err) => setError(errMessage(err))));
-  }, [page, q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag, boardID]);
+  }, [page, q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag, board]);
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
@@ -1877,7 +1935,7 @@ export function Board({ me }: { me: SessionMe }) {
         </div>
       ) : (
         <>
-          <Discovery board={boardID} select={setBoardID} refresh={()=>void loadJobs()} />
+          <Discovery board={board} refresh={()=>void load()} />
           <header className="board-head">
             <div>
               <p className="eyebrow">Hunt board</p>
@@ -1995,8 +2053,29 @@ export function Board({ me }: { me: SessionMe }) {
             </section>
           ) : null}
 
+          <section className="tracking card-panel" aria-label="Job views">
+            <div className="row">
+              <select aria-label="Board" value={board} onChange={e => switchBoard(e.target.value)}>
+                <option value="">All</option>
+                {boards.map(d => <option key={d.name}>{d.name}</option>)}
+              </select>
+              {["Jobs", "Status", "Outreach"].map(mode => <button key={mode} type="button"
+                aria-label={mode + " view"} aria-pressed={view === mode} className={view === mode ? "" : "quiet"} onClick={() => setView(mode)}>{mode}</button>)}
+            </div>
+            {activeRules && <small>{describe(activeRules) ? describe(activeRules) + " + pinned jobs" : "Pinned jobs only"}</small>}
+            <details>
+              <summary>Create board</summary>
+              <p className="muted">Set filters below to include matching jobs automatically. Pin any job by checking the board in its tags and saving.</p>
+              <div className="row">
+                <input aria-label="Board name" placeholder="A-List, Open Source…" maxLength={100} value={boardName} onChange={e => setBoardName(e.target.value)}/>
+                <button disabled={!boardName.trim() || busy.pending("board")} onClick={() => void saveBoard()}>Save board</button>
+                <small>{describe(rules) || "Pinned jobs only"}</small>
+              </div>
+            </details>
+            {view === "Outreach" && contacts.error && <p role="alert">{contacts.error}</p>}
+          </section>
           <div className="row toolbar board-toolbar">
-            <input id="q" value={q} placeholder="Search company, title, or URL" onChange={(e) => setQ(e.target.value)} />
+            <input id="q" value={q} placeholder="Search company, title, location or notes" onChange={(e) => setQ(e.target.value)} />
             <label className="board-filter">
               <span className="sr-only">Status</span>
               <select id="statusFilter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
@@ -2033,7 +2112,7 @@ export function Board({ me }: { me: SessionMe }) {
               pending={busy.pending("jobs") && booted}
               disabled={!booted || busy.pending("save") || busy.pending("pause") || busy.pending("resume")}
               pendingLabel="Refreshing…"
-              onClick={() => { void busy.run("jobs", () => load().catch((err) => setError(errMessage(err)))); }}
+              onClick={() => { contacts.reload(); void busy.run("jobs", () => load().catch((err) => setError(errMessage(err)))); }}
             >
               Refresh
             </PendingButton>
@@ -2097,7 +2176,7 @@ export function Board({ me }: { me: SessionMe }) {
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("company")}>Company{sortKey === "company" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("title")}>Title{sortKey === "title" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                           <th>Source</th>
-                          <th>Tags</th>
+                          <th>{view === "Outreach" ? "Contacts" : "Tags"}</th>
                           <th><button type="button" className="th-sort" onClick={() => toggleSort("status")}>Status{sortKey === "status" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
                         </tr>
                       </thead>
@@ -2124,8 +2203,17 @@ export function Board({ me }: { me: SessionMe }) {
                                   <span className="muted">—</span>
                                 )}
                               </td>
-                              <td>{job.tags?.map((tag) => `${tag.name}${tag.value === null ? "" : `: ${String(tag.value)}`}`).join(", ") || "—"}</td>
-                              <td><span className={`status-pill ${statusTone(status)}`}>{status.replaceAll("_", " ")}</span></td>
+                              {view === "Outreach" ? <td onClick={e => e.stopPropagation()}>
+                                <Contacts job={job} people={contacts.people} reload={contacts.reload}/>
+                              </td> : <td>{job.tags?.map((tag) => `${tag.name}${tag.value === null ? "" : `: ${String(tag.value)}`}`).join(", ") || "—"}</td>}
+                              {view === "Status" && !job.stopped && nextStatuses[status]?.length ? <td onClick={e => e.stopPropagation()}>
+                                <select aria-label={`Status for ${job.company} ${job.title}`} disabled={busy.pending("save")} value={status}
+                                  onChange={e => void changeStatus(job, e.target.value)}>
+                                  <option value={status}>{status.replaceAll("_"," ")}</option>
+                                  {nextStatuses[status].flatMap(st => st === "rejected" ? ["rejected/user","rejected/company"] : [st])
+                                    .map(st => <option key={st} value={st}>{st.replaceAll("_"," ").replace("/", " by ")}</option>)}
+                                </select>
+                              </td> : <td><span className={`status-pill ${statusTone(status)}`}>{status.replaceAll("_", " ")}</span></td>}
                             </tr>
                           );
                         })}

@@ -310,6 +310,27 @@ func TestDiscoveryConstraints(t *testing.T) {
 		d := RouteAsk(text)
 		if d.Lane != want && !strings.Contains(d.Instruction, want) {
 			t.Errorf("%s -> %s %s", text, d.Lane, d.Instruction)
+
+		}
+	}
+}
+func TestNamedBoardLookup(t *testing.T) {
+	for _, ask := range []string{"show my A-List board", "fetch the Open Source board", "list boards", "get jobs from my outreach board"} {
+		d := RouteAsk(ask)
+		if !d.Specific || d.EnterLoop || d.AskUser || !strings.Contains(d.Instruction, "boards_only") || !strings.Contains(d.Instruction, "list_jobs") {
+			t.Fatalf("%q: %+v", ask, d)
+		}
+	}
+	if d := RouteAsk("don't fetch my A-List board"); d.Specific || d.EnterLoop {
+		t.Fatal(d)
+	}
+}
+
+func TestTrackingCommands(t *testing.T) {
+	for ask, tool := range map[string]string{"create an A-List board": "manage_board", "pin job 3 to my board": "manage_board", "link this person to job 3": "update_person", "list contacts": "list_people"} {
+		d := RouteAsk(ask)
+		if !d.Specific || d.EnterLoop || !strings.Contains(d.Instruction, tool) {
+			t.Fatal(ask, d)
 		}
 	}
 }

@@ -69,18 +69,19 @@ try:
         expect(panel).to_contain_text("Review complete · 26/100 Apply Ready · target not met")
         expect(panel).to_contain_text("243 reviewed · 0 pending · 31 conditional · 186 skipped")
         expect(panel).to_contain_text("No active workers")
+        page.get_by_text("Create board",exact=True).click()
         for name in ("Remote","Fortune","Normal"):
-            panel.get_by_label("New board name").fill(name)
-            panel.get_by_text("Create board",exact=True).click()
-            expect(panel.get_by_label("New board name")).to_have_value("")
+            page.get_by_label("Board name").fill(name)
+            page.get_by_text("Save board",exact=True).click()
+            expect(page.get_by_label("Board name")).to_have_value("")
         panel.get_by_text("Preview Remote",exact=False).click()
         expect(panel).to_contain_text("243 changes · 0 unchanged · 0 unresolved")
         panel.get_by_text("Confirm assignment").click()
         expect(panel).to_contain_text("243 memberships updated")
         page.reload()
         for name in ("Remote","Fortune","Normal"):
-            with page.expect_response(lambda r: "/api/jobs?" in r.url and "board_id=" in r.url) as response:
-                panel.get_by_role("combobox").select_option(label=name+" (81)")
+            with page.expect_response(lambda r: "/api/jobs?" in r.url and "board=" in r.url) as response:
+                page.get_by_role("combobox",name="Board",exact=True).select_option(label=name)
             assert response.value.json()["matched"]==81
         assert api.get("/api/jobs").json()["matched"]==243
         print("PASS 243 reviewed, 26/100, 31 conditional, 186 skipped, three boards of 81")

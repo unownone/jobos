@@ -22,6 +22,38 @@ import (
 	"github.com/unownone/jobos/server/internal/telemetry"
 )
 
+func TestChatGPTRegistration(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	const stable = "https://chatgpt.com/connector_platform_oauth_redirect"
+	const scoped = "https://chatgpt.com/connector/oauth/abc-123_xyz"
+	for _, tc := range []struct {
+		name      string
+		redirects []string
+		want      int
+	}{
+		{"ChatGPT", []string{stable}, 201},
+		{"ChatGPT", []string{scoped}, 201},
+		{"ChatGPT", []string{stable, "https://example.org/cb"}, 400},
+		{"ChatGPT", []string{"https://chatgpt.com.example.org/connector/oauth/id"}, 400},
+		{"ChatGPT", []string{"http://127.0.0.1:9/cb"}, 400},
+		{"ChatGPT", []string{scoped + "/extra"}, 400},
+		{"ChatGPT", []string{stable + "?next=x"}, 400},
+		{"OpenAI", []string{stable}, 400},
+		{"Claude", []string{stable}, 400},
+	} {
+		body, err := json.Marshal(map[string]any{"client_name": tc.name, "redirect_uris": tc.redirects, "token_endpoint_auth_method": "client_secret_post"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := postJSON(t, http.DefaultClient, ts.URL+"/oauth/register", string(body), "")
+		res.Body.Close()
+		if res.StatusCode != tc.want {
+			t.Errorf("%s %v: got %d, want %d", tc.name, tc.redirects, res.StatusCode, tc.want)
+		}
+	}
+}
+
 func TestOAuthPersistsAcrossReload(t *testing.T) {
 	telemetry.Init(telemetry.Options{Exporter: "none", ServiceName: "jobos-hub-test"})
 	db := store.NewMemory()

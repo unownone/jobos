@@ -74,6 +74,9 @@ type UseSkill struct {
 }
 
 var (
+	boardWrite  = regexp.MustCompile(`\b(?:create|make|save|edit|update|pin|unpin|add|remove)\b.{0,80}\bboards?\b|\b(?:pin|unpin)\b.{0,40}\bjob\b`)
+	contactCmd  = regexp.MustCompile(`\b(?:link|unlink|add|edit|create|update|list|show|read|get)\b.{0,60}\b(?:people|person|contacts?)\b`)
+	boardRead   = regexp.MustCompile(`\b(?:show|list|read|fetch|open|get)\b.{0,80}\bboards?\b`)
 	specificCmd = regexp.MustCompile(`\b(?:update|patch|delete|pause|resume|stop|show|list|read|export|import)\b.{0,40}\b(?:jobs?|skills?|mcp|memory|candidate|resume|invites?)\b`)
 	specificGet = regexp.MustCompile(`\bget\s+(?:jobs?|skills?|mcp|resume|candidate)\b`)
 	negWord     = regexp.MustCompile(`\b(?:don t|dont|do not|never|stop)\b`)
@@ -106,10 +109,10 @@ var (
 
 // RouteAsk classifies a human message. The server decides the loop.
 var (
-	boardRequest = regexp.MustCompile(`\bboards?\b`)
-	boardWrite   = regexp.MustCompile(`\b(create|make|assign|move|pin|organize|split|add|set up)\b`)
-	boardRead    = regexp.MustCompile(`\b(list|read|show|get|view|count|what)\b`)
-	prohibit     = regexp.MustCompile(`\b(no|never|don t|dont|do not|without) (any )?(applications?|applying|apply|outreach|send|submit|reach out)\b`)
+	boardRequest   = regexp.MustCompile(`\bboards?\b`)
+	boardAdminVerb = regexp.MustCompile(`\b(create|make|assign|move|pin|organize|split|add|set up)\b`)
+	boardReadVerb  = regexp.MustCompile(`\b(list|read|show|get|view|count|what)\b`)
+	prohibit       = regexp.MustCompile(`\b(no|never|don t|dont|do not|without) (any )?(applications?|applying|apply|outreach|send|submit|reach out)\b`)
 )
 
 func specificIntent(intent, instruction string) AskDecision {
@@ -119,21 +122,21 @@ func specificIntent(intent, instruction string) AskDecision {
 func RouteAsk(text string) AskDecision {
 	norm := stripLeading(normalizeAsk(text))
 	if boardRequest.MatchString(norm) {
-		if boardWrite.MatchString(norm) {
-			if negWord.MatchString(norm) || strings.HasPrefix(norm, "no ") {
-				return specificIntent("blocked", "Clarify the requested board operation.")
-			}
-			return specificIntent("board_admin", "Use native board tools only. Preview assignments first.")
+		if negWord.MatchString(norm) || strings.HasPrefix(norm, "no ") {
+			return specificIntent("blocked", "Clarify the requested board operation.")
 		}
-		if boardRead.MatchString(norm) {
-			return specificIntent("board_read", "Read only. Use list_boards or list_jobs with board_id.")
+		if boardAdminVerb.MatchString(norm) {
+			return specificIntent("board_admin", "Use manage_board or native bulk board tools only. Preview assignments first.")
+		}
+		if boardReadVerb.MatchString(norm) {
+			return specificIntent("board_read", "Read only. Use list_boards or list_job_tags with boards_only=true and list_jobs with board_id.")
 		}
 	}
 	if prohibit.MatchString(norm) || strings.Contains(norm, "discovery only") || strings.Contains(norm, "apply ready") {
 		if findVerb.MatchString(norm) || strings.Contains(norm, "discovery only") {
 			return enterDecision(LaneFind)
 		}
-		if strings.Contains(norm, "apply ready") && boardRead.MatchString(norm) && !prohibit.MatchString(norm) {
+		if strings.Contains(norm, "apply ready") && boardReadVerb.MatchString(norm) && !prohibit.MatchString(norm) {
 			return specificIntent("job_read", "Read only. Use list_jobs with status apply_ready.")
 		}
 		if !strings.HasPrefix(norm, "apply to ") || prohibit.MatchString(norm) {
@@ -151,6 +154,15 @@ func RouteAsk(text string) AskDecision {
 				MCPs:        []MCPNeed{},
 				Instruction: "The human forbade the action. The agent must not call the tool.",
 			}
+		}
+		if boardWrite.MatchString(norm) {
+			return AskDecision{Specific: true, SkillsNow: []string{}, SkillsLater: []string{}, MCPs: []MCPNeed{}, Instruction: "Use manage_board to save board rules, pin or unpin a job. Check list_job_tags with boards_only=true first. Do not start a loop."}
+		}
+		if contactCmd.MatchString(norm) {
+			return AskDecision{Specific: true, SkillsNow: []string{}, SkillsLater: []string{}, MCPs: []MCPNeed{}, Instruction: "Use list_people, get_person, create_person or update_person for contact records and job links. Do not send a message. Do not start a loop."}
+		}
+		if boardRead.MatchString(norm) {
+			return AskDecision{Specific: true, SkillsNow: []string{}, SkillsLater: []string{}, MCPs: []MCPNeed{}, Instruction: "Use list_job_tags with boards_only=true, then list_jobs with the exact board name for its jobs. Do not start a loop."}
 		}
 		return AskDecision{
 			Specific:    true,
@@ -174,7 +186,7 @@ func RouteAsk(text string) AskDecision {
 // is a denial, not an instruction to call the tool.
 func classifySpecific(text string) (forbidden, specific bool) {
 	var spans [][]int
-	for _, re := range []*regexp.Regexp{specificCmd, specificGet} {
+	for _, re := range []*regexp.Regexp{specificCmd, specificGet, boardRead, boardWrite, contactCmd} {
 		spans = append(spans, re.FindAllStringIndex(text, -1)...)
 	}
 	if len(spans) == 0 {

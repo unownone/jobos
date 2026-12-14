@@ -324,11 +324,9 @@ func (s *Server) toolCreatePerson(c *gin.Context, grant agentflow.Grant, args ma
 	if name == "" {
 		return nil, errString("name is required")
 	}
-	person := store.Person{
-		ID: newID("per_"), AccountID: p.AccountID, Name: name, Title: strAny(args["title"]),
-		Company: strAny(args["company"]), JobID: strAny(args["job_id"]), Email: strAny(args["email"]),
-		LinkedinURL: strAny(args["linkedin"]), Notes: strAny(args["notes"]),
-		Touches: []byte("[]"), CreatedAt: now(), UpdatedAt: now(),
+	person := store.Person{ID: newID("per_"), AccountID: p.AccountID, Touches: []byte("[]"), CreatedAt: now(), UpdatedAt: now()}
+	if err := s.patchContact(c, &person, args); err != nil {
+		return nil, err
 	}
 	if err := s.DB.SavePerson(c.Request.Context(), person); err != nil {
 		return nil, err
@@ -363,23 +361,8 @@ func (s *Server) toolUpdatePerson(c *gin.Context, grant agentflow.Grant, args ma
 	if err != nil {
 		return nil, errString("person not found")
 	}
-	if v := strAny(args["name"]); v != "" {
-		person.Name = v
-	}
-	if v := strAny(args["email"]); v != "" {
-		person.Email = v
-	}
-	if v := strAny(args["linkedin"]); v != "" {
-		person.LinkedinURL = v
-	}
-	if v := strAny(args["title"]); v != "" {
-		person.Title = v
-	}
-	if v := strAny(args["notes"]); v != "" {
-		person.Notes = v
-	}
-	if v := strAny(args["company"]); v != "" {
-		person.Company = v
+	if err := s.patchContact(c, &person, args); err != nil {
+		return nil, err
 	}
 	person.UpdatedAt = now()
 	if err := s.DB.SavePerson(c.Request.Context(), person); err != nil {
