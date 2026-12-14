@@ -27,8 +27,13 @@ import (
 
 func testServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	return testServerWithStore(t, store.NewMemory())
+}
+
+func testServerWithStore(t *testing.T, db store.Store) *httptest.Server {
+	t.Helper()
 	telemetry.Init(telemetry.Options{Exporter: "none", ServiceName: "jobos-hub-test"})
-	srv := New(config.Config{}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	srv := New(config.Config{}, db, blob.NewMemory(), cache.NewMemory(), realtime.New())
 	if n := srv.Seed(context.Background()); n < 5 {
 		t.Fatalf("seeded %d", n)
 	}

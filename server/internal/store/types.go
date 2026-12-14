@@ -7,8 +7,9 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("not found")
-	ErrConflict = errors.New("conflict")
+	ErrBoardNotFound = errors.New("unknown board, use list_job_tags with boards_only=true for exact names")
+	ErrNotFound      = errors.New("not found")
+	ErrConflict      = errors.New("conflict")
 )
 
 type Account struct {
@@ -103,7 +104,15 @@ type Job struct {
 	Claim          *QueueItem      `json:"claim,omitempty"`
 }
 
+type BoardRules struct {
+	Q       string `json:"q,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Tag     string `json:"tag,omitempty"`
+	Stopped *bool  `json:"stopped,omitempty"`
+}
+
 type JobFilter struct {
+	Board     string
 	Tag       string
 	SortTag   string
 	AccountID string
@@ -168,6 +177,7 @@ type QueueItem struct {
 }
 
 type Person struct {
+	OtherJobIDs     []string        `json:"other_job_ids,omitempty"`
 	AccountID       string          `json:"account_id"`
 	ID              string          `json:"id"`
 	Name            string          `json:"name"`

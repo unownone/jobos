@@ -805,6 +805,35 @@ func (p *Postgres) Job(ctx context.Context, accountID, id string) (Job, error) {
 	return scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND id=$2`, accountID, id))
 }
 
+const jobHasTag = `EXISTS (SELECT 1 FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id AND t.name=$%d)`
+const jobContains = `strpos(lower(concat_ws(' ',jobs.company,jobs.title,jobs.location,jobs.notes)),lower($%d))>0`
+
+// The surrounding parentheses keep caller filters and account scope outside the union.
+func boardPredicate(name string, r BoardRules, args *[]any) string {
+	bind := func(predicate string, value any) string {
+		*args = append(*args, value)
+		return fmt.Sprintf(predicate, len(*args))
+	}
+	pinned := bind(jobHasTag, name)
+	var auto []string
+	if r.Status != "" {
+		auto = append(auto, bind("jobs.status=$%d", r.Status))
+	}
+	if r.Stopped != nil {
+		auto = append(auto, bind("jobs.stopped=$%d", *r.Stopped))
+	}
+	if r.Tag != "" {
+		auto = append(auto, bind(jobHasTag, r.Tag))
+	}
+	if q := strings.TrimSpace(r.Q); q != "" {
+		auto = append(auto, bind(jobContains, q))
+	}
+	if len(auto) == 0 {
+		return pinned
+	}
+	return "(" + pinned + " OR (" + strings.Join(auto, " AND ") + "))"
+}
+
 func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, error) {
 	where := []string{"account_id=$1"}
 	args := []any{f.AccountID}
@@ -812,8 +841,21 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 		args = append(args, val)
 		where = append(where, fmt.Sprintf(cond, len(args)))
 	}
+	if f.Board != "" {
+		// Resolve the account's definition once for both count and page. Bind only active
+		// predicates so SQL does not repeatedly inspect JSON for every candidate job.
+		var rules BoardRules
+		err := p.pool.QueryRow(ctx, `SELECT board FROM job_tag_definitions WHERE account_id=$1 AND name=$2 AND board IS NOT NULL`, f.AccountID, f.Board).Scan(&rules)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, 0, 0, ErrBoardNotFound
+		}
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		where = append(where, boardPredicate(f.Board, rules, &args))
+	}
 	if f.Tag != "" {
-		add("EXISTS (SELECT 1 FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id AND t.name=$%d)", f.Tag)
+		add(jobHasTag, f.Tag)
 	}
 	if f.Status != "" {
 		add("status=$%d", f.Status)
@@ -852,10 +894,8 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 	if f.ScoreMax != nil {
 		add("score <= $%d", *f.ScoreMax)
 	}
-	if f.Q != "" {
-		args = append(args, "%"+f.Q+"%")
-		n := len(args)
-		where = append(where, fmt.Sprintf("(company ILIKE $%d OR title ILIKE $%d OR location ILIKE $%d OR notes ILIKE $%d)", n, n, n, n))
+	if q := strings.TrimSpace(f.Q); q != "" {
+		add(jobContains, q)
 	}
 	if len(f.Lane) > 0 {
 		args = append(args, f.Lane)
@@ -914,7 +954,15 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 }
 
 func (p *Postgres) DeleteJob(ctx context.Context, accountID, id string) error {
-	tag, err := p.pool.Exec(ctx, `DELETE FROM jobs WHERE account_id=$1 AND id=$2`, accountID, id)
+	tag, err := p.pool.Exec(ctx, `
+ WITH removed AS (DELETE FROM jobs WHERE account_id=$1 AND id=$2 RETURNING account_id,id),
+ unlinked AS (
+ UPDATE people p SET
+ job_id=CASE WHEN p.job_id=r.id THEN COALESCE(p.other_job_ids[1],'') ELSE p.job_id END,
+ other_job_ids=CASE WHEN p.job_id=r.id THEN p.other_job_ids[2:] ELSE array_remove(p.other_job_ids,r.id) END
+ FROM removed r WHERE p.account_id=r.account_id AND (p.job_id=r.id OR r.id=ANY(p.other_job_ids))
+ )
+ SELECT id FROM removed`, accountID, id)
 	if err != nil {
 		return err
 	}
@@ -1175,14 +1223,14 @@ func (p *Postgres) ListQueue(ctx context.Context, accountID, claimedBy, status s
 
 func (p *Postgres) SavePerson(ctx context.Context, person Person) error {
 	_, err := p.pool.Exec(ctx, `
-		INSERT INTO people (account_id, id, name, title, company, job_id, linkedin_url, email, email_confidence, do_not_contact, touches_json, notes, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+		INSERT INTO people (account_id, id, name, title, company, job_id, linkedin_url, email, email_confidence, do_not_contact, touches_json, notes, created_at, updated_at,other_job_ids)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15,'{}'::text[]))
 		ON CONFLICT (account_id, id) DO UPDATE SET
-			name=EXCLUDED.name, title=EXCLUDED.title, company=EXCLUDED.company, job_id=EXCLUDED.job_id,
+			other_job_ids=excluded.other_job_ids,name=EXCLUDED.name, title=EXCLUDED.title, company=EXCLUDED.company, job_id=EXCLUDED.job_id,
 			linkedin_url=EXCLUDED.linkedin_url, email=EXCLUDED.email, email_confidence=EXCLUDED.email_confidence,
 			do_not_contact=EXCLUDED.do_not_contact, touches_json=EXCLUDED.touches_json, notes=EXCLUDED.notes, updated_at=EXCLUDED.updated_at`,
 		person.AccountID, person.ID, person.Name, person.Title, person.Company, person.JobID, person.LinkedinURL, person.Email,
-		person.EmailConfidence, person.DoNotContact, rawOr(person.Touches, "[]"), person.Notes, person.CreatedAt, person.UpdatedAt)
+		person.EmailConfidence, person.DoNotContact, rawOr(person.Touches, "[]"), person.Notes, person.CreatedAt, person.UpdatedAt, person.OtherJobIDs)
 	return err
 }
 
@@ -1190,12 +1238,12 @@ func (p *Postgres) Person(ctx context.Context, accountID, id string) (Person, er
 	return scanPerson(p.pool.QueryRow(ctx, personSelect+` WHERE account_id=$1 AND id=$2`, accountID, id))
 }
 
-const personSelect = `SELECT account_id, id, name, title, company, job_id, linkedin_url, email, email_confidence, do_not_contact, touches_json, notes, created_at, updated_at FROM people`
+const personSelect = `SELECT account_id, id, name, title, company, job_id, linkedin_url, email, email_confidence, do_not_contact, touches_json, notes, created_at, updated_at,other_job_ids FROM people`
 
 func scanPerson(row pgx.Row) (Person, error) {
 	var person Person
 	var touches string
-	err := row.Scan(&person.AccountID, &person.ID, &person.Name, &person.Title, &person.Company, &person.JobID, &person.LinkedinURL, &person.Email, &person.EmailConfidence, &person.DoNotContact, &touches, &person.Notes, &person.CreatedAt, &person.UpdatedAt)
+	err := row.Scan(&person.AccountID, &person.ID, &person.Name, &person.Title, &person.Company, &person.JobID, &person.LinkedinURL, &person.Email, &person.EmailConfidence, &person.DoNotContact, &touches, &person.Notes, &person.CreatedAt, &person.UpdatedAt, &person.OtherJobIDs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Person{}, ErrNotFound
 	}
@@ -1212,7 +1260,7 @@ func (p *Postgres) ListPeople(ctx context.Context, accountID, company, jobID str
 	}
 	if jobID != "" {
 		args = append(args, jobID)
-		q += fmt.Sprintf(" AND job_id=$%d", len(args))
+		q += fmt.Sprintf(" AND (job_id=$%[1]d OR $%[1]d=ANY(other_job_ids))", len(args))
 	}
 	rows, err := p.pool.Query(ctx, q, args...)
 	if err != nil {

@@ -14,6 +14,12 @@ outputs: [job, apply_packet]
 
 You find work. You do not apply. The field contract, the 30-day rule, and the source order are in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md). A starter that disagrees with that sheet is wrong. Fetch the public JSON or call the official MCP. When the source has a `normalize_hit` adapter, pass one job object to `normalize_hit`, then `create_job` with that hit. Work at a Startup has no adapter: store its direct payload, and use a real publish time when the payload has one, otherwise `date_quality: unknown`. Do not re-decide the date math.
 
+## Named boards
+
+For a named board, call `list_job_tags` with `{"boards_only":true}`. Copy the exact name into `list_jobs`, for example `{"board":"A-List","stopped":false}`. Omit stopped to include paused jobs for review. Keep the board and filters on every page until `next_offset` is zero. Only the board filter includes both automatic matches and pins. If the name is unclear or missing, clarify it before continuing. Never broaden the search to all jobs.
+
+With REST, inspect the `board` field on definitions from `GET /api/job-tags`. Fetch `GET /api/jobs?board=Open%20Source&limit=10&offset=0` and advance the offset until you have `matched` jobs.
+
 ## Run brief
 
 Be eager. Lock this brief before the first search. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.

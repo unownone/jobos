@@ -28,6 +28,22 @@ func (s *Server) memoryGraph(c *gin.Context) {
 			personIDs = append(personIDs, item.PersonID)
 		}
 	}
+	var people []store.Person
+	if canReadPeople(p) {
+		for _, id := range personIDs {
+			person, err := s.DB.Person(c.Request.Context(), p.AccountID, id)
+			if err != nil {
+				continue
+			}
+			people = append(people, person)
+			for _, jobID := range append([]string{person.JobID}, person.OtherJobIDs...) {
+				if jobID != "" && !seenJob[jobID] {
+					jobIDs = append(jobIDs, jobID)
+					seenJob[jobID] = true
+				}
+			}
+		}
+	}
 	var jobs []store.Job
 	if len(jobIDs) > 0 {
 		listed, _, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{AccountID: p.AccountID, IDs: jobIDs, View: "card", Limit: len(jobIDs)})
@@ -51,15 +67,11 @@ func (s *Server) memoryGraph(c *gin.Context) {
 	for _, job := range jobs {
 		nodes = append(nodes, gin.H{"id": "job:" + job.ID, "type": "job", "label": job.Company + " · " + job.Title, "company": job.Company, "status": job.Status, "ats": job.ATS})
 	}
-	if canReadPeople(p) {
-		for _, id := range personIDs {
-			person, err := s.DB.Person(c.Request.Context(), p.AccountID, id)
-			if err != nil {
-				continue
-			}
-			nodes = append(nodes, gin.H{"id": "person:" + person.ID, "type": "person", "label": person.Name, "company": person.Company, "title": person.Title})
-			if person.JobID != "" {
-				addEdge("person:"+person.ID, "job:"+person.JobID, "role")
+	for _, person := range people {
+		nodes = append(nodes, gin.H{"id": "person:" + person.ID, "type": "person", "label": person.Name, "company": person.Company, "title": person.Title})
+		for _, jobID := range append([]string{person.JobID}, person.OtherJobIDs...) {
+			if jobID != "" {
+				addEdge("person:"+person.ID, "job:"+jobID, "role")
 			}
 		}
 	}
