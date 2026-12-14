@@ -36,6 +36,7 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"The profile is the base and memory overrides the same field: how many, type, countries, time, counts, and values. " +
 	"Say the filled values. Ask only what is still open or what the human wants to change. " +
 	"A field they already named is locked. Then start. " +
+	"Manage saved boards with manage_board. Use list_job_tags with boards_only=true and list_jobs with board. Use update_person to link or unlink a job. " +
 	"Operate exclusively through these MCP tools."
 
 func (s *Server) flow() *agentflow.Flow {
@@ -587,6 +588,8 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		payload, err = s.toolRecall(c, grant, args)
 	case "write_memory":
 		payload, err = s.toolWriteMemory(c, grant, *session, args)
+	case "manage_board":
+		payload, err = s.toolManageBoard(c, grant, args)
 	case "list_job_tags":
 		var defs []store.TagDefinition
 		defs, err = s.DB.ListTagDefinitions(c.Request.Context(), grant.AccountID)
@@ -1095,6 +1098,16 @@ func (s *Server) toolListJobs(c *gin.Context, grant agentflow.Grant, args map[st
 		next = offset + len(jobs)
 	}
 	result := gin.H{"jobs": jobs, "matched": matched, "count": len(jobs), "limit": limit, "offset": offset, "next_offset": next}
+	if lane := strAny(args["lane"]); lane != "" {
+		role := map[string]string{"find": "discovery", "apply": "apply", "outreach": "outreach"}[lane]
+		next := map[string][]string{}
+		for _, job := range jobs {
+			if !job.Stopped {
+				next[job.Status] = nextStatuses(job.Status, role)
+			}
+		}
+		result["next_statuses"] = next
+	}
 	if board != "" {
 		result["board"] = board
 	}
@@ -1186,7 +1199,13 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 			if by != "company" && by != "user" {
 				return nil, errString("set rejection_by to company or user")
 			}
-			job.Rejection = mustJSON(gin.H{"by": by})
+			rejection := gin.H{"by": by}
+			for _, key := range []string{"company_remarks", "user_remarks"} {
+				if v, ok := args[key].(string); ok {
+					rejection[key] = v
+				}
+			}
+			job.Rejection = mustJSON(rejection)
 		}
 		job.Status = status
 	}
@@ -1300,12 +1319,27 @@ func advertisedTools(profile string) []gin.H {
 	for _, tool := range tools {
 		switch tool["name"] {
 		case "get_started", "identify", "route_ask", "report_capabilities", "set_session_lanes", "evaluate_lane",
-			"read_skill", "list_job_tags", "define_job_tag", "set_job_tags", "list_jobs", "get_job", "normalize_hit", "create_job", "update_job",
+			"read_skill", "manage_board", "list_job_tags", "define_job_tag", "set_job_tags", "list_jobs", "get_job", "normalize_hit", "create_job", "update_job",
 			"list_people", "get_person", "create_person", "update_person", "pause_job", "resume_job", "list_events":
 			out = append(out, tool)
 		}
 	}
 	return out
+}
+
+func personProps(update bool) gin.H {
+	props := gin.H{}
+	for _, key := range []string{"name", "title", "company", "email", "notes", "linkedin", "linkedin_url", "job_id"} {
+		props[key] = gin.H{"type": "string"}
+	}
+	props["other_job_ids"] = gin.H{"type": "array", "items": gin.H{"type": "string"}, "description": "Additional job links. Supplying this replaces the additional list."}
+	props["do_not_contact"] = gin.H{"type": "boolean"}
+	if update {
+		for _, key := range []string{"id", "link_job_id", "unlink_job_id"} {
+			props[key] = gin.H{"type": "string"}
+		}
+	}
+	return props
 }
 
 func toolCatalog() []gin.H {
@@ -1340,14 +1374,18 @@ func toolCatalog() []gin.H {
 		{"name": "write_memory", "description": "Write a key fact immediately. Importance 2–3 skips the write cap. title is 8–120 characters. pod defaults to this session's track.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string", "enum": []string{"working_note", "reminder", "fact", "portal_quirk", "blocker", "tool_failure", "company_note", "process_note", "person_hint", "search_coverage", "catalog_note", "candidate_constraint", "hub_note"}}, "body": gin.H{"type": "string"}, "pod": gin.H{"type": "string"}, "title": gin.H{"type": "string", "minLength": 8, "maxLength": 120}, "job_id": gin.H{"type": "string"}, "company": gin.H{"type": "string"}, "person_id": gin.H{"type": "string"}, "importance": gin.H{"type": "integer"}, "tags": gin.H{"type": "array", "items": gin.H{"type": "string"}}}, "kind", "body", "title")},
 		{"name": "delete_memory", "description": "Delete a memory item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "solidify_memory", "description": "Mark a memory item for solidify/playbook promotion.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
+		{"name": "manage_board", "description": "Create a named board with action=save. Filters combine with AND. Omit filters for pins only. Use replace=true to replace all existing rules. Pin or unpin one job with job_id without changing other tags. member reports whether automatic rules or pins still include the job.", "inputSchema": obj(gin.H{
+			"name": gin.H{"type": "string"}, "action": gin.H{"type": "string", "enum": []string{"save", "pin", "unpin"}},
+			"job_id": gin.H{"type": "string"}, "q": gin.H{"type": "string"}, "tag": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": statuses}, "stopped": gin.H{"type": "boolean"}, "replace": gin.H{"type": "boolean"},
+		}, "name", "action")},
 		{"name": "list_job_tags", "description": "List account tag definitions. Set boards_only=true for saved board names and rules.", "inputSchema": obj(gin.H{"boards_only": gin.H{"type": "boolean"}})},
 		{"name": "define_job_tag", "description": "Define an account tag and its fixed value type (find lane).", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}}, "name", "value_type")},
 		{"name": "set_job_tags", "description": "Replace a job's tags. Values may be null or match the definition type.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "tags": gin.H{"type": "array", "items": gin.H{"type": "object", "properties": gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}, "value": gin.H{}}, "required": []string{"name", "value_type"}}}}, "id", "lane", "tags")},
-		{"name": "list_jobs", "description": "List jobs. Use board for automatic matches plus manual tags (see list_job_tags). sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "board": gin.H{"type": "string", "description": "Exact saved name from list_job_tags. Extra filters narrow both automatic and pinned jobs."}, "q": gin.H{"type": "string", "description": "Literal text in company, title, location or notes"}, "stopped": gin.H{"type": "boolean"}, "apply_url": gin.H{"type": "string"}, "tag": gin.H{"type": "string", "description": "Filter by tag presence"}, "sort_tag": gin.H{"type": "string", "description": "Sort by this tag value, with missing values last"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
+		{"name": "list_jobs", "description": "List jobs. Pass lane to see next_statuses by current status. Use board for automatic matches plus manual tags (see list_job_tags). sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "board": gin.H{"type": "string", "description": "Exact saved name from list_job_tags. Extra filters narrow both automatic and pinned jobs."}, "q": gin.H{"type": "string", "description": "Literal text in company, title, location or notes"}, "stopped": gin.H{"type": "boolean"}, "apply_url": gin.H{"type": "string"}, "tag": gin.H{"type": "string", "description": "Filter by tag presence"}, "sort_tag": gin.H{"type": "string", "description": "Sort by this tag value, with missing values last"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "normalize_hit", "description": "Normalize one public job object into the shared hit. Pass the starter's source string and the raw object. Does not guess a publish time. Pass the returned create_job object to create_job with company and title.", "inputSchema": obj(gin.H{"source": gin.H{"type": "string"}, "raw": gin.H{"type": "object"}}, "source", "raw")},
 		{"name": "create_job", "description": "Create a discovered job. Find lane only. Write posted_at only when research.date_quality is employer_publish. Pass research and apply_packet on this call.", "inputSchema": obj(jobWriteProps(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}), "company", "title")},
-		{"name": "update_job", "description": "Preview with dry_run=true before changing status. Checks lane, pause and transition. Writes return verified_status. Rejection requires rejection_by.", "inputSchema": obj(jobWriteProps(gin.H{"dry_run": gin.H{"type": "boolean"}, "rejection_by": gin.H{"type": "string", "enum": []string{"company", "user"}}, "id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "proof": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}), "id")},
+		{"name": "update_job", "description": "Preview with dry_run=true before changing status. Checks lane, pause and transition. Writes return verified_status. Rejection requires rejection_by.", "inputSchema": obj(jobWriteProps(gin.H{"dry_run": gin.H{"type": "boolean"}, "company_remarks": gin.H{"type": "string"}, "user_remarks": gin.H{"type": "string"}, "rejection_by": gin.H{"type": "string", "enum": []string{"company", "user"}}, "id": gin.H{"type": "string"}, "lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "proof": gin.H{"type": "object"}, "outreach_packet": gin.H{"type": "object"}}), "id")},
 		{"name": "delete_job", "description": "Delete a job (admin).", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "stop_job", "description": "Stop a job with a reason.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "reason": gin.H{"type": "string"}}, "id")},
 		{"name": "pause_job", "description": "Pause (stop) a job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
@@ -1358,10 +1396,10 @@ func toolCatalog() []gin.H {
 		{"name": "queue_nack", "description": "Nack a claimed queue item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "queue_mine", "description": "List queue items claimed by this agent.", "inputSchema": obj(gin.H{})},
 		{"name": "queue_list", "description": "List open queue items.", "inputSchema": obj(gin.H{})},
-		{"name": "list_people", "description": "List people.", "inputSchema": obj(gin.H{"company": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}})},
-		{"name": "create_person", "description": "Create a person (outreach).", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "company": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}, "email": gin.H{"type": "string"}, "linkedin": gin.H{"type": "string"}, "title": gin.H{"type": "string"}}, "name")},
+		{"name": "list_people", "description": "Find outreach contacts by company or any linked job_id. Respect do_not_contact.", "inputSchema": obj(gin.H{"company": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}})},
+		{"name": "create_person", "description": "Create a shared outreach contact with a primary job_id, optional other_job_ids, profile, email, notes and contact preference.", "inputSchema": obj(personProps(false), "name")},
 		{"name": "get_person", "description": "Read one person.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
-		{"name": "update_person", "description": "Patch a person.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "email": gin.H{"type": "string"}, "linkedin": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "notes": gin.H{"type": "string"}}, "id")},
+		{"name": "update_person", "description": "Edit a shared contact. Use link_job_id or unlink_job_id to change one relationship. Use empty strings to clear fields. Omitted fields stay unchanged.", "inputSchema": obj(personProps(true), "id")},
 		{"name": "list_skills", "description": "List registry skills.", "inputSchema": obj(gin.H{"tag": gin.H{"type": "string"}, "scope": gin.H{"type": "string"}, "status": gin.H{"type": "string"}})},
 		{"name": "get_skill", "description": "Get one registry skill.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "list_mcps", "description": "List registry MCPs.", "inputSchema": obj(gin.H{})},

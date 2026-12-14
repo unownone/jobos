@@ -1,5 +1,9 @@
 # Contributing to the template
 
+## MCP support
+
+Every user-facing feature must be accessible through jobOS MCP unless the user explicitly requests an exception. Cover reads and writes, role checks, validation, and verification. Extend existing tools where practical. Update the advertised schemas, routing and relevant skills. Test the workflow through MCP, including the compact catalog when applicable.
+
 This repo is **jobOS**, a job harness — not a live job search. Keep PII and live ledgers out of public history.
 
 ## Change the process, then the skills

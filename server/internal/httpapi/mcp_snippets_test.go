@@ -3,6 +3,8 @@ package httpapi
 import (
 	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestBuildMCPClientSnippets(t *testing.T) {
@@ -66,6 +68,34 @@ func TestToolCatalogCoversParitySurface(t *testing.T) {
 	for _, name := range required {
 		if !names[name] {
 			t.Fatalf("missing tool %s", name)
+		}
+	}
+}
+
+func TestBoardSchemasInBothCatalogs(t *testing.T) {
+	required := map[string][]string{
+		"manage_board":  {"action", "name", "job_id", "q", "status", "tag", "stopped", "replace"},
+		"list_job_tags": {"boards_only"},
+		"list_jobs":     {"board", "lane", "status", "tag", "stopped", "q", "sort_tag"},
+		"update_job":    {"dry_run", "rejection_by", "company_remarks", "user_remarks"},
+		"create_person": {"job_id", "other_job_ids", "linkedin_url", "email", "do_not_contact", "notes"},
+		"update_person": {"link_job_id", "unlink_job_id", "job_id", "other_job_ids", "linkedin_url", "do_not_contact"},
+	}
+	for _, profile := range []string{"", "board"} {
+		catalog := map[string]gin.H{}
+		for _, tool := range advertisedTools(profile) {
+			catalog[tool["name"].(string)] = tool["inputSchema"].(gin.H)
+		}
+		for name, fields := range required {
+			if catalog[name] == nil {
+				t.Fatalf("catalog %q missing %s", profile, name)
+			}
+			props := catalog[name]["properties"].(gin.H)
+			for _, field := range fields {
+				if props[field] == nil {
+					t.Errorf("catalog %q missing %s.%s", profile, name, field)
+				}
+			}
 		}
 	}
 }

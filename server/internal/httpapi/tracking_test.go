@@ -127,7 +127,7 @@ func runBoardFlow(t *testing.T, db store.Store) {
 	create("/api/job-tags", `{"name":"ordinary","value_type":"string"}`)
 	for _, skill := range []string{"job-discovery", "job-apply", "job-outreach"} {
 		text := call(11, "read_skill", `{"skill":"`+skill+`"}`)
-		if !strings.Contains(text, "boards_only") || !strings.Contains(text, "list_jobs") {
+		if !strings.Contains(text, "boards_only") || !strings.Contains(text, "list_jobs") || !strings.Contains(text, "manage_board") || (skill == "job-outreach" && !strings.Contains(text, "link_job_id")) {
 			t.Fatal(text)
 		}
 	}
@@ -181,6 +181,7 @@ func runBoardFlow(t *testing.T, db store.Store) {
 		t.Fatal(saved)
 	}
 	check("Open%20Source", 1)
+	runMCPBoardWrites(t, base, access, session)
 }
 
 func TestBoardCatalog(t *testing.T) {
@@ -192,7 +193,83 @@ func TestBoardCatalog(t *testing.T) {
 	for _, tool := range tools {
 		names[tool["name"]] = true
 	}
-	if !names["read_skill"] || !names["update_job"] || !names["list_people"] || names["vacuum"] {
+	if !names["manage_board"] || !names["read_skill"] || !names["update_job"] || !names["list_people"] || names["vacuum"] {
 		t.Fatal(names)
+	}
+}
+
+// Every action after onboarding and OAuth goes through the advertised MCP tools.
+func runMCPBoardWrites(t *testing.T, base, access, session string) {
+	t.Helper()
+	id := 40
+	call := func(name, args string) string {
+		id++
+		return mcpToolText(t, base, access, session, id, name, args)
+	}
+	reject := func(name, args string) {
+		id++
+		if text, failed := mcpToolResult(t, base, access, session, id, name, args); !failed {
+			t.Fatalf("accepted %s %s: %s", name, args, text)
+		}
+	}
+	call("create_job", `{"id":"three","company":"Cedar","title":"Designer"}`)
+	call("manage_board", `{"action":"save","name":"Design","q":"Cedar","status":"discovered","stopped":false}`)
+	call("manage_board", `{"action":"save","name":"Manual"}`)
+	reject("manage_board", `{"action":"save","name":"Design"}`)
+	reject("manage_board", `{"action":"pin","name":"ordinary","job_id":"three"}`)
+	call("manage_board", `{"action":"pin","name":"Manual","job_id":"three"}`)
+	call("manage_board", `{"action":"pin","name":"Design","job_id":"three"}`)
+	verifyPin := func(name string, want bool) {
+		raw := call("manage_board", fmt.Sprintf(`{"action":"unpin","name":%q,"job_id":"three"}`, name))
+		var result struct {
+			Member *bool
+			Pinned bool
+		}
+		if err := json.Unmarshal([]byte(raw), &result); err != nil || result.Member == nil || *result.Member != want || result.Pinned {
+			t.Fatal(raw)
+		}
+	}
+	verifyPin("Design", true)
+	raw := call("list_jobs", `{"board":"Manual","lane":"find"}`)
+	if !strings.Contains(raw, "Cedar") || !strings.Contains(raw, "shortlisted") {
+		t.Fatal(raw)
+	}
+	verifyPin("Manual", false)
+	call("manage_board", `{"action":"save","name":"Design","replace":true,"tag":"B"}`)
+	raw = call("list_jobs", `{"board":"Design"}`)
+	if strings.Contains(raw, "Cedar") || !strings.Contains(raw, "Beta") {
+		t.Fatal(raw)
+	}
+	raw = call("create_person", `{"name":"Sam","job_id":"three","other_job_ids":["one"],"do_not_contact":true,"linkedin_url":"https://example.org/sam","notes":"shared"}`)
+	var result struct{ Person store.Person }
+	if err := json.Unmarshal([]byte(raw), &result); err != nil || result.Person.ID == "" || !result.Person.DoNotContact || result.Person.LinkedinURL == "" {
+		t.Fatal(raw)
+	}
+	prefix := `{"id":"` + result.Person.ID + `",`
+	reject("update_person", prefix+`"link_job_id":"missing"}`)
+	call("update_person", prefix+`"link_job_id":"two"}`)
+	call("update_person", prefix+`"link_job_id":"two"}`)
+	raw = call("update_person", prefix+`"unlink_job_id":"three","notes":"","company":"Blue"}`)
+	var edit struct{ Person store.Person }
+	if err := json.Unmarshal([]byte(raw), &edit); err != nil || edit.Person.JobID != "one" || len(edit.Person.OtherJobIDs) != 1 || edit.Person.OtherJobIDs[0] != "two" || !edit.Person.DoNotContact || edit.Person.Notes != "" {
+		t.Fatal(raw)
+	}
+	if strings.Contains(call("list_people", `{"job_id":"three"}`), "Sam") || !strings.Contains(call("list_people", `{"job_id":"two"}`), "Sam") {
+		t.Fatal("wrong job links")
+	}
+	call("update_job", `{"id":"three","lane":"find","status":"rejected","rejection_by":"user","user_remarks":"commute too long"}`)
+	if raw := call("get_job", `{"id":"three"}`); !strings.Contains(raw, "commute too long") {
+		t.Fatal(raw)
+	}
+}
+
+func TestEditLinks(t *testing.T) {
+	original := store.Person{JobID: "a", OtherJobIDs: []string{"b", "c"}}
+	p := original
+	if err := editLinks(&p, map[string]any{"unlink_job_id": "b"}); err != nil || p.OtherJobIDs[0] != "c" || original.OtherJobIDs[0] != "b" {
+		t.Fatal(p, err)
+	}
+	if err := editLinks(&p, map[string]any{"link_job_id": "b", "other_job_ids": []string{}}); err == nil {
+		t.Fatal("accepted conflicting link operations")
 	}
 }
