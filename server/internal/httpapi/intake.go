@@ -37,10 +37,16 @@ func (s *Server) huntIntake(c *gin.Context, accountID, role, lane string) string
 func (s *Server) withIntake(c *gin.Context, grant agentflow.Grant, role, lane, body string) (intake, wrapped string) {
 	intake = s.huntIntake(c, grant.AccountID, role, lane)
 	// Include the lookup contract even for existing registry copies of lane skills.
-	switch agentflow.NormalizeLane(firstText(role, lane)) {
-	case "find", "apply", "outreach":
+	skillLane := agentflow.NormalizeLane(firstText(role, lane))
+	if skillLane != "" {
 		if !strings.Contains(body, "boards_only") {
 			intake += "\n\n" + boardLookup
+		}
+		if !strings.Contains(body, "manage_board") {
+			intake += "\nUse manage_board with name and action=save for saved filters or action=pin/unpin with job_id. Check member after a pin change."
+		}
+		if skillLane == "outreach" && !strings.Contains(body, "link_job_id") {
+			intake += "\nLook up contacts with list_people. Use update_person with link_job_id or unlink_job_id. Never contact a person marked do_not_contact."
 		}
 	}
 	body = strings.TrimSpace(body)

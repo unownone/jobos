@@ -1371,28 +1371,9 @@ func (s *Server) patchPerson(c *gin.Context) {
 	if err := c.BindJSON(&body); err != nil {
 		return
 	}
-	if v := str(body, "name"); v != "" {
-		person.Name = v
-	}
-	for key, target := range map[string]*string{"title": &person.Title, "company": &person.Company, "email": &person.Email, "notes": &person.Notes, "linkedin_url": &person.LinkedinURL, "job_id": &person.JobID} {
-		if v, ok := body[key].(string); ok {
-			*target = strings.TrimSpace(v)
-		}
-	}
-	if ids, ok := body["other_job_ids"]; ok {
-		raw, _ := json.Marshal(ids)
-		person.OtherJobIDs = nil
-		if json.Unmarshal(raw, &person.OtherJobIDs) != nil {
-			fail(c, 422, "invalid job links")
-			return
-		}
-	}
-	if !s.validLinks(c, p.AccountID, person) {
-		fail(c, 422, "invalid or duplicate job link")
+	if err := s.patchContact(c, &person, body); err != nil {
+		fail(c, 422, err.Error())
 		return
-	}
-	if b, ok := body["do_not_contact"].(bool); ok {
-		person.DoNotContact = b
 	}
 	person.UpdatedAt = now()
 	if err := s.DB.SavePerson(c.Request.Context(), person); err != nil {

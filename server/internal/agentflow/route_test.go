@@ -311,3 +311,12 @@ func TestNamedBoardLookup(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestTrackingCommands(t *testing.T) {
+	for ask, tool := range map[string]string{"create an A-List board": "manage_board", "pin job 3 to my board": "manage_board", "link this person to job 3": "update_person", "list contacts": "list_people"} {
+		d := RouteAsk(ask)
+		if !d.Specific || d.EnterLoop || !strings.Contains(d.Instruction, tool) {
+			t.Fatal(ask, d)
+		}
+	}
+}

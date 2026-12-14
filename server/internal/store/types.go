@@ -388,6 +388,7 @@ type Store interface {
 
 	ListTagDefinitions(ctx context.Context, account string) ([]TagDefinition, error)
 	SaveTagDefinition(ctx context.Context, account string, d TagDefinition) error
+	SetBoardPin(ctx context.Context, account, id, name string, pinned bool) error
 	SetJobTags(ctx context.Context, account, id string, tags []JobTag) error
 	SaveJob(ctx context.Context, j Job) error
 	Job(ctx context.Context, accountID, id string) (Job, error)

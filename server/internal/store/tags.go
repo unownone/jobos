@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type TagDefinition struct {
@@ -241,4 +242,72 @@ func tagSortLess(a, b Job, name string, asc bool) bool {
 		return cmp < 0
 	}
 	return cmp > 0
+}
+
+// SetBoardPin changes one membership without replacing unrelated tags.
+func (m *Memory) SetBoardPin(_ context.Context, account, id, name string, pinned bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.tagDefs[jobKey(account, name)]
+	if d.Board == nil {
+		return ErrBoardNotFound
+	}
+	key := jobKey(account, id)
+	j, ok := m.jobs[key]
+	if !ok {
+		return ErrNotFound
+	}
+	if j.Stopped {
+		return errors.New("job is paused")
+	}
+	tags := make([]JobTag, 0, len(j.Tags)+1)
+	for _, t := range j.Tags {
+		if t.Name != name {
+			tags = append(tags, t)
+		} else if pinned {
+			return nil
+		}
+	}
+	if pinned {
+		tags = append(tags, JobTag{Name: name, ValueType: d.ValueType})
+	}
+	j.Tags = tags
+	m.jobs[key] = j
+	return nil
+}
+
+func (p *Postgres) SetBoardPin(ctx context.Context, account, id, name string, pinned bool) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var stopped bool
+	err = tx.QueryRow(ctx, `SELECT stopped FROM jobs WHERE account_id=$1 AND id=$2 FOR UPDATE`, account, id).Scan(&stopped)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if stopped {
+		return errors.New("job is paused")
+	}
+	var kind string
+	err = tx.QueryRow(ctx, `SELECT value_type FROM job_tag_definitions WHERE account_id=$1 AND name=$2 AND board IS NOT NULL`, account, name).Scan(&kind)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrBoardNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if pinned {
+		_, err = tx.Exec(ctx, `INSERT INTO job_tags(account_id,job_id,name,value_type) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, account, id, name, kind)
+	} else {
+		_, err = tx.Exec(ctx, `DELETE FROM job_tags WHERE account_id=$1 AND job_id=$2 AND name=$3`, account, id, name)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

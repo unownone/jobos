@@ -227,3 +227,21 @@ Discovery, apply and outreach skills explain how to retrieve saved boards. For e
 1. Call `list_job_tags` with `{"boards_only":true}` to see names and criteria for this account. Copy the exact name, including case.
 2. Call `list_jobs` with `{"board":"Open Source","stopped":false,"limit":10}`. Use `q` for a literal, case-insensitive search across company, title, location and notes. Additional filters narrow both pinned and automatically matched jobs.
 3. Keep the same arguments and pass the returned `next_offset` as `offset` until it is zero. The result echoes the board name and the total matched count. A valid empty board returns zero matches. An unknown board produces an error. Check the names before retrying.
+
+### Editing boards and contacts through MCP
+
+The full catalog and `/mcp?tools=board` expose the same board operations. After a server upgrade, refresh the client's tool catalog. Check that `tools/list` advertises `manage_board` and that `list_jobs` includes `board`.
+
+| Tool | Example arguments |
+| --- | --- |
+| `manage_board` | `{"action":"save","name":"Open Source","tag":"oss","stopped":false}` |
+| `manage_board` | `{"action":"pin","name":"Open Source","job_id":"j1"}` |
+| `manage_board` | `{"action":"unpin","name":"Open Source","job_id":"j1"}` |
+| `list_jobs` | `{"board":"Open Source","lane":"find"}` |
+| `create_person` | `{"name":"Sam","job_id":"j1","other_job_ids":["j2"],"do_not_contact":true}` |
+| `update_person` | `{"id":"p1","link_job_id":"j3"}` |
+| `update_person` | `{"id":"p1","unlink_job_id":"j1"}` |
+
+Use existing tag and job IDs. Omit filters to create a manual board. To replace saved rules, send all desired criteria and `replace:true`. A pin change leaves other tags intact. The response distinguishes the manual `pinned` flag from current `member` status. Pass a lane to `list_jobs` for the allowed next statuses. Use `update_job` with `dry_run:true` to check a specific transition.
+
+Contact edits apply across linked jobs. Use `linkedin_url` for profiles. Clear optional text with an empty string. The contact preference applies to the whole person.
