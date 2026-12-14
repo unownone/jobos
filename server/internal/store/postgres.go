@@ -1082,7 +1082,13 @@ func (p *Postgres) AccountCounts(ctx context.Context, accountID string) (Account
 }
 
 func (p *Postgres) AddEvent(ctx context.Context, e Event) (Event, error) {
-	err := p.pool.QueryRow(ctx, `
+	return insertEvent(ctx, p.pool, e)
+}
+
+func insertEvent(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, e Event) (Event, error) {
+	err := db.QueryRow(ctx, `
 		INSERT INTO events (account_id, ts, job_id, actor_role, actor, action, from_status, to_status, note, fields_json)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
 		e.AccountID, e.TS, e.JobID, e.ActorRole, e.Actor, e.Action, e.FromStatus, e.ToStatus, e.Note, rawOr(e.Fields, "{}")).Scan(&e.ID)

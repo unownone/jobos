@@ -74,6 +74,7 @@ func TestIsolatedPostgresReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	replay(t, db)
+	checkEvents(t, db)
 	a := newID("fixture_")
 	j := store.Job{AccountID: a, Company: "Synthetic", ReqID: "123", Title: "Engineer", ID: "1", Status: "apply_ready", UpdatedAt: "v1"}
 	if err = db.SaveJob(ctx, j); err != nil {
@@ -551,5 +552,70 @@ func TestBoundedBackoff(t *testing.T) {
 	}
 	if r["state"] != "blocked" {
 		t.Fatal("retry budget exceeded")
+	}
+}
+
+func TestPartitionCompletion(t *testing.T) {
+	for _, stage := range []string{"discovered", "enriching"} {
+		t.Run(stage, func(t *testing.T) {
+			db := store.NewMemory()
+			call := func(op string, c command) gin.H {
+				t.Helper()
+				result, err := workflow(context.Background(), db, "test", "worker", op, c, clock)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			id := call("start_run", command{Key: "start", Target: 1, Brief: filter, Sources: []string{"A", "B"}})["run_id"].(string)
+			for _, src := range []string{"A", "B"} {
+				call("claim_partition", command{Key: src, RunID: id, Source: src, Worker: src})
+			}
+			a := command{Key: "stage", RunID: id, Source: "A", Epoch: 1, Records: []evidence{sample(1)}, Stage: stage, Done: true}
+			call("checkpoint_run", a)
+			call("checkpoint_run", command{Key: "finish B", RunID: id, Source: "B", Epoch: 1, Done: true})
+			state := call("get_run", command{RunID: id})
+			parts := state["partitions"].(map[string]*partition)
+			if parts["A"].Done || !parts["B"].Done || state["remaining"] != 1 {
+				t.Fatalf("A done=%v, B done=%v", parts["A"].Done, parts["B"].Done)
+			}
+			a.Stage = ""
+			a.Key = "review"
+			if call("checkpoint_run", a)["review_complete"] != true {
+				t.Fatal("review still pending")
+			}
+		})
+	}
+}
+
+func TestCheckpointEvents(t *testing.T) { checkEvents(t, store.NewMemory()) }
+func checkEvents(t *testing.T, db store.Store) {
+	ctx := context.Background()
+	a := newID("events_")
+	call := func(op string, c command) gin.H {
+		t.Helper()
+		result, err := workflow(ctx, db, a, "reviewer", op, c, clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	id := call("start_run", command{Key: "start", Target: 1, Brief: filter, Sources: []string{"A"}})["run_id"].(string)
+	call("claim_partition", command{Key: "claim", RunID: id, Source: "A", Worker: "A"})
+	batch := command{Key: "stage", RunID: id, Source: "A", Epoch: 1, Records: []evidence{sample(1)}, Stage: "discovered"}
+	job := call("checkpoint_run", batch)["pending_ids"].([]string)[0]
+	call("checkpoint_run", batch)
+	batch.Stage = ""
+	batch.Key = "review"
+	batch.Done = true
+	call("checkpoint_run", batch)
+	call("checkpoint_run", batch)
+	events, err := db.ListEvents(ctx, a, job, 10)
+	if err != nil || len(events) != 2 {
+		t.Fatalf("wanted two job events, got %v, err %v", events, err)
+	}
+	patch, create := events[0], events[1]
+	if create.Action != "create" || create.FromStatus != "" || create.ToStatus != "discovered" || patch.Action != "patch" || patch.FromStatus != "discovered" || patch.ToStatus != "apply_ready" || patch.Actor != "reviewer" {
+		t.Fatal(events)
 	}
 }

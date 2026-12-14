@@ -33,12 +33,27 @@ type run struct {
 	Events []string              `json:"events"`
 }
 
+func (r *run) pending(d decision) bool {
+	return d.Version != len(r.Briefs) || d.Status == "discovered" || d.Status == "enriching"
+}
+
+// Only the source owning an unfinished decision must remain claimable.
+func (r *run) hasPending(source string) bool {
+	for _, history := range r.Rows {
+		d := history[len(history)-1]
+		if d.Evidence.Source == source && r.pending(d) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *run) summary(t time.Time) gin.H {
 	counts := map[string]int{"leads_seen": r.Seen, "unique_saved": len(r.Rows), "duplicates": r.Seen - len(r.Rows), "reviewed": 0, "apply_ready": 0, "conditional": 0, "skipped": 0, "pending": 0}
 	pending := []string{}
 	for id, ds := range r.Rows {
 		d := ds[len(ds)-1]
-		if d.Version != len(r.Briefs) || d.Status == "discovered" || d.Status == "enriching" {
+		if r.pending(d) {
 			pending = append(pending, id)
 			continue
 		}
@@ -71,7 +86,7 @@ func (r *run) release() {
 		p.Until = time.Time{}
 	}
 }
-func (w *workspace) runCommand(op, account, actor string, in command, jobs map[string]store.Job, t time.Time) (gin.H, []store.Job, error) {
+func (w *workspace) runCommand(op, account, actor string, in command, jobs map[string]store.Job, t time.Time) (gin.H, []store.WorkflowMutation, error) {
 	if op == "list_runs" {
 		list := []gin.H{}
 		for _, r := range w.Runs {
@@ -109,7 +124,7 @@ func (w *workspace) runCommand(op, account, actor string, in command, jobs map[s
 	if r.State == "cancelled" || r.State == "finished" && op != "revise_run" {
 		return nil, nil, errString("terminal run")
 	}
-	var dirty []store.Job
+	var dirty []store.WorkflowMutation
 	p := r.Parts[in.Source]
 	switch op {
 	case "pause_run", "cancel_run", "revise_run", "resume_run":
@@ -239,6 +254,7 @@ func (w *workspace) runCommand(op, account, actor string, in command, jobs map[s
 					if e.Quality == "original" {
 						j.PostedAt = e.Published
 					}
+					from := j.Status
 					j.Status = status
 					j.UpdatedAt = t.Format(time.RFC3339Nano)
 					if e.Apply != "" {
@@ -248,7 +264,12 @@ func (w *workspace) runCommand(op, account, actor string, in command, jobs map[s
 						j.ReqID = e.Req
 					}
 					jobs[j.ID] = j
-					dirty = append(dirty, j)
+					action := "patch"
+					if !found {
+						action = "create"
+					}
+					event := store.Event{AccountID: account, JobID: j.ID, TS: j.UpdatedAt, ActorRole: "discovery", Actor: actor, Action: action, FromStatus: from, ToStatus: j.Status, Fields: mustJSON(gin.H{"run_id": r.ID, "source": in.Source, "version": len(r.Briefs), "reason": reason})}
+					dirty = append(dirty, store.WorkflowMutation{Job: j, Event: event})
 				}
 			}
 			p.Attempts = 0
@@ -256,23 +277,18 @@ func (w *workspace) runCommand(op, account, actor string, in command, jobs map[s
 			if in.Cursor != "" {
 				p.Cursor = in.Cursor
 			}
-			if in.Done {
+			if in.Done && !r.hasPending(in.Source) {
 				p.Done = true
 				p.Until = time.Time{}
 				summary := r.summary(t)
-				if summary["remaining"] == 0 {
-					if summary["counts"].(map[string]int)["pending"] > 0 {
-						p.Done = false
-						p.Until = t.Add(2 * time.Minute)
-					} else {
-						r.State = "finished"
-						r.Reason = "queue_reviewed"
-						if in.Exhausted {
-							r.Reason = "sources_exhausted"
-						}
-						if summary["target_met"] == true {
-							r.Reason = "target_met"
-						}
+				if summary["remaining"] == 0 && summary["counts"].(map[string]int)["pending"] == 0 {
+					r.State = "finished"
+					r.Reason = "queue_reviewed"
+					if in.Exhausted {
+						r.Reason = "sources_exhausted"
+					}
+					if summary["target_met"] == true {
+						r.Reason = "target_met"
 					}
 				}
 			}

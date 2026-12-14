@@ -19,7 +19,17 @@ func newDelta() *BoardDelta {
 	return &BoardDelta{Definitions: map[string]TagDefinition{}, Pins: map[string]map[string]bool{}}
 }
 
-type WorkflowChange func([]byte, map[string]Job, *BoardDelta) ([]byte, []Job, error)
+// WorkflowMutation keeps the job and its Hub history in one commit.
+type WorkflowMutation struct {
+	Job   Job
+	Event Event
+}
+
+func (m WorkflowMutation) validFor(account string) bool {
+	return m.Job.AccountID == account && m.Event.AccountID == account && m.Event.JobID == m.Job.ID && m.Event.ToStatus == m.Job.Status
+}
+
+type WorkflowChange func([]byte, map[string]Job, *BoardDelta) ([]byte, []WorkflowMutation, error)
 
 func (m *Memory) Workflow(_ context.Context, a string, write, load bool, fn WorkflowChange) error {
 	m.mu.Lock()
@@ -44,8 +54,8 @@ func (m *Memory) Workflow(_ context.Context, a string, write, load bool, fn Work
 	if err != nil || !write {
 		return err
 	}
-	for _, j := range dirty {
-		if j.AccountID != a {
+	for _, change := range dirty {
+		if !change.validFor(a) {
 			return ErrNotFound
 		}
 	}
@@ -73,8 +83,9 @@ func (m *Memory) Workflow(_ context.Context, a string, write, load bool, fn Work
 		m.jobs[key] = j
 	}
 	m.workflows[a] = data
-	for _, j := range dirty {
-		m.jobs[jobKey(a, j.ID)] = j
+	for _, change := range dirty {
+		m.jobs[jobKey(a, change.Job.ID)] = change.Job
+		m.addEventLocked(change.Event)
 	}
 	return nil
 }
@@ -143,11 +154,14 @@ func (p *Postgres) Workflow(ctx context.Context, a string, write, load bool, fn 
 	if err != nil || !write {
 		return err
 	}
-	for _, j := range dirty {
-		if j.AccountID != a {
+	for _, change := range dirty {
+		if !change.validFor(a) {
 			return ErrNotFound
 		}
-		if err = saveJob(ctx, tx, j); err != nil {
+		if err = saveJob(ctx, tx, change.Job); err != nil {
+			return err
+		}
+		if _, err = insertEvent(ctx, tx, change.Event); err != nil {
 			return err
 		}
 	}

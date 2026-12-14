@@ -70,7 +70,7 @@ func workflow(ctx context.Context, db store.Store, a, actor, op string, in comma
 	}
 	var res gin.H
 	load := op == "checkpoint_run" || strings.Contains(op, "board")
-	err := db.Workflow(ctx, a, write, load, func(raw []byte, jobs map[string]store.Job, delta *store.BoardDelta) ([]byte, []store.Job, error) {
+	err := db.Workflow(ctx, a, write, load, func(raw []byte, jobs map[string]store.Job, delta *store.BoardDelta) ([]byte, []store.WorkflowMutation, error) {
 		w, err := readWorkspace(raw)
 		if err != nil {
 			return nil, nil, err
@@ -88,7 +88,7 @@ func workflow(ctx context.Context, db store.Store, a, actor, op string, in comma
 			}
 			return raw, nil, nil
 		}
-		var dirty []store.Job
+		var dirty []store.WorkflowMutation
 		if strings.Contains(op, "board") {
 			res, err = w.boardCommand(op, in, jobs, delta)
 		} else {

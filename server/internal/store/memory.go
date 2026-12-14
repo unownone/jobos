@@ -603,10 +603,14 @@ func (m *Memory) AccountCounts(_ context.Context, accountID string) (AccountCoun
 func (m *Memory) AddEvent(_ context.Context, e Event) (Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.addEventLocked(e), nil
+}
+
+func (m *Memory) addEventLocked(e Event) Event {
 	m.eventSeq++
 	e.ID = m.eventSeq
 	m.events = append(m.events, e)
-	return e, nil
+	return e
 }
 
 func (m *Memory) ListEvents(_ context.Context, accountID, jobID string, limit int) ([]Event, error) {

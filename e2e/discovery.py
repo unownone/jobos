@@ -58,7 +58,7 @@ try:
                      fit="no" if 35<=i<168 or i>=190 else "verified",pay_status="unpublished")
                 for i in range(243)]
         post("checkpoint_run",operation_key="first",records=rows[:168],epoch=1,**owner)
-        post("checkpoint_run",operation_key="stage",records=rows[168:],stage="discovered",epoch=1,**owner)
+        staged = post("checkpoint_run",operation_key="stage",records=rows[168:],stage="discovered",epoch=1,**owner)
         page = ctx.new_page()
         page.goto("/board")
         panel = page.get_by_role("region",name="Discovery and boards")
@@ -83,6 +83,16 @@ try:
             with page.expect_response(lambda r: "/api/jobs?" in r.url and "board=" in r.url) as response:
                 page.get_by_role("combobox",name="Board",exact=True).select_option(label=name)
             assert response.value.json()["matched"]==81
+        job_id = staged["pending_ids"][0]
+        events = api.get("/api/events", params={"job_id": job_id}).json()["events"]
+        assert [e["action"] for e in events] == ["patch", "create"]
+        assert events[0]["from_status"] == events[1]["to_status"] == "discovered"
+        assert events[0]["to_status"] == api.get("/api/jobs/"+job_id).json()["job"]["status"]
+        # A real SSE update must reload the currently selected native board.
+        with page.expect_response(lambda r: "/api/jobs?" in r.url) as refreshed:
+            assert api.patch("/api/jobs/"+job_id, headers=headers, data={"notes":"Synthetic refresh"}).ok
+        assert "board=Normal" in refreshed.value.url
+        assert refreshed.value.json()["matched"] == 81
         assert api.get("/api/jobs").json()["matched"]==243
         print("PASS 243 reviewed, 26/100, 31 conditional, 186 skipped, three boards of 81")
         browser.close()
