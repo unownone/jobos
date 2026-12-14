@@ -5,13 +5,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
 func onboardClient(t *testing.T) (*http.Client, string, string) {
 	t.Helper()
-	ts := testServer(t)
+	return onboardServer(t, testServer(t))
+}
+
+func onboardServer(t *testing.T, ts *httptest.Server) (*http.Client, string, string) {
+	t.Helper()
 	t.Cleanup(ts.Close)
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}

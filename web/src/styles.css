@@ -1828,3 +1828,11 @@ button.is-pending,
   .profile-sections { grid-template-columns: 1fr 1fr; }
   .profile-sections .profile-section:last-child { grid-column: 1 / -1; }
 }
+
+.tracking { display: grid; gap: .65rem; padding: 1rem; }
+.tracking summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.tracking select, .tracking input { max-width: 100%; }
+.contacts, .contacts form { display: grid; gap: .6rem; min-width: 15rem; white-space: normal; overflow-wrap: anywhere; }
+.contacts select { max-width: 17rem; }
+.contacts button { padding: .3rem .55rem; }
+.contacts input[type=checkbox] { width: auto; }

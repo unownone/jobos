@@ -299,3 +299,15 @@ func assertEnterInstruction(t *testing.T, text string, got AskDecision) {
 		t.Fatal(got.Instruction)
 	}
 }
+
+func TestNamedBoardLookup(t *testing.T) {
+	for _, ask := range []string{"show my A-List board", "fetch the Open Source board", "list boards", "get jobs from my outreach board"} {
+		d := RouteAsk(ask)
+		if !d.Specific || d.EnterLoop || d.AskUser || !strings.Contains(d.Instruction, "boards_only") || !strings.Contains(d.Instruction, "list_jobs") {
+			t.Fatalf("%q: %+v", ask, d)
+		}
+	}
+	if d := RouteAsk("don't fetch my A-List board"); d.Specific || d.EnterLoop {
+		t.Fatal(d)
+	}
+}

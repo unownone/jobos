@@ -330,6 +330,9 @@ func (s *Server) toolCreatePerson(c *gin.Context, grant agentflow.Grant, args ma
 		LinkedinURL: strAny(args["linkedin"]), Notes: strAny(args["notes"]),
 		Touches: []byte("[]"), CreatedAt: now(), UpdatedAt: now(),
 	}
+	if !s.validLinks(c, p.AccountID, person) {
+		return nil, errString("unknown job_id")
+	}
 	if err := s.DB.SavePerson(c.Request.Context(), person); err != nil {
 		return nil, err
 	}

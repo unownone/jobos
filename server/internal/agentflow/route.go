@@ -73,6 +73,7 @@ type UseSkill struct {
 }
 
 var (
+	boardRead   = regexp.MustCompile(`\b(?:show|list|read|fetch|open|get)\b.{0,80}\bboards?\b`)
 	specificCmd = regexp.MustCompile(`\b(?:update|patch|delete|pause|resume|stop|show|list|read|export|import)\b.{0,40}\b(?:jobs?|skills?|mcp|memory|candidate|resume|invites?)\b`)
 	specificGet = regexp.MustCompile(`\bget\s+(?:jobs?|skills?|mcp|resume|candidate)\b`)
 	negWord     = regexp.MustCompile(`\b(?:don t|dont|do not|never|stop)\b`)
@@ -118,6 +119,9 @@ func RouteAsk(text string) AskDecision {
 				Instruction: "The human forbade the action. The agent must not call the tool.",
 			}
 		}
+		if boardRead.MatchString(norm) {
+			return AskDecision{Specific: true, SkillsNow: []string{}, SkillsLater: []string{}, MCPs: []MCPNeed{}, Instruction: "Use list_job_tags with boards_only=true, then list_jobs with the exact board name for its jobs. Do not start a loop."}
+		}
 		return AskDecision{
 			Specific:    true,
 			SkillsNow:   []string{},
@@ -140,7 +144,7 @@ func RouteAsk(text string) AskDecision {
 // is a denial, not an instruction to call the tool.
 func classifySpecific(text string) (forbidden, specific bool) {
 	var spans [][]int
-	for _, re := range []*regexp.Regexp{specificCmd, specificGet} {
+	for _, re := range []*regexp.Regexp{specificCmd, specificGet, boardRead} {
 		spans = append(spans, re.FindAllStringIndex(text, -1)...)
 	}
 	if len(spans) == 0 {

@@ -12,8 +12,9 @@ import (
 )
 
 type TagDefinition struct {
-	Name      string `json:"name"`
-	ValueType string `json:"value_type"`
+	Board     *BoardRules `json:"board,omitempty"`
+	Name      string      `json:"name"`
+	ValueType string      `json:"value_type"`
 }
 type JobTag struct {
 	Name      string `json:"name"`
@@ -70,6 +71,9 @@ func (m *Memory) SaveTagDefinition(_ context.Context, account string, d TagDefin
 	if old, ok := m.tagDefs[key]; ok && old.ValueType != d.ValueType {
 		return ErrConflict
 	}
+	if d.Board == nil {
+		d.Board = m.tagDefs[key].Board
+	}
 	m.tagDefs[key] = d
 	return nil
 }
@@ -101,7 +105,7 @@ func (m *Memory) SetJobTags(_ context.Context, account, id string, tags []JobTag
 }
 
 func (p *Postgres) ListTagDefinitions(ctx context.Context, account string) ([]TagDefinition, error) {
-	rows, err := p.pool.Query(ctx, `SELECT name,value_type FROM job_tag_definitions WHERE account_id=$1 ORDER BY name`, account)
+	rows, err := p.pool.Query(ctx, `SELECT name,value_type,board FROM job_tag_definitions WHERE account_id=$1 ORDER BY name`, account)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +113,7 @@ func (p *Postgres) ListTagDefinitions(ctx context.Context, account string) ([]Ta
 	var out []TagDefinition
 	for rows.Next() {
 		var d TagDefinition
-		if err = rows.Scan(&d.Name, &d.ValueType); err != nil {
+		if err = rows.Scan(&d.Name, &d.ValueType, &d.Board); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -117,7 +121,17 @@ func (p *Postgres) ListTagDefinitions(ctx context.Context, account string) ([]Ta
 	return out, rows.Err()
 }
 func (p *Postgres) SaveTagDefinition(ctx context.Context, account string, d TagDefinition) error {
-	res, err := p.pool.Exec(ctx, `INSERT INTO job_tag_definitions(account_id,name,value_type) VALUES($1,$2,$3) ON CONFLICT(account_id,name) DO UPDATE SET name=excluded.name WHERE job_tag_definitions.value_type=excluded.value_type`, account, d.Name, d.ValueType)
+	// Simple protocol has no parameter OIDs. Encode the JSON explicitly and
+	// preserve SQL NULL for ordinary tags.
+	var board any
+	if d.Board != nil {
+		raw, err := json.Marshal(d.Board)
+		if err != nil {
+			return err
+		}
+		board = string(raw)
+	}
+	res, err := p.pool.Exec(ctx, `INSERT INTO job_tag_definitions(account_id,name,value_type,board) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(account_id,name) DO UPDATE SET board=COALESCE(excluded.board,job_tag_definitions.board) WHERE job_tag_definitions.value_type=excluded.value_type`, account, d.Name, d.ValueType, board)
 	if err != nil {
 		return err
 	}

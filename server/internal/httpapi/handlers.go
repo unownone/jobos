@@ -15,12 +15,18 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/unownone/jobos/server/internal/agentflow"
 	"github.com/unownone/jobos/server/internal/store"
 )
 
 func (s *Server) listJobs(c *gin.Context) {
 	p := principalFrom(c)
 	f := store.JobFilter{AccountID: p.AccountID, Status: c.Query("status"), Q: c.Query("q"), Location: c.Query("location"), ApplyKind: c.Query("apply_kind"), Remote: c.Query("remote"), Company: c.Query("company"), ApplyURL: c.Query("apply_url")}
+	f.Board = strings.TrimSpace(c.Query("board"))
+	if _, specified := c.GetQuery("board"); specified && f.Board == "" {
+		fail(c, 422, "board name is required")
+		return
+	}
 	f.Tag = c.Query("tag")
 	f.SortTag = c.Query("sort_tag")
 	if v := c.Query("stopped"); v != "" {
@@ -104,6 +110,10 @@ func (s *Server) listJobs(c *gin.Context) {
 	if jobs == nil {
 		var err error
 		jobs, matched, _, err = s.DB.ListJobs(c.Request.Context(), f)
+		if errors.Is(err, store.ErrBoardNotFound) {
+			fail(c, 404, err.Error())
+			return
+		}
 		if err != nil {
 			fail(c, 500, err.Error())
 			return
@@ -118,12 +128,16 @@ func (s *Server) listJobs(c *gin.Context) {
 		_ = s.Cache.Set(c.Request.Context(), key, cached, listCacheTTL)
 	}
 	s.attachClaims(c, p.AccountID, jobs)
+	next := map[string][]string{}
+	for _, j := range jobs {
+		next[j.Status] = nextStatuses(j.Status, p.Role)
+	}
 	total := matched
 	if counts, err := s.DB.AccountCounts(c.Request.Context(), p.AccountID); err == nil {
 		total = counts.JobsTotal
 	}
 	writeJSON(c, http.StatusOK, gin.H{
-		"jobs": jobs, "count": len(jobs), "matched": matched, "total": total,
+		"next_statuses": next, "jobs": jobs, "count": len(jobs), "matched": matched, "total": total,
 		"limit": f.Limit, "offset": f.Offset, "role": p.Role,
 		"revision": s.currentRev(p.AccountID), "generated_at": now(),
 	})
@@ -1311,6 +1325,10 @@ func (s *Server) createPerson(c *gin.Context) {
 		fail(c, 422, "name is required")
 		return
 	}
+	if !s.validLinks(c, p.AccountID, body) {
+		fail(c, 422, "invalid or duplicate job link")
+		return
+	}
 	body.ID = newID("per_")
 	body.AccountID = p.AccountID
 	body.CreatedAt, body.UpdatedAt = now(), now()
@@ -1356,17 +1374,31 @@ func (s *Server) patchPerson(c *gin.Context) {
 	if v := str(body, "name"); v != "" {
 		person.Name = v
 	}
-	if v := str(body, "email"); v != "" {
-		person.Email = v
+	for key, target := range map[string]*string{"title": &person.Title, "company": &person.Company, "email": &person.Email, "notes": &person.Notes, "linkedin_url": &person.LinkedinURL, "job_id": &person.JobID} {
+		if v, ok := body[key].(string); ok {
+			*target = strings.TrimSpace(v)
+		}
 	}
-	if v := str(body, "notes"); v != "" {
-		person.Notes = v
+	if ids, ok := body["other_job_ids"]; ok {
+		raw, _ := json.Marshal(ids)
+		person.OtherJobIDs = nil
+		if json.Unmarshal(raw, &person.OtherJobIDs) != nil {
+			fail(c, 422, "invalid job links")
+			return
+		}
+	}
+	if !s.validLinks(c, p.AccountID, person) {
+		fail(c, 422, "invalid or duplicate job link")
+		return
 	}
 	if b, ok := body["do_not_contact"].(bool); ok {
 		person.DoNotContact = b
 	}
 	person.UpdatedAt = now()
-	_ = s.DB.SavePerson(c.Request.Context(), person)
+	if err := s.DB.SavePerson(c.Request.Context(), person); err != nil {
+		fail(c, 500, err.Error())
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"person": person})
 }
 
@@ -2223,6 +2255,9 @@ func (s *Server) Seed(ctx context.Context) int {
 		if _, err := s.DB.Skill(ctx, id); err == nil {
 			continue
 		}
+		if agentflow.NormalizeLane(row.role) != "" {
+			row.body += "\n\n" + boardLookup
+		}
 		sk := store.Skill{ID: id, AccountID: "shared", Slug: row.slug, Name: row.name, Kind: "skill", Role: row.role, Tags: mustJSON([]string{row.tag}), Scope: "shared", Status: "approved", Body: row.body, Origin: "github", Version: 1, CreatedAt: now(), UpdatedAt: now()}
 		if err := s.DB.SaveSkill(ctx, sk); err == nil {
 			n++
@@ -2403,4 +2438,22 @@ func (s *Server) sendPeer(c *gin.Context) {
 	task := store.Task{ID: newID("task_"), AccountID: p.AccountID, State: "submitted", Payload: mustJSON(body), CreatedAt: now()}
 	_ = s.DB.SaveTask(c.Request.Context(), task)
 	c.JSON(http.StatusOK, gin.H{"task": task, "peer_id": c.Param("id")})
+}
+
+func (s *Server) validLinks(c *gin.Context, account string, person store.Person) bool {
+	ids := person.OtherJobIDs
+	if person.JobID != "" {
+		ids = append([]string{person.JobID}, ids...)
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			return false
+		}
+		seen[id] = true
+		if _, err := s.DB.Job(c.Request.Context(), account, id); err != nil {
+			return false
+		}
+	}
+	return true
 }

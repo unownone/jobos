@@ -101,3 +101,27 @@ func TestPostgresJobTags(t *testing.T) {
 		t.Fatalf("descending: %#v", rows)
 	}
 }
+
+func TestDeleteKeepsSharedPerson(t *testing.T) {
+	ctx := context.Background()
+	db := NewMemory()
+	for _, account := range []string{"a", "b"} {
+		for _, id := range []string{"one", "two"} {
+			if err := db.SaveJob(ctx, Job{AccountID: account, ID: id}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.SavePerson(ctx, Person{AccountID: account, ID: "pat", JobID: "one", OtherJobIDs: []string{"two"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.DeleteJob(ctx, "a", "one"); err != nil {
+		t.Fatal(err)
+	}
+	for account, want := range map[string]string{"a": "two", "b": "one"} {
+		p, err := db.Person(ctx, account, "pat")
+		if err != nil || p.JobID != want {
+			t.Fatalf("%s: %+v %v", account, p, err)
+		}
+	}
+}
