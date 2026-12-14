@@ -8,6 +8,8 @@ import (
 )
 
 type Memory struct {
+	permits      map[string]bool
+	workflows    map[string][]byte
 	mu           sync.Mutex
 	accounts     map[string]Account
 	userByName   map[string]string
@@ -420,7 +422,7 @@ func (m *Memory) ListJobs(_ context.Context, f JobFilter) ([]Job, int, int, erro
 		if j.AccountID == f.AccountID {
 			total++
 		}
-		if matchJob(j, f) {
+		if (f.BoardIDs == nil || f.BoardIDs[j.ID]) && matchJob(j, f) {
 			matched = append(matched, j)
 		}
 	}
@@ -486,13 +488,19 @@ func (m *Memory) DeleteJob(_ context.Context, accountID, id string) error {
 	return nil
 }
 
-func (m *Memory) FindDuplicate(_ context.Context, accountID, applyURL, company, title, location string) (Job, bool, error) {
+func (m *Memory) FindDuplicate(_ context.Context, accountID, applyURL, company, title, location string, req ...string) (Job, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	applyURL = strings.TrimSpace(applyURL)
 	var fallback Job
 	var haveFallback bool
 	for _, j := range m.jobs {
+		if j.AccountID == accountID && len(req) > 0 && req[0] != "" && j.ReqID != "" {
+			if strings.EqualFold(j.Company, company) && j.ReqID == req[0] {
+				return j, true, nil
+			}
+			continue
+		}
 		if j.AccountID != accountID || !sameRequisition(j, applyURL, company, title, location) {
 			continue
 		}
@@ -627,6 +635,12 @@ func (m *Memory) ClaimQueue(_ context.Context, accountID, who string, kinds []st
 	}
 	var pick *QueueItem
 	for _, q := range m.queue {
+		if q.Kind == "apply.ready" || q.Kind == "outreach.ready" || q.Kind == "apply.blocked_retry" {
+			j, ok := m.jobs[jobKey(accountID, q.JobID)]
+			if m.permits[jobKey(accountID, q.DedupeKey)] || !ok || j.Stopped || q.DedupeKey != "approved:"+q.Kind+":"+j.ID+":"+j.UpdatedAt {
+				continue
+			}
+		}
 		if q.AccountID != accountID || !allow[q.Kind] {
 			continue
 		}

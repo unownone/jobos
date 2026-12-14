@@ -707,7 +707,7 @@ func (s *Server) toolImportJobs(c *gin.Context, grant agentflow.Grant, args map[
 		if j.Status == "" {
 			j.Status = "discovered"
 		}
-		j.CreatedAt, j.UpdatedAt = now(), now()
+		j.CreatedAt, j.UpdatedAt = now(), jobVersion()
 		if err := s.DB.SaveJob(c.Request.Context(), j); err == nil {
 			n++
 		}

@@ -143,7 +143,7 @@ func (s *Server) toolSetStopped(c *gin.Context, grant agentflow.Grant, id string
 	if reason != "" {
 		job.StopReason = reason
 	}
-	job.UpdatedAt = now()
+	job.UpdatedAt = jobVersion()
 	if err := s.DB.SaveJob(c.Request.Context(), job); err != nil {
 		return nil, err
 	}
@@ -171,8 +171,8 @@ func (s *Server) toolQueuePush(c *gin.Context, grant agentflow.Grant, args map[s
 	if _, ok := kindTrack[kind]; !ok && !contains(queueKinds, kind) {
 		return nil, errString("unknown queue kind")
 	}
-	if systemQueueKind(kind) && p.Role != "admin" {
-		return nil, errString("apply.ready and outreach.ready are system-enqueued on job status")
+	if systemQueueKind(kind) {
+		return nil, errString("separate human authorization required")
 	}
 	if !contains(produceKinds(p.Role), kind) {
 		return nil, errString("this track cannot push " + kind)

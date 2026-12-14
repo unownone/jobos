@@ -292,7 +292,7 @@ Kinds you may **claim** (by process role):
 
 Discovery claiming `apply.ready` → **403**. Maintenance cannot claim `discovery.search`. Claiming `skill.record` from discovery / application / outreach → **403**. Admin may steal any kind.
 
-`apply.ready` / `outreach.ready` are **system-enqueued** on job PATCH (packet-complete `apply_ready`; `applied` or network `outreach_ready`). Non-admin `POST /api/queue/push` of those kinds → 403. Discovery/maintenance may push their produce kinds (`discovery.*`, `catalog.refresh`, hygiene/pack). **Every track** may push `skill.record` (or `POST /api/registry/recordings`). Only maintenance / admin consume it.
+Only human approval through POST /api/jobs/:id/authorize creates apply.ready or outreach.ready work. Claim the approved item and consume take_action_permit immediately before execution.
 
 **Catalog gate:** if pack `Last catalog pass` is older than **7 days** and no recent `catalog.refresh` ack, claiming **only** `discovery.search` returns **409**. A mixed/default claim **drops** `discovery.search` and may return other discovery items. Ack `catalog.refresh` (discovery or maintenance) or wait for a pack rebuild with a fresh catalog date. Discovery still must not Easy Apply after a catalog pass.
 
@@ -389,3 +389,5 @@ Claim hygiene / pack_rebuild / `catalog.refresh` / **`skill.record`**. Proctor f
 ## Whoami
 
 `GET /api/auth/me` and `GET /api/whoami` return `user_id`, `track`, `kind` (`owner`|`agent`|`admin`|…), `role`, `auth`, capabilities, and `compat_deprecated` when using old role tokens.
+
+See [durable discovery and native board operations](workflow-v2.md) for run accounting, permissions, recovery and connector compatibility.

@@ -1,3 +1,4 @@
+import {Discovery, ReviewHistory} from "./Discovery";
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -1436,6 +1437,7 @@ function JobDetailDialog({
             </dl>
           )}
           </fieldset>
+          {job && <ReviewHistory key={job.id} id={job.id} />}
           {job && <JobTags job={job} definitions={definitions} onChanged={onTagsChanged} />}
         </div>
         <footer className="job-modal-foot">
@@ -1480,6 +1482,7 @@ export function Board({ me }: { me: SessionMe }) {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [definitions, setDefinitions] = useState<TagDefinition[]>([]);
+  const [boardID,setBoardID]=useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [sortTag, setSortTag] = useState("");
   const [matched, setMatched] = useState(0);
@@ -1562,6 +1565,7 @@ export function Board({ me }: { me: SessionMe }) {
     params.set("offset", String((args.page - 1) * pageSize));
     params.set("sort", args.sortKey === "updated" ? "updated" : args.sortKey);
     params.set("dir", args.sortDir);
+    if(boardID) params.set("board_id",boardID);
     if (args.tagFilter) params.set("tag", args.tagFilter);
     if (args.sortTag) params.set("sort_tag", args.sortTag);
     const needle = args.q.trim();
@@ -1589,12 +1593,12 @@ export function Board({ me }: { me: SessionMe }) {
 
   useEffect(() => {
     setPage(1);
-  }, [q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag]);
+  }, [q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag, boardID]);
 
   useEffect(() => {
     if (!booted) return;
     void busy.run("jobs", () => loadJobs().catch((err) => setError(errMessage(err))));
-  }, [page, q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag]);
+  }, [page, q, statusFilter, pausedFilter, sortKey, sortDir, tagFilter, sortTag, boardID]);
 
   useEffect(() => {
     api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
@@ -1873,6 +1877,7 @@ export function Board({ me }: { me: SessionMe }) {
         </div>
       ) : (
         <>
+          <Discovery board={boardID} select={setBoardID} refresh={()=>void loadJobs()} />
           <header className="board-head">
             <div>
               <p className="eyebrow">Hunt board</p>

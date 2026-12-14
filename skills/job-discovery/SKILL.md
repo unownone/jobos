@@ -14,6 +14,44 @@ outputs: [job, apply_packet]
 
 You find work. You do not apply. The field contract, the 30-day rule, and the source order are in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md). A starter that disagrees with that sheet is wrong. Fetch the public JSON or call the official MCP. When the source has a `normalize_hit` adapter, pass one job object to `normalize_hit`, then `create_job` with that hit. Work at a Startup has no adapter: store its direct payload, and use a real publish time when the payload has one, otherwise `date_quality: unknown`. Do not re-decide the date math.
 
+## Durable discovery
+
+Use schema v2. Check the actual tool catalog first. Stop and report missing tools on an older connector. Routing never authorizes application or outreach. The latest explicit steering overrides memory and the candidate profile. Lock the brief before researching. Persist the profile revision, requirements, filters, approved source partitions and readiness target. Use one partition per source or disjoint batch. Give each worker a name, an exact range and a checkpoint. Do not duplicate generic searches.
+
+Read list_runs and get_run before opening a run. Claim work for two minutes and renew with heartbeat_partition at least every minute. Pass the current epoch. Record each source page with checkpoint_run. Stage pending records with stage discovered or enriching. Omit stage to decide. Preserve checked_at and the exact operation_key and payload across dropped responses. Read back the receipt and get_run before advancing. Reclaim expired work under the same run ID. On transient errors checkpoint failure transient, respect retry_after, and stop after three retries. On a refresh conflict record failure oauth_409 if connected, otherwise retain the last acknowledged cursor, reconnect and resume. Never invent new progress. Do not blindly retry external actions.
+
+The record source must match the claimed partition. Include employer, req_id, title, canonical_url, apply_url, original_date, date_quality, repost_date when known, mode, city, eligible_countries, level, requirements, experience, availability, fit, pay_status and apply_check with timestamp. Report unknowns explicitly. Use original publication dates. A fresh mirror, remote without eligibility, or country picker never proves fit. Use closed only for employer closure. A 403, missing route, unresolved required experience or weekend coverage means conditional. Use guaranteed_cash, vested_public_rsus, variable_bonus and illiquid_options separately. Unpublished compensation alone is acceptable when allowed. Apply Ready is for human review only.
+
+Before answering who is working read active, partitions, last_write and remaining from get_run. Report leads_seen, unique_saved, duplicates, reviewed, apply_ready, conditional, skipped and pending separately. Only mark a partition done when its assignment is exhausted or reviewed. Do not recommend until review_complete. Never announce target success unless target_met. Stop when blocked, paused, cancelled or finished. After a brief change read pending_ids and retrieve each history with get_run using job_id. Re-evaluate stored evidence under the new brief before searching again.
+
+### Normal pass and live role with unpublished pay
+
+Example values are synthetic. Replace IDs, epochs, dates and cursors with observed values.
+
+```json
+[
+ {"tool":"list_runs","args":{}},
+ {"tool":"start_run","args":{"operation_key":"start-1","target":100,"sources":["careers"],"brief":{"city":"Bengaluru","country":"IN","days":14,"allow_unpublished":true,"profile_version":"v1","requirements":"Engineer"}}},
+ {"tool":"claim_partition","args":{"run_id":"r","source":"careers","worker":"A","operation_key":"claim-1"}},
+ {"tool":"checkpoint_run","args":{"run_id":"r","source":"careers","epoch":1,"operation_key":"page-1","cursor":"2","records":[{"source":"careers","checked_at":"2026-12-14T10:00:00Z","employer":"Fixture","req_id":"1","title":"Engineer","original_date":"2026-12-10","date_quality":"original","mode":"remote","eligible_countries":["IN"],"apply_check":"usable","apply_url":"https://jobs.invalid/1","requirements":"Engineer","experience":"verified","availability":"verified","fit":"verified","pay_status":"unpublished"}]}}
+]
+```
+
+### Dead worker, changed city and missing route
+
+Reclaim only after expiry. For a blocked run, first resolve the blocker and call resume_run. A location change invalidates existing leases. Reclaim and use the returned epoch. The missing route below is a completed hold.
+
+```json
+[
+ {"tool":"get_run","args":{"run_id":"r"}},
+ {"tool":"claim_partition","args":{"run_id":"r","source":"careers","worker":"B","operation_key":"claim-2"}},
+ {"tool":"revise_run","args":{"run_id":"r","operation_key":"city-2","brief":{"city":"Bengaluru","country":"IN","days":14,"profile_version":"Chennai-to-Bengaluru","allow_unpublished":true,"requirements":"Engineer"}}},
+ {"tool":"claim_partition","args":{"run_id":"r","source":"careers","worker":"B","operation_key":"claim-3"}},
+ {"tool":"checkpoint_run","args":{"run_id":"r","source":"careers","epoch":3,"operation_key":"review-1","records":[{"source":"careers","checked_at":"2026-12-14T11:00:00Z","employer":"Fixture","req_id":"1","title":"Engineer","original_date":"2026-12-10","date_quality":"original","mode":"hybrid","city":"Bengaluru","apply_check":"missing"}]}},
+ {"tool":"get_run","args":{"run_id":"r","job_id":"j"}}
+]
+```
+
 ## Run brief
 
 Be eager. Lock this brief before the first search. On jobOS MCP, `read_skill` already filled it from the profile and from memory. Off MCP, read the candidate profile and recall memory yourself.

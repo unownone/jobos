@@ -299,3 +299,17 @@ func assertEnterInstruction(t *testing.T, text string, got AskDecision) {
 		t.Fatal(got.Instruction)
 	}
 }
+
+func TestDiscoveryConstraints(t *testing.T) {
+	for text, want := range map[string]string{
+		"Discovery only. No applications or outreach. Find 100 Apply Ready roles, Bengaluru onsite/hybrid or India-eligible remote, originally posted within 14 days, unpublished pay allowed. Parallel research, no recommendations before review.": "find",
+		"Create boards for my jobs: Remote, Fortune and Normal": "board_admin",
+		"List jobs on the Remote board":                         "board_read",
+		"Do not apply or send outreach":                         "blocked",
+	} {
+		d := RouteAsk(text)
+		if d.Lane != want && !strings.Contains(d.Instruction, want) {
+			t.Errorf("%s -> %s %s", text, d.Lane, d.Instruction)
+		}
+	}
+}

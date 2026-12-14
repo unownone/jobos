@@ -19,7 +19,7 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"Auth is OAuth for this MCP (access 10 minutes, refresh 30 days). Do not paste Hub API keys into MCP. " +
 	"Call identify with your name and the track you chose (discovery, application, outreach, or maintenance). " +
 	"Call it again when you switch tracks. Do not open a second MCP connection for another track. " +
-	"Call get_started. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. " +
+	"Routing is advisory. Check get_capabilities. Use list_runs and get_run for durable discovery. Board requests use native tools only. Never submit or send without take_action_permit. Call get_started. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. " +
 	"Report capabilities honestly: browser only if you can drive a browser here, email only if a mailbox is connected. " +
 	"Find and apply need a browser. Outreach needs email. Before a lane, call evaluate_lane. If can is false, stop and tell the human what is missing. " +
 	"Call start_loop when a track run begins. It returns a recipe. You execute that recipe. You decide every If. Load only the skill that recipe step names. " +
@@ -659,6 +659,12 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		payload, err = s.toolPauseResumeJob(c, grant, strAny(args["id"]), true)
 	case "resume_job":
 		payload, err = s.toolPauseResumeJob(c, grant, strAny(args["id"]), false)
+	case "take_action_permit":
+		var p principal
+		p, err = s.principalFromGrant(c, grant)
+		if err == nil {
+			payload, err = s.issuePermit(c, p, args)
+		}
 	case "queue_push":
 		payload, err = s.toolQueuePush(c, grant, args)
 	case "queue_claim":
@@ -788,7 +794,14 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	case "poll_events":
 		payload, err = s.toolPollEvents(c, grant, args)
 	default:
-		return toolResult(gin.H{"error": "unknown tool " + name}, true)
+		var p principal
+		p, err = s.principalFromGrant(c, grant)
+		if err == nil && !workflowAllowed(p.Role, name) {
+			err = errString("insufficient role")
+		}
+		if err == nil {
+			payload, err = s.workflowTool(c, grant.AccountID, grant.ID, name, args)
+		}
 	}
 	if err != nil {
 		return toolResult(gin.H{"error": scrubPublic(err.Error())}, true)
@@ -895,7 +908,7 @@ func (s *Server) toolStartLoop(c *gin.Context, grant agentflow.Grant, session ag
 func (s *Server) toolNextLoop(c *gin.Context, grant agentflow.Grant, session agentflow.AgentSession, args map[string]any) (gin.H, error) {
 	loop, ok := s.flow().LoopByID(strAny(args["loop_id"]))
 	if !ok || loop.SessionID != session.ID {
-		return nil, errString("loop not found")
+		return nil, errString("loop not found in this session; use list_runs and get_run to recover durable discovery")
 	}
 	if loop.Status == "ended" {
 		return nil, errString("loop already ended; call start_loop")
@@ -1061,7 +1074,11 @@ func (s *Server) toolListJobs(c *gin.Context, grant agentflow.Grant, args map[st
 	if offset < 0 {
 		offset = 0
 	}
-	jobs, matched, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{
+	ids, e := s.boardIDs(c.Request.Context(), grant.AccountID, strAny(args["board_id"]))
+	if e != nil {
+		return nil, e
+	}
+	jobs, matched, _, err := s.DB.ListJobs(c.Request.Context(), store.JobFilter{BoardIDs: ids,
 		AccountID: grant.AccountID, Status: strAny(args["status"]), ApplyURL: strAny(args["apply_url"]),
 		Sort: strAny(args["sort"]), Dir: strAny(args["dir"]), Tag: strAny(args["tag"]), SortTag: strAny(args["sort_tag"]),
 		View: "card", Limit: limit, Offset: offset,
@@ -1110,7 +1127,7 @@ func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session ag
 	if matchURL == "" {
 		matchURL = packetArgString(args["apply_packet"], "url")
 	}
-	if dup, ok, err := s.DB.FindDuplicate(c.Request.Context(), grant.AccountID, matchURL, company, title, location); err != nil {
+	if dup, ok, err := s.DB.FindDuplicate(c.Request.Context(), grant.AccountID, matchURL, company, title, location, strAny(args["req_id"])); err != nil {
 		return nil, err
 	} else if ok {
 		return gin.H{"job": dup, "status": "exists"}, nil
@@ -1118,6 +1135,14 @@ func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session ag
 	id := strAny(args["id"])
 	if id == "" {
 		id = slug(company, title)
+		if req := strAny(args["req_id"]); req != "" {
+			id += "-" + digestOf(req)[:12]
+		}
+	}
+	if _, err := s.DB.Job(c.Request.Context(), grant.AccountID, id); err == nil {
+		return nil, errString("job id already exists; supply a distinct id")
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
 	}
 	j := store.Job{
 		AccountID: grant.AccountID, ID: id, Company: company, Title: title, Status: "discovered",
@@ -1158,7 +1183,7 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 		job.Status = status
 	}
 	applyJobToolPatch(&job, args)
-	job.UpdatedAt = now()
+	job.UpdatedAt = jobVersion()
 	if err := s.DB.SaveJob(c.Request.Context(), job); err != nil {
 		return nil, err
 	}
@@ -1254,7 +1279,7 @@ func toolCatalog() []gin.H {
 		}
 		return body
 	}
-	return []gin.H{
+	return append(workflowCatalog(), []gin.H{
 		{"name": "get_started", "description": "First call after connect. Pass the human message as text when you have one.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}})},
 		{"name": "route_ask", "description": "Classify the human's message. Vague find/apply/outreach asks enter that loop without asking. Specific tool commands do not.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}}, "text")},
 		{"name": "identify", "description": "Name this agent and the track it is on. Call again when the track changes.", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}, "meta": gin.H{"type": "object"}}, "name")},
@@ -1280,7 +1305,7 @@ func toolCatalog() []gin.H {
 		{"name": "list_job_tags", "description": "List account tag definitions.", "inputSchema": obj(gin.H{})},
 		{"name": "define_job_tag", "description": "Define an account tag and its fixed value type (find lane).", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}}, "name", "value_type")},
 		{"name": "set_job_tags", "description": "Replace a job's tags. Values may be null or match the definition type.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "tags": gin.H{"type": "array", "items": gin.H{"type": "object", "properties": gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}, "value": gin.H{}}, "required": []string{"name", "value_type"}}}}, "id", "lane", "tags")},
-		{"name": "list_jobs", "description": "List jobs. sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "apply_url": gin.H{"type": "string"}, "tag": gin.H{"type": "string", "description": "Filter by tag presence"}, "sort_tag": gin.H{"type": "string", "description": "Sort by this tag value, with missing values last"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
+		{"name": "list_jobs", "description": "List jobs. sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "apply_url": gin.H{"type": "string"}, "board_id": gin.H{"type": "string"}, "tag": gin.H{"type": "string", "description": "Filter by tag presence"}, "sort_tag": gin.H{"type": "string", "description": "Sort by this tag value, with missing values last"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "normalize_hit", "description": "Normalize one public job object into the shared hit. Pass the starter's source string and the raw object. Does not guess a publish time. Pass the returned create_job object to create_job with company and title.", "inputSchema": obj(gin.H{"source": gin.H{"type": "string"}, "raw": gin.H{"type": "object"}}, "source", "raw")},
 		{"name": "create_job", "description": "Create a discovered job. Find lane only. Write posted_at only when research.date_quality is employer_publish. Pass research and apply_packet on this call.", "inputSchema": obj(jobWriteProps(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}), "company", "title")},
@@ -1289,6 +1314,7 @@ func toolCatalog() []gin.H {
 		{"name": "stop_job", "description": "Stop a job with a reason.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "reason": gin.H{"type": "string"}}, "id")},
 		{"name": "pause_job", "description": "Pause (stop) a job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "resume_job", "description": "Resume a stopped job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
+		{"name": "take_action_permit", "description": "Consume a claimed, human-approved submit or send once, immediately before execution. Never retry the external action on uncertainty.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "action": gin.H{"type": "string", "enum": []string{"send", "submit"}}}, "id", "action")},
 		{"name": "queue_push", "description": "Push a queue item.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}}, "kind")},
 		{"name": "queue_claim", "description": "Claim queue work for this track.", "inputSchema": obj(gin.H{"kinds": gin.H{"type": "array", "items": gin.H{"type": "string"}}, "limit": gin.H{"type": "integer"}})},
 		{"name": "queue_ack", "description": "Ack a claimed queue item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
@@ -1350,7 +1376,7 @@ func toolCatalog() []gin.H {
 		{"name": "create_peer", "description": "Register an A2A peer.", "inputSchema": obj(gin.H{"url": gin.H{"type": "string"}, "name": gin.H{"type": "string"}}, "url")},
 		{"name": "send_peer", "description": "Submit a task toward an A2A peer.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "payload": gin.H{"type": "object"}}, "id")},
 		{"name": "poll_events", "description": "Poll buffered Hub events (MCP equivalent of /ws and /api/stream).", "inputSchema": obj(gin.H{"after_seq": gin.H{"type": "integer"}, "epoch": gin.H{"type": "string"}, "limit": gin.H{"type": "integer"}})},
-	}
+	}...)
 }
 
 func oauthFail(c *gin.Context, code int, err, description string) {

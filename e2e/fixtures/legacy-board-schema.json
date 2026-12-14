@@ -1,0 +1,8 @@
+{
+  "tools": [
+    {"name":"list_jobs","inputSchema":{"properties":{
+      "apply_url":{},"dir":{},"limit":{},"offset":{},"sort":{},"sort_tag":{},"status":{},"tag":{}
+    }}},
+    {"name":"set_job_tags","inputSchema":{"properties":{"id":{},"tags":{}}}}
+  ]
+}

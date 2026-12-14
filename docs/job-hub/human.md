@@ -185,7 +185,7 @@ Documented from live `board/` routes on the Hub API branch:
 - No `POST /api/auth/bootstrap/rotate`. Bootstrap is first-admin only, then wiped.
 - Join URL is `/join/{id}?s=` plus `GET /api/join/{id}?s=`. Invite compact token `jh_inv_{id}.{secret}` works on join only.
 - `GET /api/presence` is admin/maintenance/owners — **not agents**. Heartbeat is any authenticated user.
-- `apply.ready` / `outreach.ready` are system-enqueued; agents cannot push those kinds.
+Only human approval through POST /api/jobs/:id/authorize creates apply.ready or outreach.ready work. Claim the approved item and consume take_action_permit immediately before execution.
 - `skill.record`: any track may push; only maintenance/admin claim, proctor, and promote.
 - Stale catalog: explicit `discovery.search` claim → 409; mixed claim omits that kind.
 - People API: outreach + admin only (not application).

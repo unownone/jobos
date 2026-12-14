@@ -56,6 +56,7 @@ func (s *Server) loopTick(c *gin.Context, grant agentflow.Grant, session agentfl
 	use := s.nudgeSkills(c, p, company, jobID, loop.Lane)
 	recipeText := strAny(step["instruction"])
 	tick := "If the run brief is not locked, lock it before the first search, submit, or send. The profile is the base and memory overrides the same field: how many, type, countries, time, counts, and values. Read memory.ranked. Write the share_now fact or report nothing_new. Execute the recipe. You decide every If. Call next_loop with status running, done, or blocked. A blocked report names the missing thing. After a break, call next_loop again. When the run is finished, call end_loop."
+	tick = "Routing grants no authority. Discovery uses get_run and checkpoint_run, never submit, send or suggest before review. For execution require an approved queue claim and take_action_permit immediately before action. " + tick
 	if len(use) > 0 {
 		tick = "read_skill the playbooks in use_skills before the task. " + tick
 	}
@@ -82,6 +83,18 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 	// Nudge from the outcome saved before skillify. A bare awaiting_skillify status
 	// would look done and send a blocked apply loop on to outreach.
 	nudge := agentflow.EndNudge(loop.Lane, nudgeOutcome(loop))
+	if loop.Lane == "find" {
+		progress, e := workflow(c.Request.Context(), s.DB, grant.AccountID, grant.ID, "list_runs", command{}, time.Now().UTC())
+		if e != nil {
+			return nil, e
+		}
+		for _, r := range progress["runs"].([]gin.H) {
+			if r["review_complete"] != true && r["state"] != "cancelled" {
+				nudge = agentflow.LoopNudge{Instruction: "Review incomplete. Read get_run and report progress only. No recommendations."}
+				break
+			}
+		}
+	}
 	if answers, ok := args["answers"].([]any); ok && loop.Status == "awaiting_skillify" {
 		s.applySkillifyAnswers(c, grant, loop, answers)
 		loop, _ = s.flow().LoopByID(loop.ID)

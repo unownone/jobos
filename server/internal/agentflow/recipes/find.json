@@ -20,7 +20,7 @@
       "title": "Start",
       "x": 40,
       "y": 36,
-      "instruction": "Begin the find loop.",
+      "instruction": "Check get_capabilities. Resume with get_run or start_run, claim_partition and checkpoint_run. Never execute or recommend before review.",
       "override": "",
       "must": [],
       "skill": null,
