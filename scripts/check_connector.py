@@ -14,7 +14,7 @@ REQUIRED = {
     "pause_run": "run_id operation_key", "resume_run": "run_id operation_key",
     "cancel_run": "run_id operation_key", "list_jobs": "board_id", "list_boards": "",
     "create_board": "name operation_key", "queue_claim": "kinds",
-    "take_action_permit": "id action",
+    "get_action_approval_link": "id action", "take_action_permit": "id action",
     "preview_board_assignment": "board_id job_ids classify run_id remove",
     "assign_jobs_to_boards": "board_id job_ids classify run_id remove preview operation_key",
 }

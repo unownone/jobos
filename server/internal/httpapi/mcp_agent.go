@@ -671,6 +671,15 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		payload, err = s.toolPauseResumeJob(c, grant, strAny(args["id"]), true)
 	case "resume_job":
 		payload, err = s.toolPauseResumeJob(c, grant, strAny(args["id"]), false)
+	case "get_action_approval_link":
+		job, e := s.DB.Job(c.Request.Context(), grant.AccountID, strAny(args["id"]))
+		action := strAny(args["action"])
+		if e != nil || approvedKind(job, action) == "" {
+			err = errString("job unavailable or ineligible for approval")
+			break
+		}
+		query := url.Values{"job_id": {job.ID}, "approve": {action}, "revision": {approvalRevision(job, action)}}
+		payload = gin.H{"authorized": false, "review_url": strings.TrimRight(s.publicURL(c), "/") + "/board?" + query.Encode(), "instruction": "Give this link to the human. Only the signed-in administrator can approve. Do not open or confirm on their behalf."}
 	case "take_action_permit":
 		var p principal
 		p, err = s.principalFromGrant(c, grant)
@@ -1418,6 +1427,7 @@ func toolCatalog() []gin.H {
 		{"name": "stop_job", "description": "Stop a job with a reason.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "reason": gin.H{"type": "string"}}, "id")},
 		{"name": "pause_job", "description": "Pause (stop) a job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "resume_job", "description": "Resume a stopped job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
+		{"name": "get_action_approval_link", "description": "For separately requested Apply or Outreach only. Get a read-only human approval link. Does not grant permission or enqueue work.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "action": gin.H{"type": "string", "enum": []string{"send", "submit"}}}, "id", "action")},
 		{"name": "take_action_permit", "description": "Consume a claimed, human-approved submit or send once, immediately before execution. Never retry the external action on uncertainty.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "action": gin.H{"type": "string", "enum": []string{"send", "submit"}}}, "id", "action")},
 		{"name": "queue_push", "description": "Push a queue item.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}}, "kind")},
 		{"name": "queue_claim", "description": "Claim queue work for this track.", "inputSchema": obj(gin.H{"kinds": gin.H{"type": "array", "items": gin.H{"type": "string"}}, "limit": gin.H{"type": "integer"}})},

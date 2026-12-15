@@ -84,7 +84,7 @@ func (s *Server) toolEndLoop(c *gin.Context, grant agentflow.Grant, session agen
 	// would look done and send a blocked apply loop on to outreach.
 	nudge := agentflow.EndNudge(loop.Lane, nudgeOutcome(loop))
 	if loop.Lane == "find" {
-		progress, e := workflow(c.Request.Context(), s.DB, grant.AccountID, grant.ID, "list_runs", command{}, time.Now().UTC())
+		progress, e := workflow(c.Request.Context(), s.DB, grant.AccountID, grant.ID, "list_runs", command{}, time.Now)
 		if e != nil {
 			return nil, e
 		}

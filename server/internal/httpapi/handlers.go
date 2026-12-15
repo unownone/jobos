@@ -387,17 +387,11 @@ func (s *Server) authorizeAction(c *gin.Context) {
 		fail(c, 409, "job unavailable")
 		return
 	}
-	kind := ""
-	switch body["action"] {
-	case "submit":
-		if j.Status == "apply_ready" && packetComplete(j.ApplyPacket) {
-			kind = "apply.ready"
-		}
-	case "send":
-		if j.Status == "outreach_ready" || j.Status == "applied" {
-			kind = "outreach.ready"
-		}
+	if revision := c.GetHeader("If-Match"); revision != "" && revision != approvalRevision(j, body["action"]) {
+		fail(c, 409, "job changed; request a fresh approval link")
+		return
 	}
+	kind := approvedKind(j, body["action"])
 	if kind == "" {
 		fail(c, 409, "job not eligible for this action")
 		return
@@ -2504,4 +2498,29 @@ func (s *Server) validLinks(c *gin.Context, account string, person store.Person)
 		}
 	}
 	return true
+}
+
+func approvedKind(j store.Job, action string) string {
+	if j.Stopped {
+		return ""
+	}
+	kind := ""
+	switch action {
+	case "submit":
+		if j.Status == "apply_ready" && packetComplete(j.ApplyPacket) {
+			kind = "apply.ready"
+		}
+	case "send":
+		if j.Status == "outreach_ready" || j.Status == "applied" {
+			kind = "outreach.ready"
+		}
+	}
+
+	return kind
+}
+
+// Bind the review page to an account, a job revision and a single action.
+// This digest is a concurrency check, never a credential.
+func approvalRevision(j store.Job, action string) string {
+	return digestOf([]string{j.AccountID, j.ID, j.UpdatedAt, action})
 }

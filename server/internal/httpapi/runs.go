@@ -211,9 +211,10 @@ func (w *workspace) runCommand(op, account, actor string, in command, jobs map[s
 				if j.Company == "" || j.Title == "" || j.ReqID == "" && j.ApplyURL == "" && j.URL == "" {
 					return nil, nil, errString("missing job identity")
 				}
+				incoming := j
 				found := false
 				for _, existing := range jobs {
-					if store.SameOpening(existing, j) {
+					if store.SameOpening(existing, incoming) {
 						if found {
 							return nil, nil, errString("ambiguous requisition")
 						}

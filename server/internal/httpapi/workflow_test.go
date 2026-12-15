@@ -8,6 +8,7 @@ import (
 	"github.com/unownone/jobos/server/internal/store"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,7 +107,7 @@ func replay(t *testing.T, db store.Store) {
 	at := clock
 	call := func(op string, c command) gin.H {
 		t.Helper()
-		r, err := workflow(ctx, db, a, "worker", op, c, at)
+		r, err := workflow(ctx, db, a, "worker", op, c, func() time.Time { return at })
 		if err != nil {
 			t.Fatal(op, err)
 		}
@@ -117,7 +118,7 @@ func replay(t *testing.T, db store.Store) {
 	claim := command{RunID: id, Source: "A", Worker: "Piper", Key: "claim"}
 	call("claim_partition", claim)
 	claim.Key = "other"
-	if _, err := workflow(ctx, db, a, "other", "claim_partition", claim, at); err == nil {
+	if _, err := workflow(ctx, db, a, "other", "claim_partition", claim, func() time.Time { return at }); err == nil {
 		t.Fatal("double claim")
 	}
 	batch := command{RunID: id, Key: "batch", Source: "A", Epoch: 1, Cursor: "page 1"}
@@ -152,7 +153,7 @@ func replay(t *testing.T, db store.Store) {
 	call("claim_partition", claim)
 	batch.Key = "stale"
 	batch.Stage = ""
-	if _, err := workflow(ctx, db, a, "worker", "checkpoint_run", batch, at); err == nil {
+	if _, err := workflow(ctx, db, a, "worker", "checkpoint_run", batch, func() time.Time { return at }); err == nil {
 		t.Fatal("stale lease accepted")
 	}
 	blocked := call("checkpoint_run", command{Key: "disconnect", RunID: id, Epoch: 2, Source: "A", Failure: "oauth_409"})
@@ -204,7 +205,7 @@ func replay(t *testing.T, db store.Store) {
 			seen[id] = true
 		}
 	}
-	if _, err = workflow(ctx, db, "other", "worker", "get_run", command{RunID: id}, at); err == nil {
+	if _, err = workflow(ctx, db, "other", "worker", "get_run", command{RunID: id}, func() time.Time { return at }); err == nil {
 		t.Fatal("cross-workspace read")
 	}
 }
@@ -334,12 +335,49 @@ func TestWorkflowConnector(t *testing.T) {
 			t.Fatal(err, result)
 		}
 	}
+
+	res = postJSON(t, client, ts.URL+"/api/jobs", `{"id":"approval-example","company":"Synthetic approval","title":"Test","status":"apply_ready","apply_packet":{"url":"https://jobs.invalid/demo","steps":["submit"]}}`, csrf)
+	if res.StatusCode != 201 {
+		t.Fatal(readBody(res))
+	}
+	res.Body.Close()
+	link := tool("get_action_approval_link", gin.H{"id": "approval-example", "action": "submit"})
+	u, err := url.Parse(strAny(link["review_url"]))
+	if err != nil || u.Path != "/board" || u.Query().Get("revision") == "" || link["authorized"] != false {
+		t.Fatal(link, err)
+	}
+	q, err := client.Get(ts.URL + "/api/queue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(readBody(q), "apply.ready") {
+		t.Fatal("approval link queued work")
+	}
+	res = patchJSON(t, client, ts.URL+"/api/jobs/approval-example", `{"notes":"changed"}`, csrf)
+	if res.StatusCode != 200 {
+		t.Fatal(readBody(res))
+	}
+	res.Body.Close()
+	req, _ := http.NewRequest("POST", ts.URL+"/api/jobs/approval-example/authorize", strings.NewReader(`{"action":"submit"}`))
+	req.Header.Set("X-CSRF", csrf)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", u.Query().Get("revision"))
+	res, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 409 {
+		t.Fatal(res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
 }
 
 func TestConcurrentRequisitionAndRevision(t *testing.T) {
 	db := store.NewMemory()
 	ctx := context.Background()
-	call := func(op string, c command) (gin.H, error) { return workflow(ctx, db, "a", "owner", op, c, clock) }
+	call := func(op string, c command) (gin.H, error) {
+		return workflow(ctx, db, "a", "owner", op, c, func() time.Time { return clock })
+	}
 	b := filter
 	b.City = "Chennai"
 	r, err := call("start_run", command{Key: "start", Target: 1, Brief: b, Sources: []string{"A", "B"}})
@@ -503,7 +541,9 @@ func TestBoardConflictAndUnknown(t *testing.T) {
 	ctx := context.Background()
 	j := store.Job{ID: "1", AccountID: "a", Notes: "keep", Status: "skipped"}
 	db.SaveJob(ctx, j)
-	call := func(op string, in command) (gin.H, error) { return workflow(ctx, db, "a", "worker", op, in, clock) }
+	call := func(op string, in command) (gin.H, error) {
+		return workflow(ctx, db, "a", "worker", op, in, func() time.Time { return clock })
+	}
 	b, _ := call("create_board", command{Name: "Remote", Key: "one"})
 	c := command{Board: b["board"].(*board).ID, IDs: []string{"1"}}
 	prev, _ := call("preview_board_assignment", c)
@@ -528,7 +568,7 @@ func TestBoundedBackoff(t *testing.T) {
 	db := store.NewMemory()
 	at := clock
 	call := func(op string, c command) (gin.H, error) {
-		return workflow(context.Background(), db, "fixture", "worker", op, c, at)
+		return workflow(context.Background(), db, "fixture", "worker", op, c, func() time.Time { return at })
 	}
 	r, err := call("start_run", command{Key: "start", Target: 1, Brief: filter, Sources: []string{"A"}})
 	if err != nil {
@@ -561,7 +601,7 @@ func TestPartitionCompletion(t *testing.T) {
 			db := store.NewMemory()
 			call := func(op string, c command) gin.H {
 				t.Helper()
-				result, err := workflow(context.Background(), db, "test", "worker", op, c, clock)
+				result, err := workflow(context.Background(), db, "test", "worker", op, c, func() time.Time { return clock })
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -594,7 +634,7 @@ func checkEvents(t *testing.T, db store.Store) {
 	a := newID("events_")
 	call := func(op string, c command) gin.H {
 		t.Helper()
-		result, err := workflow(ctx, db, a, "reviewer", op, c, clock)
+		result, err := workflow(ctx, db, a, "reviewer", op, c, func() time.Time { return clock })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -617,5 +657,50 @@ func checkEvents(t *testing.T, db store.Store) {
 	patch, create := events[0], events[1]
 	if create.Action != "create" || create.FromStatus != "" || create.ToStatus != "discovered" || patch.Action != "patch" || patch.FromStatus != "discovered" || patch.ToStatus != "apply_ready" || patch.Actor != "reviewer" {
 		t.Fatal(events)
+	}
+}
+
+// Advance the fake clock at lock acquisition, without relying on a sleep.
+type delayedStore struct {
+	store.Store
+	advance func()
+}
+
+func (d delayedStore) Workflow(ctx context.Context, a string, write, load bool, fn store.WorkflowChange) error {
+	return d.Store.Workflow(ctx, a, write, load, func(raw []byte, jobs map[string]store.Job, delta *store.BoardDelta) ([]byte, []store.WorkflowMutation, error) {
+		d.advance()
+		return fn(raw, jobs, delta)
+	})
+}
+func TestLockedCheckpoint(t *testing.T) {
+	db := store.NewMemory()
+	at := clock
+	call := func(s store.Store, op string, c command) (gin.H, error) {
+		return workflow(context.Background(), s, "a", "worker", op, c, func() time.Time { return at })
+	}
+	r, err := call(db, "start_run", command{Key: "start", Brief: filter, Target: 1, Sources: []string{"A"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := r["run_id"].(string)
+	if _, err = call(db, "claim_partition", command{Key: "claim", RunID: id, Source: "A", Worker: "Test"}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := sample(0), sample(3)
+	b.Req = ""
+	for key, ev := range map[string]evidence{"first": a, "second": b} {
+		if err = db.SaveJob(context.Background(), store.Job{AccountID: "a", ID: key, Company: ev.Employer, ReqID: ev.Req, ApplyURL: ev.Apply, Status: "discovered"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Apply = b.Apply
+	c := command{Key: "review", Source: "A", Epoch: 1, RunID: id, Records: []evidence{a}}
+	if _, err = call(db, "checkpoint_run", c); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatal(err)
+	}
+	at = clock.Add(119 * time.Second)
+	late := delayedStore{db, func() { at = clock.Add(121 * time.Second) }}
+	if _, err = call(late, "heartbeat_partition", command{Key: "heartbeat", Source: "A", Epoch: 1, RunID: id}); err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Fatal(err)
 	}
 }

@@ -14,7 +14,7 @@ outputs: [touches]
 
 ## Required authorization
 
-A lane, status, packet or earlier discovery instruction cannot authorize execution. Only a separate human-approved workflow can. Claim `outreach.ready` with `queue_claim`. Verify the job and stop on any changed terms, missing proof of eligibility or unconfirmed answer. Immediately before acting call `take_action_permit` with the claimed item `id` and `action` set to `send`. Verify the returned job ID. Without a current permit, stop. After a lost response reconcile provider proof before seeking fresh authority. Never replay an uncertain action. Record proof and read back the stored status. This gate overrides any legacy instructions below.
+A lane, status, packet or earlier discovery instruction cannot authorize execution. Only a separate human-approved workflow can. When the human explicitly asks to act, use `get_action_approval_link` with the job `id` and `action` (send). Give the review URL to the human. Never open or confirm it for them. A link grants no authority. Claim `outreach.ready` with `queue_claim`. Verify the job and stop on any changed terms, missing proof of eligibility or unconfirmed answer. Immediately before acting call `take_action_permit` with the claimed item `id` and `action` set to `send`. Verify the returned job ID. Without a current permit, stop. After a lost response reconcile provider proof before seeking fresh authority. Never replay an uncertain action. Record proof and read back the stored status. This gate overrides any legacy instructions below.
 
 
 You get a conversation. You do not apply. You do not text.
@@ -59,7 +59,7 @@ Outline: `docs/catalogs/skill-outline.md`.
 ## Startup sequence
 
 1. Claim only approved `outreach.ready` work. Skip jobs without approval.
-2. Claim `owners.outreach`.
+2. Use the queue lease for ownership. Do not edit `owners.outreach`, the packet or the job status before consuming the permit. A changed job needs fresh approval.
 3. Run `skills/deep-research/SKILL.md` in people-map mode unless `outreach_packet.people` is already filled with URLs.
 4. Write `ledger/people/<id>.yaml` for each contact.
 5. If Hub is up, recall `/api/memory/recall` (common + outreach track) before sending. Store a `person_hint` only when a contact path would save the next outreach worker a search — never dump emails or tokens.

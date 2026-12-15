@@ -60,7 +60,7 @@ func readWorkspace(data []byte) (workspace, error) {
 func readOp(op string) bool {
 	return strings.HasPrefix(op, "get_") || strings.HasPrefix(op, "list_") || strings.HasPrefix(op, "preview_")
 }
-func workflow(ctx context.Context, db store.Store, a, actor, op string, in command, t time.Time) (gin.H, error) {
+func workflow(ctx context.Context, db store.Store, a, actor, op string, in command, now func() time.Time) (gin.H, error) {
 	if op == "get_capabilities" {
 		return gin.H{"schema_version": 2, "native_boards": true, "durable_runs": true, "discovery_execution": false}, nil
 	}
@@ -71,6 +71,8 @@ func workflow(ctx context.Context, db store.Store, a, actor, op string, in comma
 	var res gin.H
 	load := op == "checkpoint_run" || strings.Contains(op, "board")
 	err := db.Workflow(ctx, a, write, load, func(raw []byte, jobs map[string]store.Job, delta *store.BoardDelta) ([]byte, []store.WorkflowMutation, error) {
+		// Sample after the store acquired its locks, including on a contended lease renewal.
+		t := now().UTC()
 		w, err := readWorkspace(raw)
 		if err != nil {
 			return nil, nil, err
@@ -147,8 +149,8 @@ func (s *Server) workflowTool(c *gin.Context, a, actor, op string, args map[stri
 	if err := json.Unmarshal(mustJSON(args), &in); err != nil {
 		return nil, err
 	}
-	res, err := workflow(c.Request.Context(), s.DB, a, actor, op, in, time.Now().UTC())
-	if err == nil && (op == "checkpoint_run" || op == "assign_jobs_to_boards") {
+	res, err := workflow(c.Request.Context(), s.DB, a, actor, op, in, time.Now)
+	if err == nil && (op == "checkpoint_run" || op == "assign_jobs_to_boards" || op == "create_board") {
 		s.invalidateJobs(c, a)
 		s.RT.Publish(a, "job", gin.H{"action": "refresh"})
 	}

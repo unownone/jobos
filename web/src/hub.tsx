@@ -1480,7 +1480,44 @@ function JobDetailDialog({
   );
 }
 
+function ApprovalReview({ id, action, revision }: { id: string; action: string; revision: string }) {
+  const [job, setJob] = useState<(JobRow & {apply_packet?: unknown; outreach_packet?: unknown}) | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const path = "/api/jobs/" + encodeURIComponent(id);
+  const label = action === "submit" ? "application submission" : "outreach send";
+  useEffect(() => {
+    if (!id || !/^[a-f0-9]{64}$/.test(revision) || !["send", "submit"].includes(action)) {
+      setError("Invalid approval link.");
+      return;
+    }
+    api<{job: JobRow}>(path).then(data => setJob(data.job)).catch(e => setError(errMessage(e)));
+  }, [id, action, revision, path]);
+  async function approve() {
+    setBusy(true);
+    try {
+      await api(path + "/authorize", {method: "POST", headers: {"If-Match": revision}, body: JSON.stringify({action})});
+      setApproved(true);
+    } catch (e) { setError(errMessage(e)); }
+    finally { setBusy(false); }
+  }
+  return <section className="card-panel" aria-label="Action approval">
+    <h2>Review one {label}</h2>
+    {error && <p role="alert">{error}</p>}
+    {job && <>
+      <h3>{job.title} · {job.company}</h3>
+      <p>{job.id} · {job.status} · {job.updated_at}</p>
+      <pre style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{JSON.stringify(action === "submit" ? job.apply_packet : job.outreach_packet, null, 2)}</pre>
+      {approved ? <p role="status">Approval recorded. Check the queue for execution status.</p> :
+        <button type="button" disabled={busy || !!error || job.stopped} onClick={approve}>Approve one {label}</button>}
+    </>}
+    <Link className="button quiet" to="/board">{approved ? "Back to board" : "Cancel"}</Link>
+  </section>;
+}
+
 export function Board({ me }: { me: SessionMe }) {
+  const [approval] = useSearchParams();
   const navigate = useNavigate();
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [definitions, setDefinitions] = useState<TagDefinition[]>([]);
@@ -1935,6 +1972,7 @@ export function Board({ me }: { me: SessionMe }) {
         </div>
       ) : (
         <>
+          {approval.has("approve") && <ApprovalReview key={approval.toString()} id={approval.get("job_id") || ""} action={approval.get("approve") || ""} revision={approval.get("revision") || ""} />}
           <Discovery board={board} refresh={()=>void load()} />
           <header className="board-head">
             <div>
