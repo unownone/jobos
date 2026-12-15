@@ -700,8 +700,11 @@ func (p *Postgres) SaveInvite(ctx context.Context, inv Invite) error {
 	return nil
 }
 
-func (p *Postgres) SaveJob(ctx context.Context, j Job) error {
-	_, err := p.pool.Exec(ctx, `
+func (p *Postgres) SaveJob(ctx context.Context, j Job) error { return saveJob(ctx, p.pool, j) }
+func saveJob(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, j Job) error {
+	_, err := db.Exec(ctx, `
 		INSERT INTO jobs (
 			account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats, req_id,
 			sources_json, status, score, owners_json, apply_packet_json, outreach_packet_json, research_json, proof_json,
@@ -972,7 +975,18 @@ func (p *Postgres) DeleteJob(ctx context.Context, accountID, id string) error {
 	return nil
 }
 
-func (p *Postgres) FindDuplicate(ctx context.Context, accountID, applyURL, company, title, location string) (Job, bool, error) {
+func (p *Postgres) FindDuplicate(ctx context.Context, accountID, applyURL, company, title, location string, req ...string) (Job, bool, error) {
+	if len(req) > 0 && req[0] != "" {
+		row, e := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND
+ ((lower(company)=lower($2) AND req_id=$3) OR (COALESCE(req_id,'')='' AND
+ (($4<>'' AND (btrim(apply_url)=$4 OR (btrim(apply_url)='' AND btrim(url)=$4))) OR
+ (lower(company)=lower($2) AND lower(title)=lower($5) AND lower(location)=lower($6) AND ($4='' OR btrim(apply_url)='')))))
+ ORDER BY (req_id=$3) DESC NULLS LAST LIMIT 1`, accountID, company, req[0], strings.TrimSpace(applyURL), title, location))
+		if errors.Is(e, ErrNotFound) {
+			return Job{}, false, nil
+		}
+		return row, e == nil, e
+	}
 	applyURL = strings.TrimSpace(applyURL)
 	if applyURL != "" {
 		j, err := scanJob(p.pool.QueryRow(ctx, jobSelect+` WHERE account_id=$1 AND btrim(apply_url)=$2 LIMIT 1`, accountID, applyURL))
@@ -1068,7 +1082,13 @@ func (p *Postgres) AccountCounts(ctx context.Context, accountID string) (Account
 }
 
 func (p *Postgres) AddEvent(ctx context.Context, e Event) (Event, error) {
-	err := p.pool.QueryRow(ctx, `
+	return insertEvent(ctx, p.pool, e)
+}
+
+func insertEvent(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, e Event) (Event, error) {
+	err := db.QueryRow(ctx, `
 		INSERT INTO events (account_id, ts, job_id, actor_role, actor, action, from_status, to_status, note, fields_json)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
 		e.AccountID, e.TS, e.JobID, e.ActorRole, e.Actor, e.Action, e.FromStatus, e.ToStatus, e.Note, rawOr(e.Fields, "{}")).Scan(&e.ID)
@@ -1149,6 +1169,10 @@ func (p *Postgres) ClaimQueue(ctx context.Context, accountID, who string, kinds 
 			SELECT id FROM queue_items
 			 WHERE account_id=$1
 			   AND kind = ANY($2)
+ AND NOT EXISTS (SELECT 1 FROM execution_receipts e WHERE e.account_id=$1 AND e.approval=queue_items.dedupe_key)
+ AND (kind NOT IN ('apply.ready','outreach.ready','apply.blocked_retry') OR EXISTS
+ (SELECT 1 FROM jobs j WHERE j.account_id=$1 AND j.id=queue_items.job_id AND NOT j.stopped
+ AND queue_items.dedupe_key='approved:'||queue_items.kind||':'||j.id||':'||j.updated_at))
 			   AND status IN ('open','claimed')
 			   AND (status='open' OR lease_until='' OR lease_until < $3)
 			 ORDER BY id

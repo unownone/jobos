@@ -21,3 +21,5 @@ Agent Skills for this template.
 | [compose-outreach](../.agents/skills/compose-outreach/SKILL.md) | outreach | outreach |
 
 The three job owners are discovery, apply, outreach. Catalog and deep research are capabilities those owners call. Maintainer is a fourth owner and is seldom used: it writes `skills/lists/`, owns `board/`, seeds GitHub starters into the registry, and is the **only consumer** of `skill.record`. Human board for tools: [`lists/INDEX.md`](lists/INDEX.md). Tagged platform playbooks: [`starters/README.md`](starters/README.md).
+
+[Board management](board-management/SKILL.md) covers native board reads, creation, previews and assignment.

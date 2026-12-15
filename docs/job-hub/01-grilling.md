@@ -243,7 +243,7 @@ Candidate **public slice** only (titles, locations, deal-breakers, work auth **l
 
 Jobs remain board rows; queue items are **work leases**. Dedup: unique `(kind, job_id)` for job-scoped kinds so three discovery bots do not enqueue three enrich jobs.
 
-**Rationale:** Mirrors process lanes; system-enqueued apply/outreach prevents discovery from putting Easy Apply on the apply queue.
+Only human approval through POST /api/jobs/:id/authorize creates apply.ready or outreach.ready work. Claim the approved item and consume take_action_permit immediately before execution.
 
 ### Q21. Who may push/pull; locking / claim / ack
 

@@ -15,6 +15,7 @@ const (
 
 // AskDecision is the server's classification of one human message.
 type AskDecision struct {
+	Intent      string    `json:"intent,omitempty"`
 	Lane        string    `json:"lane"`
 	EnterLoop   bool      `json:"enter_loop"`
 	AskUser     bool      `json:"ask_user"`
@@ -107,8 +108,41 @@ var (
 )
 
 // RouteAsk classifies a human message. The server decides the loop.
+var (
+	boardRequest   = regexp.MustCompile(`\bboards?\b`)
+	boardAdminVerb = regexp.MustCompile(`\b(create|make|assign|move|pin|organize|split|add|set up)\b`)
+	boardReadVerb  = regexp.MustCompile(`\b(list|read|show|get|view|count|what)\b`)
+	prohibit       = regexp.MustCompile(`\b(no|never|don t|dont|do not|without) (any )?(applications?|applying|apply|outreach|send|submit|reach out)\b`)
+)
+
+func specificIntent(intent, instruction string) AskDecision {
+	return AskDecision{Intent: intent, Specific: intent != "blocked", Instruction: intent + ": " + instruction}
+}
+
 func RouteAsk(text string) AskDecision {
 	norm := stripLeading(normalizeAsk(text))
+	if boardRequest.MatchString(norm) {
+		if negWord.MatchString(norm) || strings.HasPrefix(norm, "no ") {
+			return specificIntent("blocked", "Clarify the requested board operation.")
+		}
+		if boardAdminVerb.MatchString(norm) {
+			return specificIntent("board_admin", "Use manage_board or native bulk board tools only. Preview assignments first.")
+		}
+		if boardReadVerb.MatchString(norm) {
+			return specificIntent("board_read", "Read only. Use list_boards or list_job_tags with boards_only=true and list_jobs with board_id.")
+		}
+	}
+	if prohibit.MatchString(norm) || strings.Contains(norm, "discovery only") || strings.Contains(norm, "apply ready") {
+		if findVerb.MatchString(norm) || strings.Contains(norm, "discovery only") {
+			return enterDecision(LaneFind)
+		}
+		if strings.Contains(norm, "apply ready") && boardReadVerb.MatchString(norm) && !prohibit.MatchString(norm) {
+			return specificIntent("job_read", "Read only. Use list_jobs with status apply_ready.")
+		}
+		if !strings.HasPrefix(norm, "apply to ") || prohibit.MatchString(norm) {
+			return specificIntent("blocked", "No execution permitted. Clarify the requested operation.")
+		}
+	}
 	if isGreeting(norm) {
 		return askDecision()
 	}

@@ -20,3 +20,11 @@ func sameRequisition(existing Job, incomingApply, company, title, location strin
 	}
 	return existingApply == "" || incomingApply == ""
 }
+
+// SameOpening gives a known employer requisition precedence over URL aliases.
+func SameOpening(a, b Job) bool {
+	if a.ReqID != "" && b.ReqID != "" {
+		return strings.EqualFold(a.Company, b.Company) && a.ReqID == b.ReqID
+	}
+	return sameRequisition(a, b.ApplyURL, b.Company, b.Title, b.Location)
+}

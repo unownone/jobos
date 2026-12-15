@@ -27,6 +27,9 @@ func (s *Server) listJobs(c *gin.Context) {
 		fail(c, 422, "board name is required")
 		return
 	}
+	if id := c.Query("board_id"); id != "" {
+		f.Board = id
+	}
 	f.Tag = c.Query("tag")
 	f.SortTag = c.Query("sort_tag")
 	if v := c.Query("stopped"); v != "" {
@@ -182,6 +185,9 @@ func (s *Server) createJob(c *gin.Context) {
 	id, _ := body["id"].(string)
 	if id == "" {
 		id = slug(company, title)
+		if req := strAny(body["req_id"]); req != "" {
+			id += "-" + digestOf(req)[:12]
+		}
 	}
 	if _, err := s.DB.Job(c.Request.Context(), p.AccountID, id); err == nil {
 		fail(c, 409, "job id already exists: "+id)
@@ -189,7 +195,7 @@ func (s *Server) createJob(c *gin.Context) {
 	}
 	applyURL, _ := body["apply_url"].(string)
 	location, _ := body["location"].(string)
-	if dup, ok, _ := s.DB.FindDuplicate(c.Request.Context(), p.AccountID, applyURL, company, title, location); ok {
+	if dup, ok, _ := s.DB.FindDuplicate(c.Request.Context(), p.AccountID, applyURL, company, title, location, strAny(body["req_id"])); ok {
 		c.JSON(409, gin.H{"detail": "duplicate job", "existing_id": dup.ID})
 		return
 	}
@@ -203,14 +209,13 @@ func (s *Server) createJob(c *gin.Context) {
 	}
 	j := jobFromMap(p.AccountID, id, body)
 	j.Status = status
-	j.CreatedAt, j.UpdatedAt = now(), now()
+	j.CreatedAt, j.UpdatedAt = now(), jobVersion()
 	j.CreatedByRole = p.Role
 	if err := s.DB.SaveJob(c.Request.Context(), j); err != nil {
 		fail(c, 500, err.Error())
 		return
 	}
 	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: p.AccountID, TS: now(), JobID: j.ID, ActorRole: p.Role, Actor: p.Actor, Action: "create", ToStatus: j.Status})
-	s.syncQueue(c, p, j)
 	s.invalidateJobs(c, p.AccountID)
 	s.RT.Publish(p.AccountID, "job", gin.H{"action": "create", "id": j.ID})
 	c.JSON(http.StatusCreated, gin.H{"job": j, "role": p.Role})
@@ -347,7 +352,7 @@ func (s *Server) patchJob(c *gin.Context) {
 	next.Status = j.Status
 	next.CreatedAt = j.CreatedAt
 	next.CreatedByRole = j.CreatedByRole
-	next.UpdatedAt = now()
+	next.UpdatedAt = jobVersion()
 	next.Stopped = j.Stopped
 	if b, ok := body["stopped"].(bool); ok && p.Role == "admin" {
 		next.Stopped = b
@@ -357,36 +362,54 @@ func (s *Server) patchJob(c *gin.Context) {
 		return
 	}
 	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: p.AccountID, TS: now(), JobID: j.ID, ActorRole: p.Role, Actor: p.Actor, Action: "patch", FromStatus: from, ToStatus: next.Status, Fields: mustJSON(body)})
-	s.syncQueue(c, p, next)
 	s.invalidateJobs(c, p.AccountID)
 	s.RT.Publish(p.AccountID, "job", gin.H{"action": "patch", "id": next.ID, "status": next.Status})
 	c.JSON(http.StatusOK, gin.H{"job": next, "role": p.Role})
 }
 
-func (s *Server) syncQueue(c *gin.Context, p principal, j store.Job) {
-	if j.Stopped {
-		return
-	}
-	if j.Status == "apply_ready" && packetComplete(j.ApplyPacket) {
-		s.upsertQueue(c, p, "apply.ready", j.ID)
-	}
-	kind := strings.ToLower(j.ApplyKind)
-	if j.Status == "applied" || ((kind == "network" || kind == "outreach_only") && j.Status == "outreach_ready") {
-		s.upsertQueue(c, p, "outreach.ready", j.ID)
-	}
-}
+// Approvals bind to the precise job revision, including edits within a second.
+func jobVersion() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-func (s *Server) upsertQueue(c *gin.Context, p principal, kind, jobID string) {
-	key := kind + ":" + jobID
-	if _, ok, _ := s.DB.QueueByDedupe(c.Request.Context(), p.AccountID, key); ok {
+// Only a CSRF-protected human session may authorize one specific job and action.
+func (s *Server) authorizeAction(c *gin.Context) {
+	p := principalFrom(c)
+	if p.Auth != "session" || p.Role != "admin" {
+		fail(c, 403, "human approval required")
 		return
 	}
-	item := store.QueueItem{
-		ID: newID("qi_"), AccountID: p.AccountID, Kind: kind, Track: kindTrack[kind], JobID: jobID,
-		Payload: mustJSON(gin.H{"job_id": jobID}), Status: "open", DedupeKey: key, CreatedAt: now(),
+	var body map[string]string
+	if c.ShouldBindJSON(&body) != nil || len(body) != 1 {
+		fail(c, 422, "action required")
+		return
 	}
-	_ = s.DB.SaveQueue(c.Request.Context(), item)
-	s.RT.Publish(p.AccountID, "queue", gin.H{"action": "push", "id": item.ID, "kind": kind})
+	j, err := s.DB.Job(c.Request.Context(), p.AccountID, c.Param("id"))
+	if err != nil || j.Stopped {
+		fail(c, 409, "job unavailable")
+		return
+	}
+	if revision := c.GetHeader("If-Match"); revision != "" && revision != approvalRevision(j, body["action"]) {
+		fail(c, 409, "job changed; request a fresh approval link")
+		return
+	}
+	kind := approvedKind(j, body["action"])
+	if kind == "" {
+		fail(c, 409, "job not eligible for this action")
+		return
+	}
+	key := "approved:" + kind + ":" + j.ID + ":" + j.UpdatedAt
+	if q, ok, err := s.DB.QueueByDedupe(c.Request.Context(), p.AccountID, key); err != nil {
+		fail(c, 500, "approval lookup failed")
+		return
+	} else if ok {
+		c.JSON(200, q)
+		return
+	}
+	q := store.QueueItem{ID: newID("qi_"), AccountID: p.AccountID, Kind: kind, Track: kindTrack[kind], JobID: j.ID, Payload: mustJSON(gin.H{"job_id": j.ID, "approved_by": p.UserID, "action": body["action"], "version": j.UpdatedAt}), Status: "open", DedupeKey: key, CreatedAt: now()}
+	if err := s.DB.SaveQueue(c.Request.Context(), q); err != nil {
+		fail(c, 409, "approval conflict")
+		return
+	}
+	c.JSON(201, q)
 }
 
 func (s *Server) deleteJob(c *gin.Context) {
@@ -431,7 +454,7 @@ func (s *Server) setStopped(c *gin.Context, stopped bool) {
 	if body.Reason != "" {
 		j.StopReason = body.Reason
 	}
-	j.UpdatedAt = now()
+	j.UpdatedAt = jobVersion()
 	_ = s.DB.SaveJob(c.Request.Context(), j)
 	action := "resume"
 	if stopped {
@@ -505,7 +528,7 @@ func (s *Server) importJobs(c *gin.Context) {
 		if j.Status == "" {
 			j.Status = "discovered"
 		}
-		j.CreatedAt, j.UpdatedAt = now(), now()
+		j.CreatedAt, j.UpdatedAt = now(), jobVersion()
 		if err := s.DB.SaveJob(c.Request.Context(), j); err == nil {
 			n++
 		}
@@ -1022,8 +1045,8 @@ func (s *Server) queuePush(c *gin.Context) {
 		fail(c, 422, "unknown queue kind")
 		return
 	}
-	if systemQueueKind(body.Kind) && p.Role != "admin" {
-		fail(c, 403, "apply.ready and outreach.ready are system-enqueued on job status")
+	if systemQueueKind(body.Kind) {
+		fail(c, 403, "separate human authorization required")
 		return
 	}
 	if !contains(produceKinds(p.Role), body.Kind) {
@@ -2224,6 +2247,7 @@ func (s *Server) seedSkills(c *gin.Context) {
 func (s *Server) Seed(ctx context.Context) int {
 	type row struct{ slug, name, role, tag, body string }
 	rows := []row{
+		{"board-management", "Board management", "maintain", "board", "Use native boards only. Preview before assignment."},
 		{"job-discovery", "Job discovery", "discovery", "source", "Find and score jobs. Never Easy Apply."},
 		{"job-apply", "Job apply", "apply", "apply", "Submit from the apply packet and log proof."},
 		{"job-outreach", "Job outreach", "outreach", "outreach", "Email with the resume PDF and a short LinkedIn note."},
@@ -2233,13 +2257,24 @@ func (s *Server) Seed(ctx context.Context) int {
 	n := 0
 	for _, row := range rows {
 		id := "skl_" + row.slug
-		if _, err := s.DB.Skill(ctx, id); err == nil {
+		old, existingErr := s.DB.Skill(ctx, id)
+		body, readErr := os.ReadFile(filepath.Join(s.Cfg.RepoRoot, "skills", row.slug, "SKILL.md"))
+		if readErr == nil {
+			row.body = string(body)
+		}
+		if existingErr == nil && (readErr != nil || old.Version > 1 || old.Origin != "github" || old.AccountID != "shared" || old.Body == row.body || s.Cfg.RepoRoot == "") {
 			continue
 		}
 		if agentflow.NormalizeLane(row.role) != "" {
 			row.body += "\n\n" + boardLookup
 		}
 		sk := store.Skill{ID: id, AccountID: "shared", Slug: row.slug, Name: row.name, Kind: "skill", Role: row.role, Tags: mustJSON([]string{row.tag}), Scope: "shared", Status: "approved", Body: row.body, Origin: "github", Version: 1, CreatedAt: now(), UpdatedAt: now()}
+		if readErr == nil {
+			sk.Version = 2
+		}
+		if existingErr == nil {
+			sk.CreatedAt = old.CreatedAt
+		}
 		if err := s.DB.SaveSkill(ctx, sk); err == nil {
 			n++
 		}
@@ -2421,6 +2456,32 @@ func (s *Server) sendPeer(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"task": task, "peer_id": c.Param("id")})
 }
 
+func (s *Server) takePermit(c *gin.Context) {
+	var args map[string]any
+	if c.ShouldBindJSON(&args) != nil {
+		fail(c, 422, "id and action required")
+		return
+	}
+	result, err := s.issuePermit(c, principalFrom(c), args)
+	if err != nil {
+		fail(c, 403, err.Error())
+		return
+	}
+	c.JSON(200, result)
+}
+func (s *Server) issuePermit(c *gin.Context, p principal, args map[string]any) (gin.H, error) {
+	action := strAny(args["action"])
+	kind := map[string]string{"submit": "apply.ready", "send": "outreach.ready"}[action]
+	if len(args) != 2 || p.UserID == "" || kind == "" || !contains(consumeKinds(p.Role), kind) {
+		return nil, errString("execution not authorized")
+	}
+	job, err := s.DB.TakePermit(c.Request.Context(), p.AccountID, p.UserID, strAny(args["id"]), kind, now())
+	if err != nil {
+		return nil, errString("no current unspent human approval; reconcile before retry")
+	}
+	return gin.H{"job_id": job, "action": action, "authorized": true}, nil
+}
+
 func (s *Server) validLinks(c *gin.Context, account string, person store.Person) bool {
 	ids := person.OtherJobIDs
 	if person.JobID != "" {
@@ -2437,4 +2498,29 @@ func (s *Server) validLinks(c *gin.Context, account string, person store.Person)
 		}
 	}
 	return true
+}
+
+func approvedKind(j store.Job, action string) string {
+	if j.Stopped {
+		return ""
+	}
+	kind := ""
+	switch action {
+	case "submit":
+		if j.Status == "apply_ready" && packetComplete(j.ApplyPacket) {
+			kind = "apply.ready"
+		}
+	case "send":
+		if j.Status == "outreach_ready" || j.Status == "applied" {
+			kind = "outreach.ready"
+		}
+	}
+
+	return kind
+}
+
+// Bind the review page to an account, a job revision and a single action.
+// This digest is a concurrency check, never a credential.
+func approvalRevision(j store.Job, action string) string {
+	return digestOf([]string{j.AccountID, j.ID, j.UpdatedAt, action})
 }

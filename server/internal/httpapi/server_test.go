@@ -72,6 +72,11 @@ func TestSignupOnboardJobQueueAndStream(t *testing.T) {
 	}
 
 	id := jobID(t, client, ts.URL)
+	res = postJSON(t, client, ts.URL+"/api/jobs/"+id+"/authorize", `{"action":"submit"}`, csrf)
+	if res.StatusCode != 201 {
+		t.Fatal(readBody(res))
+	}
+	res.Body.Close()
 	note := `{"pod":"common","kind":"hub_note","title":"Greenhouse quirk","job_id":"` + id + `","company":"Analytical Engines","body":"Greenhouse drops the session after one submit click on the apply form."}`
 	res = postJSON(t, client, ts.URL+"/api/memory/items", note, csrf)
 	if res.StatusCode != 201 && res.StatusCode != 200 {

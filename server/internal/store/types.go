@@ -357,6 +357,8 @@ type Task struct {
 }
 
 type Store interface {
+	TakePermit(context.Context, string, string, string, string, string) (string, error)
+	Workflow(context.Context, string, bool, bool, WorkflowChange) error
 	Name() string
 	Ping(ctx context.Context) error
 	Close() error
@@ -394,7 +396,7 @@ type Store interface {
 	Job(ctx context.Context, accountID, id string) (Job, error)
 	ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, error)
 	DeleteJob(ctx context.Context, accountID, id string) error
-	FindDuplicate(ctx context.Context, accountID, applyURL, company, title, location string) (Job, bool, error)
+	FindDuplicate(ctx context.Context, accountID, applyURL, company, title, location string, req ...string) (Job, bool, error)
 	CountByStatus(ctx context.Context, accountID string) (map[string]int, error)
 	AccountCounts(ctx context.Context, accountID string) (AccountCounts, error)
 

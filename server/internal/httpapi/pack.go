@@ -33,7 +33,7 @@ var trackSkills = map[string][]string{
 	"discovery":   {"skill-and-mcp-catalog", "job-discovery", "deep-research"},
 	"application": {"job-apply", "deep-research"},
 	"outreach":    {"job-outreach", "deep-research"},
-	"maintenance": {"skill-maintainer", "skill-and-mcp-catalog"},
+	"maintenance": {"board-management", "skill-maintainer", "skill-and-mcp-catalog"},
 }
 
 var trackReadings = map[string][]string{
@@ -237,7 +237,7 @@ func (s *Server) onboarding(c *gin.Context) {
 		"candidate":          gin.H{"present": source == "blob", "source": source, "resume_url": resumeURL},
 		"catalog_updated_at": catalogUpdated(s.Cfg.RepoRoot),
 		"registry":           "/api/registry/skills", "mcp_registry": "/api/registry/mcps",
-		"loops":              "/api/loops/recipes",
+		"loops": "/api/loops/recipes",
 	})
 }
 

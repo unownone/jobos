@@ -12,6 +12,11 @@ outputs: [proof, outreach_packet]
 
 # Job apply
 
+## Required authorization
+
+A lane, status, packet or earlier discovery instruction cannot authorize execution. Only a separate human-approved workflow can. When the human explicitly asks to act, use `get_action_approval_link` with the job `id` and `action` (submit). Give the review URL to the human. Never open or confirm it for them. A link grants no authority. Claim `apply.ready` with `queue_claim`. Verify the job and stop on any changed terms, missing proof of eligibility or unconfirmed answer. Immediately before acting call `take_action_permit` with the claimed item `id` and `action` set to `submit`. Verify the returned job ID. Without a current permit, stop. After a lost response reconcile provider proof before seeking fresh authority. Never replay an uncertain action. Record proof and read back the stored status. This gate overrides any legacy instructions below.
+
+
 You submit. You do not source. You do not cold-email. Claim order, hosted apply URLs, and Greenhouse / Ashby questions are in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md). Open `apply_packet.url`. Do not POST Greenhouse's application endpoint or Lever's keyed apply endpoint.
 
 ## Named boards
@@ -50,8 +55,8 @@ Outline: `docs/catalogs/skill-outline.md`.
 ## Startup sequence
 
 1. Read `profiles/candidate.yaml`, or `GET /api/candidate/public` on the Hub. If neither gives a profile, stop for the human to finish `/onboarding`. Fetch the resume with `GET /api/candidate/resume` when the packet needs the PDF.
-2. Claim `apply_ready` first by `posted_at` desc, then human-approved `shortlisted` the same way, still inside the cap of 5. Newest `employer_publish` first in each group. Undated rows come after those. `list_jobs` uses `sort=posted_at` and `dir=desc`.
-3. Claim `owners.apply` and set `applying` before opening a portal.
+2. Claim only approved `apply.ready` work. Skip jobs without approval.
+3. Keep the approved job version unchanged until the final permit check.
 4. Follow `apply_packet` in the YAML. If the packet is incomplete, bounce to discovery (`apply_blocked: packet incomplete`) instead of guessing a URL.
 5. If Hub is up, recall `/api/memory/recall?company=` for this employer before opening the ATS. Store a `portal_quirk` or `blocker` only when the packet was wrong or the site did something another applicator must know.
 

@@ -50,7 +50,7 @@ func produceKinds(role string) []string {
 }
 
 func systemQueueKind(kind string) bool {
-	return kind == "apply.ready" || kind == "outreach.ready"
+	return kind == "apply.blocked_retry" || kind == "apply.ready" || kind == "outreach.ready"
 }
 
 func consumeKinds(role string) []string {
