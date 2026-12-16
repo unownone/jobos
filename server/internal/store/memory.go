@@ -44,6 +44,7 @@ type Memory struct {
 	oauthGrants  map[string]OAuthGrant
 	oauthSpent   []OAuthSpent
 	oauthAgents  map[string]OAuthAgent
+	firebase     map[string]string
 }
 
 func NewMemory() *Memory {
@@ -74,10 +75,97 @@ func NewMemory() *Memory {
 		oauthCodes:   map[string]OAuthCode{},
 		oauthGrants:  map[string]OAuthGrant{},
 		oauthAgents:  map[string]OAuthAgent{},
+		firebase:     map[string]string{},
 	}
 }
 
-func (m *Memory) Name() string               { return "memory" }
+func (m *Memory) Name() string { return "memory" }
+
+func (m *Memory) FirebaseUser(ctx context.Context, uid string) (Account, User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id, ok := m.firebase[uid]
+	if !ok {
+		return Account{}, User{}, ErrNotFound
+	}
+	u, ok := m.users[id]
+	if !ok {
+		return Account{}, User{}, ErrNotFound
+	}
+	a, ok := m.accounts[u.AccountID]
+	if !ok {
+		return Account{}, User{}, ErrNotFound
+	}
+	return a, u, nil
+}
+func (m *Memory) FirebaseLinked(ctx context.Context, userID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range m.firebase {
+		if id == userID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+func (m *Memory) LinkFirebase(ctx context.Context, userID, uid, email string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[userID]
+	if !ok {
+		return ErrNotFound
+	}
+	if _, ok := m.firebase[uid]; ok {
+		return ErrConflict
+	}
+	for _, other := range m.users {
+		if other.ID != userID && strings.EqualFold(other.Email, email) && email != "" {
+			return ErrConflict
+		}
+	}
+	for _, id := range m.firebase {
+		if id == userID {
+			return ErrConflict
+		}
+	}
+	m.firebase[uid] = userID
+	u.Email = email
+	m.users[userID] = u
+	return nil
+}
+func (m *Memory) CreateFirebaseAccount(ctx context.Context, a Account, u User, uid string, openSignup bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !openSignup && len(m.accounts) > 0 {
+		return ErrSignupClosed
+	}
+
+	if _, ok := m.userByName[strings.ToLower(a.Username)]; ok {
+		return ErrConflict
+	}
+	if _, ok := m.accounts[a.ID]; ok {
+		return ErrConflict
+	}
+	if _, ok := m.users[u.ID]; ok {
+		return ErrConflict
+	}
+	if _, ok := m.firebase[uid]; ok {
+		return ErrConflict
+	}
+	for _, other := range m.users {
+		if u.Email != "" && strings.EqualFold(other.Email, u.Email) {
+			return ErrConflict
+		}
+	}
+	a.PasswordHash = ""
+	u.PasswordHash = ""
+	m.accounts[a.ID] = a
+	m.users[u.ID] = u
+	m.userByName[strings.ToLower(a.Username)] = u.ID
+	m.adminByAcc[a.ID] = u.ID
+	m.firebase[uid] = u.ID
+	return nil
+}
 func (m *Memory) Ping(context.Context) error { return nil }
 func (m *Memory) Close() error               { return nil }
 

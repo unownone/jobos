@@ -11,6 +11,7 @@ export class ApiError extends Error {
 }
 
 let csrfMemory = "";
+let identityGeneration = 0;
 
 export function rememberCSRF(token: string) {
   if (token) csrfMemory = token;
@@ -29,7 +30,7 @@ export type ApiOptions = Omit<RequestInit, "body" | "headers"> & {
   headers?: HeadersInit;
 };
 
-type CachedJSON = { revision?: number; generated_at?: string };
+type CachedJSON = { revision_epoch?: string; revision?: number; generated_at?: string };
 
 const memCache = new Map<string, CachedJSON>();
 const etags = new Map<string, string>();
@@ -43,7 +44,7 @@ export function rememberCache(path: string, data: unknown): unknown {
   const rec = data as CachedJSON;
   const prev = memCache.get(path);
   if (
-    prev &&
+    prev && prev.revision_epoch === rec.revision_epoch &&
     typeof rec.revision === "number" &&
     typeof prev.revision === "number" &&
     rec.revision < prev.revision
@@ -55,8 +56,14 @@ export function rememberCache(path: string, data: unknown): unknown {
 }
 
 export function clearApiCache() {
+  identityGeneration += 1;
   memCache.clear();
   etags.clear();
+  csrfMemory = "";
+}
+
+function isAuthTransition(path: string, method: string): boolean {
+  return method === "POST" && /^\/api\/auth\/(?:login|signup|firebase|bootstrap|logout)$/.test(path);
 }
 
 export async function api<T = unknown>(path: string, options: ApiOptions = {}): Promise<T> {
@@ -69,18 +76,24 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
     headers.set("X-CSRF", token);
   }
   const method = (options.method || "GET").toUpperCase();
+  const generation = identityGeneration;
   if (method === "GET") {
     const tag = etags.get(path);
     if (tag && !headers.has("If-None-Match")) headers.set("If-None-Match", tag);
   }
   const res = await fetch(path, { credentials: "include", ...options, headers });
+  const authTransition = isAuthTransition(path, method);
+  if (res.ok && authTransition) clearApiCache();
+  const responseGeneration = res.ok && authTransition ? identityGeneration : generation;
+  if (responseGeneration !== identityGeneration) throw new DOMException("Account changed", "AbortError");
   rememberCSRF(res.headers.get("X-CSRF") || "");
+  if (path === "/api/auth/me" && res.status === 401 && generation === identityGeneration) clearApiCache();
   if (res.status === 304) {
     const hit = peekCache<T>(path);
     if (hit !== undefined) return hit;
   }
   const etag = res.headers.get("ETag");
-  if (etag) etags.set(path, etag);
+  if (etag && generation === identityGeneration) etags.set(path, etag);
   const text = await res.text();
   let data: unknown = null;
   if (text) {
@@ -90,17 +103,17 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
       data = text;
     }
   }
-  if (data && typeof data === "object" && typeof (data as { csrf?: unknown }).csrf === "string") {
+  if (responseGeneration !== identityGeneration && res.ok) throw new DOMException("Account changed", "AbortError");
+  if (responseGeneration === identityGeneration && data && typeof data === "object" && typeof (data as { csrf?: unknown }).csrf === "string") {
     rememberCSRF((data as { csrf: string }).csrf);
   }
   if (!res.ok) {
     const record = data && typeof data === "object" ? (data as Record<string, unknown>) : null;
-    if (typeof record?.csrf === "string") rememberCSRF(record.csrf);
     const detail = record?.detail ?? record?.message ?? res.statusText;
     const message = typeof detail === "string" ? detail : JSON.stringify(detail);
     throw new ApiError(message, res.status, data);
   }
-  if (method === "GET") {
+  if (method === "GET" && generation === identityGeneration) {
     data = rememberCache(path, data);
   }
   return data as T;

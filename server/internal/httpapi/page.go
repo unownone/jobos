@@ -185,3 +185,25 @@ func (s *Server) cachedJSON(c *gin.Context, key string, ttl time.Duration, build
 	_ = s.Cache.Set(c.Request.Context(), key, raw, ttl)
 	c.Data(http.StatusOK, "application/json", raw)
 }
+
+// Local revision counters aren't comparable between replicas. Include the
+// committed board revision in cache keys even before Firestore has caught up.
+func (s *Server) boardCacheVersion(c *gin.Context, accountID string) string {
+	if !s.Cfg.FirestoreBoardSync {
+		return ""
+	}
+	if cached, ok := c.Get("boardVersion"); ok {
+		return cached.(string)
+	}
+	pg, ok := s.DB.(*store.Postgres)
+	if !ok {
+		return ""
+	}
+	rev, err := pg.BoardRevision(c.Request.Context(), accountID)
+	if err != nil {
+		return ""
+	}
+	version := ":" + strconv.FormatInt(rev, 10)
+	c.Set("boardVersion", version)
+	return version
+}

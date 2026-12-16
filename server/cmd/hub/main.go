@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/unownone/jobos/server/internal/blob"
+	"github.com/unownone/jobos/server/internal/boardsync"
 	"github.com/unownone/jobos/server/internal/cache"
 	"github.com/unownone/jobos/server/internal/config"
 	"github.com/unownone/jobos/server/internal/httpapi"
@@ -129,6 +130,10 @@ func runServer() {
 
 	cfg := config.Load()
 	cfg.Plug()
+	if err := cfg.ResolveFirebase(context.Background()); err != nil {
+		log.Error("Firebase discovery failed", "error.message", err.Error())
+		os.Exit(1)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -180,6 +185,15 @@ func runServer() {
 	}
 	rt := realtime.New()
 	srv := httpapi.New(cfg, db, blobs, hot, rt)
+	if pg, ok := db.(*store.Postgres); ok && cfg.FirestoreBoardSync && cfg.FirebaseProjectID != "" && cfg.FirebaseAPIKey != "" {
+		workerCtx, stopWorker := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			boardsync.Run(workerCtx, pg, cfg.FirebaseProjectID, boardsync.NewPublisher(cfg.FirebaseProjectID))
+		}()
+		defer func() { stopWorker(); <-done }()
+	}
 	seeded := srv.Seed(ctx)
 	log.Info("hub listening",
 		"server.address", cfg.Addr,

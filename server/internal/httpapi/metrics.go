@@ -16,6 +16,9 @@ func (s *Server) metrics(c *gin.Context) {
 	}
 	rev := s.currentRev(p.AccountID)
 	etag := etagFor(rev)
+	if version := s.boardCacheVersion(c, p.AccountID); version != "" {
+		etag = etag[:len(etag)-1] + version + ":" + s.RT.Epoch() + `"`
+	}
 	cacheMetrics(c, etag)
 	if match := c.GetHeader("If-None-Match"); match != "" && match == etag {
 		c.Status(http.StatusNotModified)
@@ -25,7 +28,7 @@ func (s *Server) metrics(c *gin.Context) {
 }
 
 func (s *Server) metricsPayload(c *gin.Context, p principal) (gin.H, error) {
-	key := "metrics:" + p.AccountID
+	key := "metrics:" + p.AccountID + s.boardCacheVersion(c, p.AccountID)
 	if raw, ok, _ := s.Cache.Get(c.Request.Context(), key); ok {
 		var hit gin.H
 		if json.Unmarshal(raw, &hit) == nil {
@@ -41,8 +44,8 @@ func (s *Server) metricsPayload(c *gin.Context, p principal) (gin.H, error) {
 		counts.JobsByStatus = map[string]int{}
 	}
 	body := gin.H{
-		"generated_at": now(),
-		"revision":     s.currentRev(p.AccountID),
+		"generated_at": now(), "revision_epoch": s.RT.Epoch(),
+		"revision": s.currentRev(p.AccountID),
 		"jobs": gin.H{
 			"total":     counts.JobsTotal,
 			"stopped":   counts.JobsStopped,

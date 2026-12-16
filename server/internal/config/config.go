@@ -31,31 +31,41 @@ type Config struct {
 	BootstrapToken string
 
 	// OpenSignup allows accounts after the first admin exists. Default false.
-	OpenSignup bool
+	OpenSignup          bool
+	FirestoreBoardSync  bool
+	FirebaseAuthEnabled bool
+	FirebaseWebAppID    string
+	FirebaseProjectID   string
+	FirebaseAPIKey      string
 	// CORSOrigins is a strict allow-list. Empty means no cross-origin cookies.
 	CORSOrigins []string
 }
 
 func Load() Config {
 	cfg := Config{
-		Addr:           listenAddr(),
-		PublicURL:      publicURLFromEnv(),
-		RepoRoot:       env("HUB_REPO_ROOT", "/opt/jobos"),
-		WebRoot:        webRoot(),
-		DatabaseURL:    strings.TrimSpace(os.Getenv("DATABASE_URL")),
-		RedisURL:       strings.TrimSpace(os.Getenv("REDIS_URL")),
-		BlobDriver:     blobDriver(),
-		BlobRoot:       env("BLOB_ROOT", "/tmp/jobos-blobs"),
-		S3Endpoint:     strings.TrimSpace(os.Getenv("S3_ENDPOINT")),
-		S3Region:       env("S3_REGION", "us-east-1"),
-		S3Bucket:       env("S3_BUCKET", "jobos"),
-		S3AccessKey:    os.Getenv("S3_ACCESS_KEY"),
-		S3SecretKey:    os.Getenv("S3_SECRET_KEY"),
-		S3UsePathStyle: env("S3_USE_PATH_STYLE", "true") != "false",
-		CompatTokens:   map[string]string{},
-		BootstrapToken: strings.TrimSpace(os.Getenv("HUB_BOOTSTRAP_TOKEN")),
-		OpenSignup:     envOn("OPEN_SIGNUP"),
-		CORSOrigins:    splitComma(os.Getenv("HUB_CORS_ORIGINS")),
+		Addr:                listenAddr(),
+		PublicURL:           publicURLFromEnv(),
+		RepoRoot:            env("HUB_REPO_ROOT", "/opt/jobos"),
+		WebRoot:             webRoot(),
+		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		RedisURL:            strings.TrimSpace(os.Getenv("REDIS_URL")),
+		BlobDriver:          blobDriver(),
+		BlobRoot:            env("BLOB_ROOT", "/tmp/jobos-blobs"),
+		S3Endpoint:          strings.TrimSpace(os.Getenv("S3_ENDPOINT")),
+		S3Region:            env("S3_REGION", "us-east-1"),
+		S3Bucket:            env("S3_BUCKET", "jobos"),
+		S3AccessKey:         os.Getenv("S3_ACCESS_KEY"),
+		S3SecretKey:         os.Getenv("S3_SECRET_KEY"),
+		S3UsePathStyle:      env("S3_USE_PATH_STYLE", "true") != "false",
+		CompatTokens:        map[string]string{},
+		BootstrapToken:      strings.TrimSpace(os.Getenv("HUB_BOOTSTRAP_TOKEN")),
+		FirestoreBoardSync:  envOn("FIRESTORE_BOARD_SYNC"),
+		FirebaseAuthEnabled: envOn("FIREBASE_AUTH_ENABLED"),
+		FirebaseWebAppID:    strings.TrimSpace(os.Getenv("FIREBASE_WEB_APP_ID")),
+		FirebaseProjectID:   strings.TrimSpace(os.Getenv("FIREBASE_PROJECT_ID")),
+		FirebaseAPIKey:      strings.TrimSpace(os.Getenv("FIREBASE_API_KEY")),
+		OpenSignup:          envOn("OPEN_SIGNUP"),
+		CORSOrigins:         splitComma(os.Getenv("HUB_CORS_ORIGINS")),
 	}
 	for role, key := range map[string]string{
 		"discovery":   "BOARD_TOKEN_DISCOVERY",

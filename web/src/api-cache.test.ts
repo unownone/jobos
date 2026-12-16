@@ -27,3 +27,33 @@ describe("metrics memory cache", () => {
     expect(peekCache<{ jobs: { total: number } }>("/api/metrics")?.jobs.total).toBe(5);
   });
 });
+
+it("discards a previous user's delayed response and csrf after Google login", async () => {
+  const { api } = await import("./api");
+  const { vi } = await import("vitest");
+  clearApiCache();
+  let resolve!: (response: Response) => void;
+  const delayed = new Promise<Response>(done => {resolve = done;});
+  const fetcher = vi.fn().mockReturnValueOnce(delayed)
+    .mockResolvedValueOnce(Response.json({ csrf: "new" }))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const old = api("/api/jobs");
+    await api("/api/auth/firebase", {method:"POST"});
+    resolve(Response.json({jobs:["private"],csrf:"old"}));
+    await expect(old).rejects.toMatchObject({name:"AbortError"});
+    expect(peekCache("/api/jobs")).toBeUndefined();
+    await api("/api/jobs",{method:"POST"});
+    expect(fetcher.mock.calls[2][1].headers.get("X-CSRF")).toBe("new");
+  } finally {
+    vi.unstubAllGlobals();
+    clearApiCache();
+  }
+});
+
+it("accepts a lower local revision from a different Hub process", () => {
+  rememberCache("/api/jobs", {revision_epoch:"a", revision:99});
+  rememberCache("/api/jobs", {revision_epoch:"b", revision:1});
+  expect(peekCache("/api/jobs")).toMatchObject({revision_epoch:"b"});
+});

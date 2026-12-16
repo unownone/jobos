@@ -2,6 +2,8 @@
 
 Copy [`mcp.example.json`](mcp.example.json) into your client's MCP file. **Setup instructions (local vs hosted):** [`SETUP.md`](SETUP.md).
 
+On `get_started`, Jobos may include an optional account migration prompt when Firebase migration is configured and the account owner has not linked Firebase. It points to `/login`; choosing to migrate is not required to use MCP.
+
 Local no-key servers are launched with `bash scripts/mcp/*.sh` (`uvx` pins; job-scout clones to gitignored `agent-tools/`). Pins: [`vendor/mcp/PINNED.txt`](../vendor/mcp/PINNED.txt). Hosted snippets live in [`hosted/`](hosted/).
 
 ## Discovery (do not put Playwright or send-mail here)
