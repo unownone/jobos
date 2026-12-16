@@ -95,6 +95,35 @@ describe("board pending", () => {
     await waitFor(() => expect(fetchApi).toHaveBeenCalledWith("/api/people/p1", {method: "PATCH", body: JSON.stringify({job_id: "j2", other_job_ids: ["j1"]})}));
   });
 
+  it("keeps tag edits across a late detail response and distinguishes false from removal", async () => {
+    const user = userEvent.setup();
+    const detail = deferred<unknown>();
+    const flags = ["pay_unconfirmed", "remote", "other"].map(name => ({ name, value_type: "boolean" }));
+    const job = { ...JOB, tags: [{ ...flags[0], value: true }] };
+    fetchApi.mockImplementation(async (path, init) => {
+      if (path === "/api/candidate/status") return CANDIDATE_STATUS;
+      if (path === "/api/metrics") return { jobs: { total: 1, by_status: {} }, agents: {} };
+      if (path === "/api/job-tags") return { tags: flags };
+      if (path === "/api/jobs/j1" && !init?.method) return detail.promise;
+      if (path.startsWith("/api/jobs?")) return { jobs: [job], matched: 1, total: 1 };
+      return {};
+    });
+    setupBoard();
+    await user.click(await screen.findByText("Acme"));
+    await user.click(await within(screen.getByRole("dialog")).findByText("pay_unconfirmed"));
+    await user.click(within(screen.getByRole("dialog")).getByText("remote"));
+    await user.selectOptions(screen.getByLabelText("remote value"), "false");
+    await act(async () => detail.resolve({ job: { ...job, tags: [...job.tags, { ...flags[2], value: null }] } }));
+    expect(screen.getByRole("checkbox", { name: /pay_unconfirmed/ })).not.toBeChecked();
+    expect(screen.getByLabelText("remote value")).toHaveValue("false");
+    expect(screen.getByRole("checkbox", { name: /other/ })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save tags" }));
+    expect(await screen.findByText("Tags saved")).toBeInTheDocument();
+    expect(fetchApi).toHaveBeenCalledWith("/api/jobs/j1/tags", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ tags: [{ ...flags[2], value: null }, { ...flags[1], value: false }] }),
+    }));
+  });
+
   it("assigns a typed tag and filters and sorts by it", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));

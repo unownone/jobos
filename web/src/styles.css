@@ -1850,3 +1850,40 @@ button.is-pending,
 .resume-name { min-width: 0; overflow-wrap: anywhere; }
 .resume-scan { padding: 1rem; border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .resume-scan p { margin: .75rem 0 .25rem; }
+
+.job-tags { min-width: 0; container-type: inline-size; }
+.job-tags h4 { margin-bottom: .5rem; }
+.job-tag, .job-tag-create {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 30%);
+  align-items: center;
+  gap: .75rem;
+  padding-block: .4rem;
+  border-top: 1px solid var(--line);
+}
+.job-tag label {
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .7rem;
+  min-height: 44px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.job-tag label:not(:only-child) { grid-column: 1; }
+.job-modal .job-tag input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.job-tag :is(input, select), .job-tag-create > * { min-width: 0; }
+.job-tags .row { margin-block: .8rem 1rem; }
+.job-tag-create { grid-template-columns: minmax(0, 1fr) 9rem auto; padding-top: 1rem; }
+@container (max-width: 32rem) {
+  .job-tag, .job-tag-create { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  .job-tag label { font-size: .95rem; gap: .5rem; }
+  .job-tag-create button { min-height: 44px; }
+}
