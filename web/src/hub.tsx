@@ -1,4 +1,5 @@
 import type { GoogleConfig } from "./google";
+import { openReview } from "./prosume";
 import {Discovery, ReviewHistory} from "./Discovery";
 import { Contacts, usePeople } from "./Outreach";
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
@@ -882,6 +883,28 @@ export function Onboarding({ me }: { me: SessionMe }) {
       return emptyProfile();
     }
   }, [savedSnapshot]);
+  type SavedResume = { filename: string; bytes: number; uploaded_at?: string; prosume_url?: string };
+  const [resume, setResume] = useState<SavedResume | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [resumeError, setResumeError] = useState(false);
+
+  async function refreshResume() {
+    setChecking(true);
+    setResumeError(false);
+    try {
+      const info = await api<SavedResume & { present: boolean }>("/api/candidate/resume?metadata=1");
+      setResume(info.present ? info : null);
+    } catch {
+      setResumeError(true);
+    } finally {
+      setChecking(false);
+    }
+  }
+  useEffect(() => { void refreshResume(); }, []);
+  useEffect(() => {
+    if (loaded && resume && window.location.hash === "#step4") document.getElementById("step4")?.scrollIntoView?.();
+  }, [loaded, resume]);
+
   const onboarded = loaded && profileComplete(savedValues);
 
   useEffect(() => {
@@ -985,6 +1008,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
   }
 
   async function upload() {
+    setError("");
     const input = document.getElementById("resume") as HTMLInputElement | null;
     const file = input?.files?.[0];
     if (!file) {
@@ -994,8 +1018,9 @@ export function Onboarding({ me }: { me: SessionMe }) {
     await busy.run("upload", async () => {
       try {
         const bytes = await file.arrayBuffer();
-        await api("/api/candidate/resume", { method: "PUT", body: bytes, headers: { "Content-Type": "application/pdf" } });
-        navigate("/board");
+        await api("/api/candidate/resume", { method: "PUT", body: bytes, headers: { "Content-Type": "application/pdf", "X-Resume-Filename": encodeURIComponent(file.name) } });
+        if (resume) await refreshResume();
+        else navigate("/board");
       } catch (err) {
         setError(errMessage(err));
       }
@@ -1074,6 +1099,45 @@ export function Onboarding({ me }: { me: SessionMe }) {
   }
 
   function resumeBlock() {
+    if (checking) return <p role="status">Checking saved resume…</p>;
+    if (resumeError) return <p role="alert">Could not load your resume. <button type="button" onClick={refreshResume}>Retry</button></p>;
+    if (resume) {
+      const url = resume.prosume_url;
+      return (
+        <section id="step4" className="saved-resume" aria-label="Saved resume">
+          <div className="row">
+            <strong className="accent">PDF</strong>
+            <div className="resume-name">
+              <strong>{resume.filename}</strong>
+              <div className="muted">{Math.ceil(resume.bytes / 1024)} KB
+                {resume.uploaded_at && " · Uploaded " + new Date(resume.uploaded_at).toLocaleDateString()}
+              </div>
+            </div>
+          </div>
+          <div className="row">
+            <a href="/api/candidate/resume?inline=1" target="_blank" rel="noopener">View PDF</a>
+            <a href="/api/candidate/resume" download>Download</a>
+            <input hidden id="resume" type="file" accept="application/pdf" onChange={async e => {
+              const input = e.currentTarget;
+              if (input.files?.length) await upload();
+              input.value = "";
+            }} />
+            {me.role === "admin" && <button type="button" className="quiet" disabled={busy.any} onClick={() => document.getElementById("resume")?.click()}>
+              {busy.pending("upload") ? "Replacing…" : "Replace"}
+            </button>}
+          </div>
+          {url && <div className="resume-scan">
+            <button type="button" disabled={busy.any} onClick={() => busy.run("scan", async () => {
+              setError("");
+              try { await openReview(url, resume.filename); }
+              catch (err) { setError(errMessage(err)); }
+            })}>{busy.pending("scan") ? "Opening Pro-sume…" : "✦ Scan in Pro-sume ↗"}</button>
+            <p>Get your JevScore, ATS feedback and suggestions.</p>
+            <small className="muted">Scanning shares this PDF with Pro-sume, which saves the extracted text for review.</small>
+          </div>}
+        </section>
+      );
+    }
     return (
       <div id="step4" className="step-panel resume-panel">
         <p>Resume PDF lives in Hub object storage. Outreach emails attach it. LinkedIn DMs cannot.</p>

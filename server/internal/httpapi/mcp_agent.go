@@ -743,7 +743,7 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	case "put_candidate":
 		payload, err = s.toolPutCandidate(c, grant, args)
 	case "get_resume":
-		payload, err = s.toolGetResume(c, grant)
+		payload, err = s.toolGetResume(c, grant, args)
 	case "put_resume":
 		payload, err = s.toolPutResume(c, grant, args)
 	case "memory_pods":
@@ -1369,7 +1369,7 @@ func advertisedTools(profile string) []gin.H {
 		switch tool["name"] {
 		case "get_started", "identify", "route_ask", "report_capabilities", "set_session_lanes", "evaluate_lane",
 			"read_skill", "manage_board", "list_job_tags", "define_job_tag", "set_job_tags", "list_jobs", "get_job", "normalize_hit", "create_job", "update_job",
-			"list_people", "get_person", "create_person", "update_person", "pause_job", "resume_job", "list_events":
+			"get_resume", "put_resume", "list_people", "get_person", "create_person", "update_person", "pause_job", "resume_job", "list_events":
 			out = append(out, tool)
 		}
 	}
@@ -1466,7 +1466,7 @@ func toolCatalog() []gin.H {
 		{"name": "rotate_agent_key", "description": "Rotate an agent/owner API key.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "disable_agent", "description": "Disable an agent or owner.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "put_candidate", "description": "Write candidate YAML (admin).", "inputSchema": obj(gin.H{"yaml": gin.H{"type": "string"}}, "yaml")},
-		{"name": "get_resume", "description": "Download resume as base64 PDF.", "inputSchema": obj(gin.H{})},
+		{"name": "get_resume", "description": "Get resume metadata and authenticated Pro-sume launch page when configured. Includes base64 PDF unless metadata_only.", "inputSchema": obj(gin.H{"metadata_only": gin.H{"type": "boolean"}})},
 		{"name": "put_resume", "description": "Upload resume PDF as base64 (admin).", "inputSchema": obj(gin.H{"base64": gin.H{"type": "string"}}, "base64")},
 		{"name": "memory_pods", "description": "List writable memory pods and policy.", "inputSchema": obj(gin.H{})},
 		{"name": "patch_memory", "description": "Patch a memory item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "body": gin.H{"type": "string"}, "kind": gin.H{"type": "string"}}, "id")},

@@ -193,7 +193,7 @@ func TestBoardCatalog(t *testing.T) {
 	for _, tool := range tools {
 		names[tool["name"]] = true
 	}
-	if !names["manage_board"] || !names["read_skill"] || !names["update_job"] || !names["list_people"] || names["vacuum"] {
+	if !names["get_resume"] || !names["put_resume"] || !names["manage_board"] || !names["read_skill"] || !names["update_job"] || !names["list_people"] || names["vacuum"] {
 		t.Fatal(names)
 	}
 }

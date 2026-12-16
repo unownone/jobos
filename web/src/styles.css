@@ -1836,3 +1836,17 @@ button.is-pending,
 .contacts select { max-width: 17rem; }
 .contacts button { padding: .3rem .55rem; }
 .contacts input[type=checkbox] { width: auto; }
+
+.saved-resume {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-block: 1rem;
+  min-width: 0;
+}
+.saved-resume .row { flex-wrap: wrap; gap: 1rem; }
+.resume-name { min-width: 0; overflow-wrap: anywhere; }
+.resume-scan { padding: 1rem; border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.resume-scan p { margin: .75rem 0 .25rem; }

@@ -509,3 +509,48 @@ func readBody(res *http.Response) string {
 	b, _ := io.ReadAll(res.Body)
 	return string(b)
 }
+
+func TestSavedResume(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"ada","password":"long-enough"}`, "")
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	endpoint := ts.URL + "/api/candidate/resume"
+	const pdf = "%PDF-1.4 sample"
+	req, _ := http.NewRequest("PUT", endpoint, strings.NewReader(pdf))
+	req.Header.Set("Content-Type", "application/pdf")
+	req.Header.Set("X-CSRF", csrf)
+	req.Header.Set("X-Resume-Filename", "Ada%20Lovelace.pdf")
+	res, err := client.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("upload: %v %v", res, err)
+	}
+	res.Body.Close()
+	t.Setenv("PROSUME_URL", "https://studio.example")
+	res, err = client.Get(endpoint + "?metadata=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta struct {
+		Filename string
+		Bytes    int
+		Uploaded string `json:"uploaded_at"`
+		Studio   string `json:"prosume_url"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&meta); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if meta.Filename != "Ada Lovelace.pdf" || meta.Bytes != len(pdf) || meta.Uploaded == "" || meta.Studio != "https://studio.example/review" {
+		t.Fatal(meta)
+	}
+	for suffix, mode := range map[string]string{"": "attachment", "?inline=1": "inline"} {
+		res, err = client.Get(endpoint + suffix)
+		if err != nil || !strings.HasPrefix(res.Header.Get("Content-Disposition"), mode) || readBody(res) != pdf {
+			t.Fatalf("%s: %v %v", mode, res, err)
+		}
+	}
+}

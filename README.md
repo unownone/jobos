@@ -274,3 +274,18 @@ Then, in the agent:
 This repo is meant to be copied, then maintained. Keep process changes in `docs/`, keep skill instructions executable, keep live candidate data out of git.
 
 License: [MIT](LICENSE). Made by [unownone](https://github.com/unownone). Source: [github.com/unownone/jobos](https://github.com/unownone/jobos).
+
+### Resume review in Pro-sume
+
+In **User data**, view or download the saved PDF. Admins can replace it.
+To enable **Scan in Pro-sume**, first build Pro-sume with
+`VITE_JOBOS_ORIGINS=https://jobs.example.org` set to your exact JobOS browser origin.
+Then set `PROSUME_URL=https://review.example.org` on the Hub and restart it.
+Use the final HTTPS origins without redirects. HTTP is supported for localhost
+or 127.0.0.1 development. Leave the Hub setting empty to hide the action.
+
+The action opens a new tab and sends the PDF to that trusted origin.
+Pro-sume stores extracted text and runs its normal general review.
+Both sites must allow the new tab to communicate with its opener.
+If pop-ups or opener isolation prevent transfer, download the PDF and
+upload it manually in Pro-sume.

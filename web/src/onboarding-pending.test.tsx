@@ -103,6 +103,23 @@ email: ada@example.com`,
     expect(screen.getByText("save failed")).toBeInTheDocument();
   });
 
+  it("shows a saved PDF and refreshes the card after replacement", async () => {
+    const user = userEvent.setup();
+    let filename = "first.pdf";
+    fetchApi.mockImplementation(async (path, init) => {
+      if (path === "/api/candidate") return { yaml: CANDIDATE_YAML };
+      if (init?.method === "PUT") filename = decodeURIComponent(new Headers(init.headers).get("X-Resume-Filename")!);
+      return { present: true, filename, bytes: 4096, prosume_url: "https://review.example/review" };
+    });
+    render(<MemoryRouter><Onboarding me={{ actor: "ada", role: "admin" }} /></MemoryRouter>);
+    expect(await screen.findByText("first.pdf")).toBeInTheDocument();
+    expect(screen.getByText("View PDF")).toHaveAttribute("href", "/api/candidate/resume?inline=1");
+    expect(screen.getByText("Download")).toHaveAttribute("download");
+    expect(screen.getByText(/Scan in Pro-sume/)).toBeEnabled();
+    await user.upload(document.querySelector<HTMLInputElement>("#resume")!, new File(["pdf"], "next résumé.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText("next résumé.pdf")).toBeInTheDocument();
+  });
+
   it("validates upload, then uploads resume while pending", async () => {
     const user = userEvent.setup();
     const load = deferred<{ yaml?: string }>();

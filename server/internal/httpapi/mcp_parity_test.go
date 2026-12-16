@@ -213,6 +213,11 @@ func TestMCPParitySurfacesViaTools(t *testing.T) {
 		t.Fatalf("send_peer %s", sent)
 	}
 
+	t.Setenv("PROSUME_URL", "https://review.example")
+	resumeInfo := mcpToolText(t, ts.URL, access, session, 330, "get_resume", `{"metadata_only":true}`)
+	if strings.Contains(resumeInfo, "base64") || !strings.Contains(resumeInfo, "/onboarding#step4") || !strings.Contains(resumeInfo, "candidate-resume.pdf") {
+		t.Fatalf("resume metadata %s", resumeInfo)
+	}
 	resume := mcpToolText(t, ts.URL, access, session, 33, "get_resume", `{}`)
 	if !strings.Contains(resume, `"present": true`) && !strings.Contains(resume, `"present":true`) {
 		t.Fatalf("get_resume %s", resume)
