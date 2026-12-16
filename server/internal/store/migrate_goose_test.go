@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -30,8 +31,8 @@ func TestGooseMigrationSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := provider.ListSources()
-	if len(got) != 12 {
-		t.Fatalf("got %d sources, want 12", len(got))
+	if len(got) != 14 {
+		t.Fatalf("got %d sources, want 14", len(got))
 	}
 	if got[0].Version != 1 || got[0].Type != goose.TypeGo {
 		t.Fatalf("want go v1, got %+v", got[0])
@@ -107,5 +108,30 @@ func TestWorkflowUpgradeLegacy(t *testing.T) {
 		if err != nil || got.Notes != j.Notes || got.Status != j.Status {
 			t.Fatal(got, err)
 		}
+	}
+
+	// The migrated database must preserve password accounts and their IDs.
+	a := Account{ID: "fa", Username: "owner", PasswordHash: "existing"}
+	u := User{ID: "fu", AccountID: a.ID, Kind: "admin"}
+	if err := db.CreateAccount(ctx, a, u); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.LinkFirebase(ctx, u.ID, "project:owner", "owner@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	gotA, gotU, err := db.FirebaseUser(ctx, "project:owner")
+	if err != nil || gotA.ID != a.ID || gotA.PasswordHash != a.PasswordHash || gotU.ID != u.ID || gotU.Email != "owner@example.org" {
+		t.Fatal("linked account changed", err)
+	}
+	b := Account{ID: "fb", Username: "second"}
+	v := User{ID: "fv", AccountID: b.ID, Kind: "admin", Email: "other@example.org"}
+	if err := db.CreateFirebaseAccount(ctx, b, v, "project:new", false); !errors.Is(err, ErrSignupClosed) {
+		t.Fatal("expected closed signup", err)
+	}
+	if err := db.CreateFirebaseAccount(ctx, b, v, "project:owner", true); !errors.Is(err, ErrConflict) {
+		t.Fatal("expected identity conflict", err)
+	}
+	if err := db.CreateFirebaseAccount(ctx, b, v, "project:new", true); err != nil {
+		t.Fatal("failed creation after rollback", err)
 	}
 }

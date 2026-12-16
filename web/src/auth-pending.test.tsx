@@ -73,13 +73,13 @@ describe("auth pending", () => {
   it("grays both auth buttons while login is in flight and clears them on failure", async () => {
     const user = userEvent.setup();
     const gate = deferred<unknown>();
-    fetchApi.mockReturnValue(gate.promise);
+    fetchApi.mockResolvedValueOnce({enabled:false}).mockReturnValue(gate.promise);
     render(
       <MemoryRouter>
         <Login />
       </MemoryRouter>,
     );
-    await user.type(screen.getByLabelText(/username or email/i), "ada");
+    await user.type(await screen.findByLabelText(/username or email/i), "ada");
     await user.type(screen.getByLabelText(/^password$/i), "secret");
     await user.click(screen.getByRole("button", { name: "Log in" }));
     expect(screen.getByRole("button", { name: "Logging in…" })).toBeDisabled();
@@ -94,7 +94,7 @@ describe("auth pending", () => {
   it("labels the signup button while that request is in flight", async () => {
     const user = userEvent.setup();
     const gate = deferred<unknown>();
-    fetchApi.mockReturnValue(gate.promise);
+    fetchApi.mockResolvedValueOnce({enabled:false}).mockReturnValue(gate.promise);
     render(
       <MemoryRouter>
         <Routes>
@@ -103,7 +103,7 @@ describe("auth pending", () => {
         </Routes>
       </MemoryRouter>,
     );
-    await user.type(screen.getByLabelText(/username or email/i), "ada");
+    await user.type(await screen.findByLabelText(/username or email/i), "ada");
     await user.type(screen.getByLabelText(/^password$/i), "secret");
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(screen.getByRole("button", { name: "Creating account…" })).toBeDisabled();
@@ -139,5 +139,39 @@ describe("auth pending", () => {
     expect(screen.getByText("Checking session…")).toHaveClass("sr-only");
     gate.resolve({ admin_bootstrapped: true });
     await screen.findByText("login page");
+  });
+});
+
+vi.mock("./google", () => ({
+  prepareGoogle: async () => async () => ({idToken: "verified", email: "ada@example.com"}),
+}));
+
+it("offers Google first and links an existing account only after explicit consent", async () => {
+  const user = userEvent.setup();
+  fetchApi.mockReset().mockImplementation(async (path, options) => {
+    if (path === "/api/auth/firebase" && !options?.method) return {enabled:true};
+    if (path === "/api/auth/firebase" && JSON.parse(String(options?.body)).action === "login") {
+      const { ApiError } = await import("./api");
+      throw new ApiError("unknown",409,{});
+    }
+    return {};
+  });
+  session.mockReturnValue({status:"out",me:null});
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<Login />} />
+    <Route path="/board" element={<p>My board</p>} />
+  </Routes></MemoryRouter>);
+  const button = await screen.findByRole("button",{name:"Continue with Google"});
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.getByText(/instead \(Legacy\)/)).toBeVisible();
+  await user.click(button);
+  await user.click(await screen.findByText("Link existing account"));
+  await user.type(screen.getByLabelText("Username or email"),"ada");
+  await user.type(screen.getByLabelText("Password"),"secret");
+  await user.click(screen.getByText("Link with Google"));
+  await screen.findByText("My board");
+  expect(fetchApi).toHaveBeenCalledWith("/api/auth/firebase", {
+    method:"POST",body:JSON.stringify({action:"link",idToken:"verified",username:"ada",password:"secret"}),
   });
 });

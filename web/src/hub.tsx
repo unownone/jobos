@@ -1,3 +1,4 @@
+import type { GoogleConfig } from "./google";
 import {Discovery, ReviewHistory} from "./Discovery";
 import { Contacts, usePeople } from "./Outreach";
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
@@ -22,6 +23,7 @@ import {
 import { LoopEditor } from "./loops/LoopEditor";
 import { PendingButton, Scaffold, useKeyedPending } from "./pending";
 import { useSession, type SessionMe } from "./session";
+import { watchBoardSignals, closeBoardAuth } from "./boardSignals";
 
 /** Writable statuses offered in the job editor (common lane transitions). */
 const STATUSES = ["discovered", "shortlisted", "apply_ready", "applied", "outreach_ready", "rejected", "closed_withdrawn"];
@@ -321,6 +323,7 @@ type AgentGrant = {
   session?: AgentSessionView;
 };
 type HubMetrics = {
+  revision_epoch?: string;
   generated_at?: string;
   revision?: number;
   jobs?: { total?: number; stopped?: number; by_status?: Record<string, number> };
@@ -461,6 +464,7 @@ function Logout() {
       } catch {
         // A missing session still leaves the login page.
       }
+      await closeBoardAuth();
       navigate("/login");
     });
   }
@@ -610,6 +614,93 @@ function CandidateGateBanner({ status }: { status: CandidateStatus | null }) {
 }
 
 export function Login() {
+  const [config, setConfig] = useState<GoogleConfig | { enabled: false }>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    api<GoogleConfig | { enabled: false }>("/api/auth/firebase")
+      .then(setConfig).catch(() => setFailed(true));
+  }, []);
+  if (failed) return <Shell narrow><p role="alert">Sign-in is unavailable. Reload to try again.</p></Shell>;
+  if (!config) return <Scaffold rows={4} label="Loading sign-in…" />;
+  if (!config.enabled) return <PasswordLogin />;
+  return <Shell narrow><GoogleLogin config={config} /></Shell>;
+}
+
+function GoogleLogin({config}: {config: GoogleConfig}) {
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [popup, setPopup] = useState<Awaited<ReturnType<typeof import("./google").prepareGoogle>>>();
+  const [identity, setIdentity] = useState<{idToken: string; email: string | null}>();
+  const [mode, setMode] = useState<"login" | "choose" | "create" | "link">("login");
+  const [error, setError] = useState("");
+  const busy = useKeyedPending();
+  useEffect(() => {
+    import("./google").then(m => m.prepareGoogle(config))
+      .then(fn => setPopup(() => fn))
+      .catch(() => setError("Could not load Google sign-in. Reload to retry."));
+  }, [config]);
+
+  function reset() {
+    setIdentity(undefined);
+    setMode("login");
+    setError("");
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!popup || mode === "choose") return;
+    const fields = new FormData(event.currentTarget);
+    setError("");
+    await busy.run("google", async () => {
+      try {
+        const google = identity ?? await popup();
+        setIdentity(google);
+        await api("/api/auth/firebase", { method: "POST", body: JSON.stringify({
+          action: mode, idToken: google.idToken,
+          username: fields.get("username") ?? undefined,
+          password: fields.get("password") ?? undefined,
+        }) });
+        if (config.boardSync) await import("./google").then(m => m.persistBoardAuth()).catch(() => {});
+        const next = params.get("next") || "/board";
+        const safe = next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/board";
+        if (safe.startsWith("/oauth/")) window.location.assign(safe);
+        else navigate(mode === "create" ? "/onboarding" : safe, {replace:true});
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && mode === "login") {
+          setMode("choose");
+          return;
+        }
+        if (err instanceof ApiError && err.status === 401) setIdentity(undefined);
+        setError(err instanceof ApiError ? err.message : "Google sign-in did not finish. Please try again.");
+      }
+    });
+  }
+
+  return <form className="stack card-panel" onSubmit={submit}>
+    <h2>{mode === "link" ? "Connect your existing account" : mode === "create" ? "Create your account" : "Sign in to jobOS"}</h2>
+    {identity && <p>Google account · {identity.email}</p>}
+    {mode === "choose" && <>
+      <p>Do you already have a jobOS account? Link it to keep your jobs and MCP connections.</p>
+      <button type="button" onClick={() => setMode("link")}>Link existing account</button>
+      <button type="button" className="quiet" onClick={() => setMode("create")}>Create a new account</button>
+    </>}
+    {mode === "link" && <p className="muted">Enter your legacy credentials and connect Google once. Next time, use Google to sign in.</p>}
+    {(mode === "link" || mode === "create") && <label>{mode === "link" ? "Username or email" : "Choose a username"}
+      <input name="username" required autoComplete="username" disabled={busy.any} />
+    </label>}
+    {mode === "link" && <label>Password<input name="password" required type="password" autoComplete="current-password" disabled={busy.any} /></label>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {mode !== "choose" && <PendingButton type="submit" pending={busy.any} disabled={!popup || busy.any} pendingLabel="Signing in…">
+      {mode === "login" ? "Continue with Google" : mode === "link" ? "Link with Google" : "Create account"}
+    </PendingButton>}
+    {mode === "login" ?
+      <button type="button" className="quiet" disabled={busy.any} onClick={() => {setMode("link"); setError("");}}>Sign in with username/password instead (Legacy)</button> :
+      <button type="button" className="quiet" disabled={busy.any} onClick={reset}>Back to sign-in</button>}
+  </form>;
+}
+
+function PasswordLogin() {
+
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [username, setUsername] = useState("");
@@ -1589,16 +1680,18 @@ export function Board({ me }: { me: SessionMe }) {
 
   function applyMetrics(dash: HubMetrics) {
     const prev = metrics?.revision || 0;
-    if (typeof dash.revision === "number" && dash.revision < prev) return;
+    if (metrics?.revision_epoch === dash.revision_epoch && typeof dash.revision === "number" && dash.revision < prev) return;
     setMetrics(dash);
     setConnections(dash.agents?.connections || 0);
     setWorking(dash.agents?.working || 0);
     setGrants(dash.agents?.grants || []);
   }
 
+  const metricsRequest = useRef(0);
   async function loadMetrics() {
+    const version = ++metricsRequest.current;
     const dash = await api<HubMetrics>("/api/metrics");
-    applyMetrics(dash);
+    if (version === metricsRequest.current) applyMetrics(dash);
   }
 
   async function loadJobs(): Promise<JobRow[]> {
@@ -1713,29 +1806,54 @@ export function Board({ me }: { me: SessionMe }) {
       }
     });
     let debounce: number | undefined;
-    const source = new EventSource("/api/stream", { withCredentials: true });
-    source.onopen = () => setLive(true);
-    source.onerror = () => setLive(false);
-    source.onmessage = () => {
-      setLive(true);
+    let fallback: number | undefined;
+    let disposed = false;
+    const scheduleReload = () => {
       window.clearTimeout(debounce);
       debounce = window.setTimeout(() => {
-        load().catch(() => {});
+        if (!disposed && !document.hidden) load().catch(() => {});
       }, 300);
+    };
+    const startFallback = () => {
+      if (fallback !== undefined) return;
+      fallback = window.setInterval(() => {
+        if (!document.hidden) scheduleReload();
+      }, 15000);
+    };
+    const stopFallback = () => {
+      if (fallback === undefined) return;
+      window.clearInterval(fallback);
+      fallback = undefined;
+    };
+    const source = new EventSource("/api/stream", { withCredentials: true });
+    source.onopen = () => { setLive(true); stopFallback(); scheduleReload(); };
+    source.onerror = () => { setLive(false); startFallback(); };
+    source.onmessage = () => {
+      setLive(true);
+      scheduleReload();
     };
     const onVis = () => {
       if (document.hidden) return;
-      loadMetrics().catch(() => {});
+      scheduleReload();
     };
-    document.addEventListener("visibilitychange", onVis);
-    const poll = window.setInterval(() => {
-      if (document.hidden) return;
-      loadMetrics().catch(() => {});
+    // Agent presence can change without a job event.
+    const presenceTimer = window.setInterval(() => {
+      if (!document.hidden && fallback === undefined) loadMetrics().catch(() => {});
     }, 15000);
+    // Reconcile across Hub replicas even when the optional listener is offline.
+    const reconcile = window.setInterval(() => {
+      if (!document.hidden && fallback === undefined) scheduleReload();
+    }, 60000);
+    const stopSignals = watchBoardSignals(me.boardSignal, scheduleReload);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
+      disposed = true;
       source.close();
+      stopSignals();
+      window.clearInterval(reconcile);
+      window.clearInterval(presenceTimer);
       window.clearTimeout(debounce);
-      window.clearInterval(poll);
+      stopFallback();
       document.removeEventListener("visibilitychange", onVis);
     };
   }, []);

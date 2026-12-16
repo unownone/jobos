@@ -31,6 +31,9 @@ services:
       dockerfile: server/Dockerfile
     environment:
       HUB_ADDR: ":8080"
+      FIRESTORE_BOARD_SYNC: "${FIRESTORE_BOARD_SYNC:-false}"
+      FIREBASE_PROJECT_ID: "${FIREBASE_PROJECT_ID:-}"
+      FIREBASE_API_KEY: "${FIREBASE_API_KEY:-}"
       HUB_PUBLIC_URL: "${HUB_PUBLIC_URL:-http://127.0.0.1:8080}"
       HUB_PLUGINS: "${HUB_PLUGINS:-auto}"
       JOBOS_PG_USER: "${JOBOS_PG_USER:-jobos}"

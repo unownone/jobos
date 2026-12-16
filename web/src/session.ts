@@ -9,6 +9,7 @@ export type SessionUser = {
 };
 
 export type SessionMe = {
+  boardSignal?: import("./boardSignals").BoardSignal;
   actor?: string;
   role?: string;
   kind?: string;

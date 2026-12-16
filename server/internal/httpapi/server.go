@@ -39,22 +39,23 @@ const (
 )
 
 type Server struct {
-	Cfg       config.Config
-	DB        store.Store
-	Blobs     blob.Store
-	Cache     cache.Cache
-	RT        *realtime.Hub
-	Flow      *agentflow.Flow
-	authMu    sync.Mutex
-	authFails map[string]*authBucket
-	revs      sync.Map
+	verifyFirebase func(context.Context, string, string) (string, string, error)
+	Cfg            config.Config
+	DB             store.Store
+	Blobs          blob.Store
+	Cache          cache.Cache
+	RT             *realtime.Hub
+	Flow           *agentflow.Flow
+	authMu         sync.Mutex
+	authFails      map[string]*authBucket
+	revs           sync.Map
 }
 
 func New(cfg config.Config, db store.Store, blobs blob.Store, c cache.Cache, rt *realtime.Hub) *Server {
 	flow := agentflow.New()
 	flow.SetBackend(flowBackend{db: db, ctx: context.Background()})
 	_ = flow.Load(context.Background())
-	return &Server{Cfg: cfg, DB: db, Blobs: blobs, Cache: c, RT: rt, Flow: flow}
+	return &Server{verifyFirebase: verifyFirebaseToken, Cfg: cfg, DB: db, Blobs: blobs, Cache: c, RT: rt, Flow: flow}
 }
 
 type principal struct {
@@ -93,6 +94,8 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/api/candidate/status", s.candidateStatus)
 	r.GET("/api/candidate/template", s.candidateTemplate)
 	r.GET("/api/registry/catalog", s.catalog)
+	r.GET("/api/auth/firebase", s.firebaseConfig)
+	r.POST("/api/auth/firebase", s.firebaseAuth)
 	r.GET("/api/auth/setup", s.authSetup)
 	r.POST("/api/auth/bootstrap", s.bootstrap)
 	r.POST("/api/auth/signup", s.signup)
@@ -502,16 +505,20 @@ func realCandidate(text string) bool {
 	return profileMissing(text) == ""
 }
 
-func (s *Server) setSession(c *gin.Context, user store.User) {
+func (s *Server) setSession(c *gin.Context, user store.User) error {
 	token := "sess_" + random(24)
 	csrf := random(18)
-	_ = s.DB.CreateSession(c.Request.Context(), store.Session{
+	err := s.DB.CreateSession(c.Request.Context(), store.Session{
 		ID: newID("ses_"), AccountID: user.AccountID, UserID: user.ID,
 		TokenHash: hash(token), CSRFHash: hash(csrf),
 		ExpiresAt: time.Now().UTC().Add(sessionAbsolute).Format(time.RFC3339),
 		LastSeen:  now(),
 	})
+	if err != nil {
+		return err
+	}
 	s.writeSessionCookies(c, token, csrf)
+	return nil
 }
 
 // cookieSecure prefers the live hop, then falls back to HUB_PUBLIC_URL.
@@ -720,6 +727,10 @@ func (s *Server) a2aInfo(c *gin.Context) {
 }
 
 func (s *Server) bootstrap(c *gin.Context) {
+	if s.firebaseConfigured() {
+		fail(c, 403, "Use Google sign-in or link your legacy account at /login")
+		return
+	}
 	if s.Cfg.BootstrapToken == "" {
 		fail(c, 404, "bootstrap is not configured")
 		return
@@ -791,12 +802,19 @@ func (s *Server) bootstrap(c *gin.Context) {
 		return
 	}
 	_ = s.DB.PutKV(c.Request.Context(), "bootstrap.used", "1", now())
-	s.setSession(c, user)
+	if err := s.setSession(c, user); err != nil {
+		fail(c, 500, "Session creation failed")
+		return
+	}
 	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: acc.ID, TS: now(), ActorRole: "admin", Actor: email, Action: "bootstrap"})
 	c.JSON(http.StatusOK, gin.H{"ok": true, "admin_bootstrapped": true, "user": publicUser(user)})
 }
 
 func (s *Server) signup(c *gin.Context) {
+	if s.firebaseConfigured() {
+		fail(c, 403, "Use Google sign-in or link your legacy account at /login")
+		return
+	}
 	var body struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -841,7 +859,10 @@ func (s *Server) signup(c *gin.Context) {
 		fail(c, 500, err.Error())
 		return
 	}
-	s.setSession(c, user)
+	if err := s.setSession(c, user); err != nil {
+		fail(c, 500, "Session creation failed")
+		return
+	}
 	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: acc.ID, TS: now(), ActorRole: "admin", Actor: username, Action: "signup"})
 	c.JSON(http.StatusOK, gin.H{"ok": true, "csrf": c.GetHeader("X-CSRF"), "account": gin.H{"id": acc.ID, "username": acc.Username}, "user": publicUser(user)})
 }
@@ -859,6 +880,10 @@ func publicUser(u store.User) gin.H {
 }
 
 func (s *Server) login(c *gin.Context) {
+	if s.firebaseConfigured() {
+		fail(c, 403, "Use Google sign-in or link your legacy account at /login")
+		return
+	}
 	var body struct {
 		Username string `json:"username"`
 		Email    string `json:"email"`
@@ -892,7 +917,10 @@ func (s *Server) login(c *gin.Context) {
 		return
 	}
 	s.clearAuthFailures(c, "login", ident)
-	s.setSession(c, user)
+	if err := s.setSession(c, user); err != nil {
+		fail(c, 500, "Session creation failed")
+		return
+	}
 	actor := user.DisplayName
 	if actor == "" {
 		actor = user.Email
@@ -955,6 +983,13 @@ func (s *Server) me(c *gin.Context) {
 	if p.UserID != "" {
 		if u, err := s.DB.User(c.Request.Context(), p.UserID); err == nil {
 			out["user"] = publicUser(u)
+			if pg, ok := s.DB.(*store.Postgres); ok && s.firebaseEnabled() && s.Cfg.FirestoreBoardSync && p.SessionID != "" {
+				if key, err := pg.BoardSignalUID(c.Request.Context(), p.UserID); err == nil {
+					if uid, match := strings.CutPrefix(key, s.Cfg.FirebaseProjectID+":"); match {
+						out["boardSignal"] = gin.H{"uid": uid, "projectId": s.Cfg.FirebaseProjectID, "authDomain": s.Cfg.FirebaseProjectID + ".firebaseapp.com", "apiKey": s.Cfg.FirebaseAPIKey}
+					}
+				}
+			}
 		}
 	}
 	if raw, err := c.Cookie(cookieCSRF); err == nil && raw != "" {

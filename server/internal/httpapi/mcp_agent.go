@@ -861,6 +861,18 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 	if text := strings.TrimSpace(strAny(args["text"])); text != "" {
 		out["route"] = agentflow.RouteAsk(text)
 	}
+	// Firebase migration is an optional account convenience. Keep it out of
+	// the normal MCP path unless Firebase is configured and this owner has not
+	// linked an identity yet.
+	if s.firebaseEnabled() && grant.UserID != "" {
+		if linked, linkErr := s.DB.FirebaseLinked(c.Request.Context(), grant.UserID); linkErr == nil && !linked {
+			out["migration"] = gin.H{
+				"available": true,
+				"message":   "Please connect Google to verify your email for dashboard sign-in. Choose the legacy option and enter your credentials only on the jobOS sign-in page. MCP access continues.",
+				"url":       s.publicURL(c) + "/login",
+			}
+		}
+	}
 	return out
 }
 

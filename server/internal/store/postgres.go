@@ -16,6 +16,41 @@ type Postgres struct {
 	pool *pgxpool.Pool
 }
 
+func (p *Postgres) PendingBoardSync(ctx context.Context, limit int) ([]BoardSync, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := p.pool.Query(ctx, `WITH pending AS (
+ SELECT account_id FROM board_sync_outbox
+ WHERE queued_at IS NOT NULL AND retry_at<=now()
+ ORDER BY retry_at,queued_at,account_id LIMIT $1 FOR UPDATE SKIP LOCKED
+ ), leased AS (
+ UPDATE board_sync_outbox o SET retry_at=now()+interval '30 seconds'
+ FROM pending WHERE o.account_id=pending.account_id RETURNING o.account_id,o.revision
+ )
+ SELECT l.account_id,f.uid,l.revision FROM leased l JOIN users u ON u.account_id=l.account_id
+ JOIN firebase_identities f ON f.user_id=u.id WHERE coalesce(u.disabled_at,'')='' `, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BoardSync{}
+	for rows.Next() {
+		var s BoardSync
+		if err = rows.Scan(&s.AccountID, &s.UID, &s.Revision); err != nil {
+			return nil, err
+		}
+		items = append(items, s)
+	}
+	return items, rows.Err()
+}
+
+func (p *Postgres) AckBoardSync(ctx context.Context, accountID string, revision int64) error {
+	_, err := p.pool.Exec(ctx, `UPDATE board_sync_outbox SET queued_at=CASE WHEN revision=$2 THEN NULL ELSE queued_at END,
+ retry_at=now() WHERE account_id=$1 AND queued_at IS NOT NULL`, accountID, revision)
+	return err
+}
+
 func OpenPostgres(ctx context.Context, url string) (*Postgres, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -426,6 +461,103 @@ func (p *Postgres) CreateAccount(ctx context.Context, a Account, admin User) err
 		return err
 	}
 	if err := insertUser(ctx, tx, admin); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (p *Postgres) FirebaseUser(ctx context.Context, uid string) (Account, User, error) {
+	u, err := scanUser(p.pool.QueryRow(ctx, userSelect+` WHERE id=(SELECT user_id FROM firebase_identities WHERE uid=$1)`, uid))
+	if err != nil {
+		return Account{}, User{}, err
+	}
+	a, err := scanAccount(p.pool.QueryRow(ctx, accountSelect+` WHERE id=$1`, u.AccountID))
+	return a, u, err
+}
+func (p *Postgres) FirebaseLinked(ctx context.Context, userID string) (bool, error) {
+	var yes bool
+	err := p.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM firebase_identities WHERE user_id=$1)`, userID).Scan(&yes)
+	return yes, err
+}
+func (p *Postgres) LinkFirebase(ctx context.Context, userID, uid, email string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var exists bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)`, userID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	var conflict bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id<>$1 AND lower(email)=lower($2) AND $2<>'')`, userID, email).Scan(&conflict); err != nil {
+		return err
+	}
+	if conflict {
+		return ErrConflict
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO firebase_identities(uid,user_id,email) VALUES($1,$2,$3)`, uid, userID, email)
+	if isUnique(err) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE users SET email=$2 WHERE id=$1`, userID, email)
+	if err != nil {
+		if isUnique(err) {
+			return ErrConflict
+		}
+		return err
+	}
+	return tx.Commit(ctx)
+}
+func (p *Postgres) CreateFirebaseAccount(ctx context.Context, a Account, u User, uid string, openSignup bool) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// Serialize the first account check across Hub replicas.
+	if !openSignup {
+		if _, err = tx.Exec(ctx, "LOCK TABLE accounts IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			return err
+		}
+		var exists bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM accounts)").Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return ErrSignupClosed
+		}
+	}
+
+	var conflict bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(email)=lower($1))`, u.Email).Scan(&conflict); err != nil {
+		return err
+	}
+	if conflict {
+		return ErrConflict
+	}
+	u.PasswordHash = ""
+	_, err = tx.Exec(ctx, `INSERT INTO accounts(id,username,password_hash,created_at) VALUES($1,$2,$3,$4)`, a.ID, a.Username, "", a.CreatedAt)
+	if isUnique(err) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	if err = insertUser(ctx, tx, u); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO firebase_identities(uid,user_id,email) VALUES($1,$2,$3)`, uid, u.ID, u.Email)
+	if isUnique(err) {
+		return ErrConflict
+	}
+	if err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -2104,4 +2236,17 @@ func (p *Postgres) ListOAuthAgents(ctx context.Context) ([]OAuthAgent, error) {
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// BoardSignalUID is used only for the signed-in dashboard's own subscription.
+func (p *Postgres) BoardSignalUID(ctx context.Context, userID string) (string, error) {
+	var uid string
+	err := p.pool.QueryRow(ctx, "SELECT uid FROM firebase_identities WHERE user_id=$1", userID).Scan(&uid)
+	return uid, err
+}
+
+func (p *Postgres) BoardRevision(ctx context.Context, accountID string) (int64, error) {
+	var rev int64
+	err := p.pool.QueryRow(ctx, "SELECT coalesce((SELECT revision FROM board_sync_outbox WHERE account_id=$1),0)", accountID).Scan(&rev)
+	return rev, err
 }

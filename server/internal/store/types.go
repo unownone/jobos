@@ -9,6 +9,7 @@ import (
 var (
 	ErrBoardNotFound = errors.New("unknown board, use list_job_tags with boards_only=true for exact names")
 	ErrNotFound      = errors.New("not found")
+	ErrSignupClosed  = errors.New("signup is closed")
 	ErrConflict      = errors.New("conflict")
 )
 
@@ -364,6 +365,10 @@ type Store interface {
 	Close() error
 
 	CreateAccount(ctx context.Context, a Account, admin User) error
+	FirebaseUser(ctx context.Context, uid string) (Account, User, error)
+	FirebaseLinked(ctx context.Context, userID string) (bool, error)
+	LinkFirebase(ctx context.Context, userID, uid, email string) error
+	CreateFirebaseAccount(ctx context.Context, a Account, u User, uid string, openSignup bool) error
 	AccountByUsername(ctx context.Context, username string) (Account, User, error)
 	Account(ctx context.Context, id string) (Account, error)
 
@@ -469,6 +474,13 @@ type Store interface {
 	ListOAuthSpent(ctx context.Context) ([]OAuthSpent, error)
 	SaveOAuthAgent(ctx context.Context, a OAuthAgent) error
 	ListOAuthAgents(ctx context.Context) ([]OAuthAgent, error)
+}
+
+// BoardSync identifies a coalesced account board revision waiting for delivery.
+type BoardSync struct {
+	AccountID string
+	UID       string
+	Revision  int64
 }
 
 type OAuthClient struct {

@@ -97,7 +97,7 @@ func (s *Server) listJobs(c *gin.Context) {
 	f.Limit = pageLimit(c)
 	f.Offset = pageOffset(c)
 	cacheLive(c)
-	key := "jobs:" + p.AccountID + ":" + c.Request.URL.RawQuery
+	key := "jobs:" + p.AccountID + s.boardCacheVersion(c, p.AccountID) + ":" + c.Request.URL.RawQuery
 	var jobs []store.Job
 	matched := 0
 	if raw, ok, _ := s.Cache.Get(c.Request.Context(), key); ok {
@@ -142,7 +142,7 @@ func (s *Server) listJobs(c *gin.Context) {
 	writeJSON(c, http.StatusOK, gin.H{
 		"next_statuses": next, "jobs": jobs, "count": len(jobs), "matched": matched, "total": total,
 		"limit": f.Limit, "offset": f.Offset, "role": p.Role,
-		"revision": s.currentRev(p.AccountID), "generated_at": now(),
+		"revision": s.currentRev(p.AccountID), "revision_epoch": s.RT.Epoch(), "generated_at": now(),
 	})
 }
 
