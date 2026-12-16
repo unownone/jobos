@@ -300,7 +300,11 @@ func (s *S3) Get(ctx context.Context, account, key string) (Object, error) {
 		ctype = *out.ContentType
 	}
 	k, _ := safeKey(key)
-	return Object{Key: k, Content: body, ContentType: ctype, Filename: out.Metadata["filename"]}, nil
+	var updated string
+	if out.LastModified != nil {
+		updated = out.LastModified.UTC().Format(time.RFC3339)
+	}
+	return Object{Key: k, Content: body, ContentType: ctype, Filename: out.Metadata["filename"], UpdatedAt: updated}, nil
 }
 
 func (s *S3) Delete(ctx context.Context, account, key string) error {

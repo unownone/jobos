@@ -57,3 +57,8 @@ Write a memory fact only when another session would otherwise rediscover it: a d
 ## Older API
 
 Invite keys and `X-Role` still work for bots that joined that way. If you are on this MCP connection, use the MCP tools. Do not ask for a second Hub key.
+
+For saved resume details, call `get_resume` with `{"metadata_only":true}`
+as admin, apply or outreach. Share the returned `review_url` with the user
+when they request scoring. They can select **Scan in Pro-sume** on that
+authenticated page to share the PDF and start a general review.

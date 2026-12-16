@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/unownone/jobos/server/internal/agentflow"
+	"github.com/unownone/jobos/server/internal/blob"
 	"github.com/unownone/jobos/server/internal/store"
 )
 
@@ -990,18 +993,50 @@ func (s *Server) putCandidate(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "onboarded": s.onboarded(c, p.AccountID)})
 }
 
+func resumeName(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))
+	if len(name) > 240 || !strings.HasSuffix(strings.ToLower(name), ".pdf") || strings.IndexFunc(name, func(r rune) bool { return r < 32 || r == 127 }) >= 0 {
+		return resumeKey
+	}
+	return name
+}
+
+func resumeMetadata(obj blob.Object) gin.H {
+	name, _ := url.PathUnescape(obj.Filename)
+	info := gin.H{"present": true, "filename": resumeName(name), "bytes": len(obj.Content), "uploaded_at": obj.UpdatedAt, "content_type": "application/pdf"}
+	u, err := url.Parse(strings.TrimSpace(os.Getenv("PROSUME_URL")))
+	if err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+		info["prosume_url"] = u.Scheme + "://" + u.Host + "/review"
+	}
+	return info
+}
+
 func (s *Server) getResume(c *gin.Context) {
 	p := principalFrom(c)
 	if p.Role != "apply" && p.Role != "outreach" && p.Role != "admin" {
 		fail(c, 403, "only apply, outreach, or admin can download the resume PDF")
 		return
 	}
+	c.Header("Cache-Control", "private, no-store")
 	obj, err := s.Blobs.Get(c.Request.Context(), p.AccountID, resumeKey)
+	if errors.Is(err, blob.ErrNotFound) && c.Query("metadata") == "1" {
+		c.JSON(http.StatusOK, gin.H{"present": false})
+		return
+	}
 	if err != nil {
 		fail(c, 404, "resume not found")
 		return
 	}
-	c.Header("Content-Disposition", `attachment; filename="candidate-resume.pdf"`)
+	info := resumeMetadata(obj)
+	if c.Query("metadata") == "1" {
+		c.JSON(200, info)
+		return
+	}
+	disposition := "attachment"
+	if c.Query("inline") == "1" {
+		disposition = "inline"
+	}
+	c.Header("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": info["filename"].(string)}))
 	c.Data(http.StatusOK, "application/pdf", obj.Content)
 }
 
@@ -1024,7 +1059,8 @@ func (s *Server) putResume(c *gin.Context) {
 		fail(c, 422, msg)
 		return
 	}
-	if err := s.Blobs.Put(c.Request.Context(), p.AccountID, resumeKey, body, "application/pdf", resumeKey); err != nil {
+	name, _ := url.PathUnescape(c.GetHeader("X-Resume-Filename"))
+	if err := s.Blobs.Put(c.Request.Context(), p.AccountID, resumeKey, body, "application/pdf", url.PathEscape(resumeName(name))); err != nil {
 		fail(c, 500, err.Error())
 		return
 	}

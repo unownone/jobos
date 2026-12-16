@@ -238,7 +238,7 @@ func (s *Server) toolPutCandidate(c *gin.Context, grant agentflow.Grant, args ma
 	return gin.H{"ok": true, "onboarded": s.onboarded(c, p.AccountID)}, nil
 }
 
-func (s *Server) toolGetResume(c *gin.Context, grant agentflow.Grant) (gin.H, error) {
+func (s *Server) toolGetResume(c *gin.Context, grant agentflow.Grant, args map[string]any) (gin.H, error) {
 	p, err := s.principalFromGrant(c, grant)
 	if err != nil {
 		return nil, err
@@ -250,10 +250,14 @@ func (s *Server) toolGetResume(c *gin.Context, grant agentflow.Grant) (gin.H, er
 	if err != nil {
 		return gin.H{"present": false}, nil
 	}
-	return gin.H{
-		"present": true, "bytes": len(obj.Content), "content_type": "application/pdf",
-		"base64": base64.StdEncoding.EncodeToString(obj.Content),
-	}, nil
+	info := resumeMetadata(obj)
+	if _, ok := info["prosume_url"]; ok {
+		info["review_url"] = strings.TrimRight(s.publicURL(c), "/") + "/onboarding#step4"
+	}
+	if args["metadata_only"] != true {
+		info["base64"] = base64.StdEncoding.EncodeToString(obj.Content)
+	}
+	return info, nil
 }
 
 func (s *Server) toolPutResume(c *gin.Context, grant agentflow.Grant, args map[string]any) (gin.H, error) {
