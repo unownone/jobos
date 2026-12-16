@@ -185,3 +185,13 @@ email: ada@example.com`,
     expect(screen.queryByRole("button", { name: "Restart guided flow" })).toBeNull();
   });
 });
+
+it("prefills a blank profile from sign-in without saving it", async () => {
+  fetchApi.mockReset().mockResolvedValue({present:false});
+  render(<MemoryRouter initialEntries={[{pathname:"/onboarding",state:{profileName:"Ada Lovelace"}}]}>
+    <Onboarding me={{role:"admin",user:{email:"verified@example.com"}}}/>
+  </MemoryRouter>);
+  expect(await screen.findByDisplayValue("Ada Lovelace")).toBeVisible();
+  expect(screen.getByDisplayValue("verified@example.com")).toBeVisible();
+  expect(fetchApi.mock.calls.some(([,options])=> options?.method === "PUT")).toBe(false);
+});

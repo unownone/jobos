@@ -29,7 +29,12 @@ func (s *Server) firebaseConfig(c *gin.Context) {
 		c.JSON(200, gin.H{"enabled": false})
 		return
 	}
-	c.JSON(200, gin.H{"enabled": true, "boardSync": s.Cfg.FirestoreBoardSync && s.DB.Name() == "postgres", "projectId": s.Cfg.FirebaseProjectID, "apiKey": s.Cfg.FirebaseAPIKey, "authDomain": s.Cfg.FirebaseProjectID + ".firebaseapp.com"})
+	signupOpen := s.Cfg.OpenSignup
+	if !signupOpen {
+		_, lookup := s.DB.FirstAdmin(c.Request.Context())
+		signupOpen = errors.Is(lookup, store.ErrNotFound)
+	}
+	c.JSON(200, gin.H{"enabled": true, "signupOpen": signupOpen, "boardSync": s.Cfg.FirestoreBoardSync && s.DB.Name() == "postgres", "projectId": s.Cfg.FirebaseProjectID, "apiKey": s.Cfg.FirebaseAPIKey, "authDomain": s.Cfg.FirebaseProjectID + ".firebaseapp.com"})
 }
 
 func (s *Server) firebaseAuth(c *gin.Context) {
@@ -75,7 +80,7 @@ func (s *Server) firebaseAuth(c *gin.Context) {
 	case "link":
 		ident := normalizeLogin(body.Username)
 		if ident == "" || body.Password == "" {
-			fail(c, 401, "Invalid legacy credentials")
+			fail(c, 401, "Check your jobOS username and password and try again.")
 			return
 		}
 		if s.authLocked(c, "login", ident) {
@@ -89,13 +94,18 @@ func (s *Server) firebaseAuth(c *gin.Context) {
 				failAuthLimited(c)
 				return
 			}
-			fail(c, 401, "Invalid legacy credentials")
+			fail(c, 401, "Check your jobOS username and password and try again.")
 			return
 		}
 		s.clearAuthFailures(c, "login", ident)
 		err = s.DB.LinkFirebase(ctx, u.ID, uid, email)
 		u.Email = email
 	case "create":
+		// Keep explicit usernames for existing API clients. Do not derive
+		// public account handles from private email addresses.
+		if body.Username == "" {
+			body.Username = "user-" + random(8)
+		}
 		name, msg := normalizeUsername(body.Username)
 		if msg != "" {
 			fail(c, 422, msg)
@@ -113,7 +123,7 @@ func (s *Server) firebaseAuth(c *gin.Context) {
 		return
 	}
 	if errors.Is(err, store.ErrConflict) {
-		fail(c, 409, "Account or identity already in use")
+		fail(c, 409, "This account is already connected. Sign in with the Google account you used before.")
 		return
 	}
 	if err != nil {
@@ -125,5 +135,5 @@ func (s *Server) firebaseAuth(c *gin.Context) {
 		return
 	}
 	_, _ = s.DB.AddEvent(ctx, store.Event{AccountID: a.ID, TS: now(), ActorRole: u.Kind, Actor: a.Username, Action: "firebase_" + body.Action})
-	c.JSON(200, gin.H{"ok": true, "csrf": c.GetHeader("X-CSRF"), "user": publicUser(u), "account": gin.H{"id": a.ID, "username": a.Username}})
+	c.JSON(200, gin.H{"ok": true, "csrf": c.Writer.Header().Get("X-CSRF"), "user": publicUser(u), "account": gin.H{"id": a.ID, "username": a.Username}})
 }

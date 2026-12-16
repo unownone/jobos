@@ -1,3 +1,4 @@
+import { SignIn } from "./SignIn";
 import type { GoogleConfig } from "./google";
 import {Discovery, ReviewHistory} from "./Discovery";
 import { Contacts, usePeople } from "./Outreach";
@@ -623,80 +624,7 @@ export function Login() {
   if (failed) return <Shell narrow><p role="alert">Sign-in is unavailable. Reload to try again.</p></Shell>;
   if (!config) return <Scaffold rows={4} label="Loading sign-in…" />;
   if (!config.enabled) return <PasswordLogin />;
-  return <Shell narrow><GoogleLogin config={config} /></Shell>;
-}
-
-function GoogleLogin({config}: {config: GoogleConfig}) {
-  const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const [popup, setPopup] = useState<Awaited<ReturnType<typeof import("./google").prepareGoogle>>>();
-  const [identity, setIdentity] = useState<{idToken: string; email: string | null}>();
-  const [mode, setMode] = useState<"login" | "choose" | "create" | "link">("login");
-  const [error, setError] = useState("");
-  const busy = useKeyedPending();
-  useEffect(() => {
-    import("./google").then(m => m.prepareGoogle(config))
-      .then(fn => setPopup(() => fn))
-      .catch(() => setError("Could not load Google sign-in. Reload to retry."));
-  }, [config]);
-
-  function reset() {
-    setIdentity(undefined);
-    setMode("login");
-    setError("");
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!popup || mode === "choose") return;
-    const fields = new FormData(event.currentTarget);
-    setError("");
-    await busy.run("google", async () => {
-      try {
-        const google = identity ?? await popup();
-        setIdentity(google);
-        await api("/api/auth/firebase", { method: "POST", body: JSON.stringify({
-          action: mode, idToken: google.idToken,
-          username: fields.get("username") ?? undefined,
-          password: fields.get("password") ?? undefined,
-        }) });
-        if (config.boardSync) await import("./google").then(m => m.persistBoardAuth()).catch(() => {});
-        const next = params.get("next") || "/board";
-        const safe = next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/board";
-        if (safe.startsWith("/oauth/")) window.location.assign(safe);
-        else navigate(mode === "create" ? "/onboarding" : safe, {replace:true});
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409 && mode === "login") {
-          setMode("choose");
-          return;
-        }
-        if (err instanceof ApiError && err.status === 401) setIdentity(undefined);
-        setError(err instanceof ApiError ? err.message : "Google sign-in did not finish. Please try again.");
-      }
-    });
-  }
-
-  return <form className="stack card-panel" onSubmit={submit}>
-    <h2>{mode === "link" ? "Connect your existing account" : mode === "create" ? "Create your account" : "Sign in to jobOS"}</h2>
-    {identity && <p>Google account · {identity.email}</p>}
-    {mode === "choose" && <>
-      <p>Do you already have a jobOS account? Link it to keep your jobs and MCP connections.</p>
-      <button type="button" onClick={() => setMode("link")}>Link existing account</button>
-      <button type="button" className="quiet" onClick={() => setMode("create")}>Create a new account</button>
-    </>}
-    {mode === "link" && <p className="muted">Enter your legacy credentials and connect Google once. Next time, use Google to sign in.</p>}
-    {(mode === "link" || mode === "create") && <label>{mode === "link" ? "Username or email" : "Choose a username"}
-      <input name="username" required autoComplete="username" disabled={busy.any} />
-    </label>}
-    {mode === "link" && <label>Password<input name="password" required type="password" autoComplete="current-password" disabled={busy.any} /></label>}
-    {error && <p className="error" role="alert">{error}</p>}
-    {mode !== "choose" && <PendingButton type="submit" pending={busy.any} disabled={!popup || busy.any} pendingLabel="Signing in…">
-      {mode === "login" ? "Continue with Google" : mode === "link" ? "Link with Google" : "Create account"}
-    </PendingButton>}
-    {mode === "login" ?
-      <button type="button" className="quiet" disabled={busy.any} onClick={() => {setMode("link"); setError("");}}>Sign in with username/password instead (Legacy)</button> :
-      <button type="button" className="quiet" disabled={busy.any} onClick={reset}>Back to sign-in</button>}
-  </form>;
+  return <SignIn config={config} />;
 }
 
 function PasswordLogin() {
@@ -858,11 +786,14 @@ function TimezoneField({ value, onChange, disabled }: { value: string; onChange:
 }
 
 export function Onboarding({ me }: { me: SessionMe }) {
+  const { state } = useLocation();
   const navigate = useNavigate();
   const busy = useKeyedPending();
   const [values, setValues] = useState<ProfileValues>(() => {
     const base = emptyProfile();
     base.timezone = systemTimezone();
+    base.email = me.user?.email || "";
+    if (typeof state?.profileName === "string") base.full_name = state.profileName;
     return base;
   });
   const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify(emptyProfile()));
@@ -895,9 +826,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
         setEditAll(!profileComplete(next));
         setStep(1);
       } else {
-        const draft = emptyProfile();
-        draft.timezone = systemTimezone();
-        setSavedSnapshot(JSON.stringify(draft));
+        setSavedSnapshot(JSON.stringify(values));
       }
       setLoaded(true);
     }).catch((err) => {

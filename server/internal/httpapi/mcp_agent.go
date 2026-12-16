@@ -868,7 +868,7 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 		if linked, linkErr := s.DB.FirebaseLinked(c.Request.Context(), grant.UserID); linkErr == nil && !linked {
 			out["migration"] = gin.H{
 				"available": true,
-				"message":   "Please connect Google to verify your email for dashboard sign-in. Choose the legacy option and enter your credentials only on the jobOS sign-in page. MCP access continues.",
+				"message":   "Please connect Google to verify your email for dashboard sign-in. Choose “Connect an existing account” and enter your credentials only on the jobOS sign-in page. MCP access continues.",
 				"url":       s.publicURL(c) + "/login",
 			}
 		}
