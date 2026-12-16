@@ -130,6 +130,10 @@ func runServer() {
 
 	cfg := config.Load()
 	cfg.Plug()
+	if err := cfg.ResolveFirebase(context.Background()); err != nil {
+		log.Error("Firebase discovery failed", "error.message", err.Error())
+		os.Exit(1)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

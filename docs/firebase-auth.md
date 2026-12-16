@@ -11,18 +11,26 @@
 | MCP | Keep OAuth. Show a sign-in link in `get_started` until linking succeeds. Never request a password or ID token in chat. |
 | Integration | Check old OAuth grants after restart, user IDs after linking, closed signup, duplicate identities and rollback. |
 
+## Cloud Run service identity
+
+Enable the Firebase Management API and grant the Cloud Run **runtime** service account access to list web apps and read their configuration in the Firebase project. Firebase Viewer is a starting role. Use a dedicated account and narrow its permissions where possible. No service account JSON or external WIF pool is needed.
+
+Set `FIREBASE_AUTH_ENABLED=true` on the Hub service for automatic discovery. Leave `FIREBASE_API_KEY` unset. The process reads the project ID from the metadata server unless `FIREBASE_PROJECT_ID` selects a different project. When there are several web apps, specify `FIREBASE_WEB_APP_ID` from Firebase Project Settings. A complete manual project and key pair always takes precedence.
+
+Discovery runs once per instance before serving traffic, with a 15-second deadline. Check revision startup logs if the API is disabled, access is denied, or the configuration is ambiguous. Failed discovery stops the revision before it can accept password-only sign-ins. Roll out a fresh revision after rotating the web key. The browser still receives the public Firebase web key. The service account access token stays on the server.
+
 ## Enable in staging first
 
-1. Back up PostgreSQL. Apply `hub migrate` and check `hub migrate status` through version 14. With the default Compose project use `docker compose --profile migrate run --rm migrate`. Keep both Firebase variables unset for the initial deployment.
+1. Back up PostgreSQL. Apply `hub migrate` and check `hub migrate status` through version 14. With the default Compose project use `docker compose --profile migrate run --rm migrate`. Keep Firebase authentication settings unset for the initial deployment.
 2. Register a Firebase web app, enable the Google sign-in provider, and authorize the dashboard hostname. Use the project's default `PROJECT_ID.firebaseapp.com` auth domain. Allow the Hub to reach Google's Secure Token public certificates at `www.googleapis.com`. Use HTTPS in production.
-3. Set `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY` (the Firebase web key) and `HUB_PUBLIC_URL` (the dashboard origin). Both Firebase values are public web configuration. Never supply a service account key. Deploy the same settings to every Hub replica. Partial configuration blocks new sign-ins.
+3. Set `HUB_PUBLIC_URL` to the dashboard origin. Enable Cloud Run discovery as above or provide `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` (the Firebase web key) manually. Both Firebase values are public web configuration. Never supply a service account key. Deploy the same settings to every Hub replica. Partial configuration blocks new sign-ins.
 4. Verify `GET /api/auth/firebase` reports the intended project. Check the popup with a real Google account. An empty installation permits its first account. Subsequent new accounts require `OPEN_SIGNUP=true`. Existing users can link while signup is closed.
 5. Test a legacy user without email. Use the secondary sign-in option and verify both proofs, then compare the user ID and saved jobs. Sign out and back in with Google. Check OAuth consent redirects and `get_started` before and after. Existing browser sessions continue until expiry. New password-only login, bootstrap and registration are blocked while enabled.
 6. Monitor `firebase_link`, `firebase_create` and `firebase_login` events and HTTP errors. A collision requires returning to the correct Google account or recovering the original legacy credentials. Never merge by matching email. Linking writes the verified Google email to the user record. A changed Google email or lost Google account requires operator review. The Hub verifies JWTs locally and does not check Firebase revocation on every request. Disable access in jobOS when needed.
 
 ## Rollback and recovery
 
-Keep the identity table and the original Firebase project. Removing both Firebase variables restores the original password routes, including password access for linked legacy accounts. Google-only users have no password and cannot start a new session during that rollback. Prefer restoring a working Firebase configuration once Google-only accounts exist. A database downgrade drops the identity mappings. Do not downgrade a populated table without a tested backup and recovery plan.
+Keep the identity table and the original Firebase project. Unsetting `FIREBASE_AUTH_ENABLED`, `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` restores the original password routes, including password access for linked legacy accounts. Google-only users have no password and cannot start a new session during that rollback. Prefer restoring a working Firebase configuration once Google-only accounts exist. A database downgrade drops the identity mappings. Do not downgrade a populated table without a tested backup and recovery plan.
 
 ## P1 optional cross-replica board synchronization
 

@@ -6,16 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"sync"
 	"time"
-)
 
-const metadataTokenURL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
+	"github.com/unownone/jobos/server/internal/gcp"
+)
 
 var uidPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
@@ -29,7 +28,7 @@ type Publisher struct {
 }
 
 func NewPublisher(projectID string) *Publisher {
-	return &Publisher{projectID: projectID, client: &http.Client{Timeout: 10 * time.Second}, tokenURL: metadataTokenURL}
+	return &Publisher{projectID: projectID, client: &http.Client{Timeout: 10 * time.Second}, tokenURL: gcp.TokenURL}
 }
 func (p *Publisher) accessToken(ctx context.Context) (string, error) {
 	p.mu.Lock()
@@ -37,31 +36,11 @@ func (p *Publisher) accessToken(ctx context.Context) (string, error) {
 	if p.token != "" && time.Now().Add(time.Minute).Before(p.tokenExpiry) {
 		return p.token, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.tokenURL, nil)
+	token, expiry, err := gcp.Token(ctx, p.client, p.tokenURL)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Metadata-Flavor", "Google")
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("metadata token endpoint: %s", resp.Status)
-	}
-	var data struct {
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int64  `json:"expires_in"`
-	}
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data); err != nil {
-		return "", err
-	}
-	if data.AccessToken == "" || data.ExpiresIn <= 0 {
-		return "", errors.New("metadata returned invalid access token")
-	}
-	p.token = data.AccessToken
-	p.tokenExpiry = time.Now().Add(time.Duration(data.ExpiresIn) * time.Second)
+	p.token, p.tokenExpiry = token, expiry
 	return p.token, nil
 }
 func (p *Publisher) Publish(ctx context.Context, uid string, revision int64) error {
