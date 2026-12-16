@@ -82,6 +82,9 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
     if (tag && !headers.has("If-None-Match")) headers.set("If-None-Match", tag);
   }
   const res = await fetch(path, { credentials: "include", ...options, headers });
+  // Public sign-in discovery can race an anonymous /me response. It is
+  // independent of the previous account and carries no session state.
+  if (path === "/api/auth/firebase" && method === "GET" && res.ok) return res.json();
   const authTransition = isAuthTransition(path, method);
   if (res.ok && authTransition) clearApiCache();
   const responseGeneration = res.ok && authTransition ? identityGeneration : generation;

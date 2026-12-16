@@ -276,11 +276,11 @@ export function Landing() {
             <Mono>llms.txt</Mono> / <Mono>agents.txt</Mono> — they do not scrape HTML.
           </Step>
           <Step n="2" title="Create an account">
-            Username + password at{" "}
+            Open{" "}
             <Link className="text-link" to="/login">
               /login
             </Link>
-            . No dashboard token. First boot still uses the printed <Mono>/admin/signup</Mono> bootstrap URL.
+            . Continue with Google where available. If you’ve used jobOS before, choose “Connect an existing account” to keep your jobs.
           </Step>
           <Step n="3" title="Onboard the candidate">
             <Link className="text-link" to="/login?next=/onboarding">
@@ -345,8 +345,7 @@ export function Start() {
             <Link className="text-link" to="/login">
               /login
             </Link>
-            . The first account is the admin. Signup then closes. A self-hosted first boot can still use the printed{" "}
-            <Mono>/admin/signup</Mono> bootstrap URL.
+            . Your Hub decides whether new registrations are open. You can still connect an existing account when registration is closed.
           </Step>
           <Step n="3" title="Onboard the candidate">
             Fill identity, titles, locations, and a resume PDF on{" "}

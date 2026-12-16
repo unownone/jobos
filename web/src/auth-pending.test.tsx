@@ -164,7 +164,7 @@ it("offers Google first and links an existing account only after explicit consen
   const button = await screen.findByRole("button",{name:"Continue with Google"});
   await waitFor(() => expect(button).toBeEnabled());
   expect(screen.queryByLabelText("Password")).toBeNull();
-  expect(screen.getByText(/instead \(Legacy\)/)).toBeVisible();
+  expect(screen.getByText("Connect an existing account")).toBeVisible();
   await user.click(button);
   await user.click(await screen.findByText("Link existing account"));
   await user.type(screen.getByLabelText("Username or email"),"ada");
@@ -174,4 +174,60 @@ it("offers Google first and links an existing account only after explicit consen
   expect(fetchApi).toHaveBeenCalledWith("/api/auth/firebase", {
     method:"POST",body:JSON.stringify({action:"link",idToken:"verified",username:"ada",password:"secret"}),
   });
+});
+
+it("confirms signup without requiring a username and opens onboarding", async () => {
+  const user = userEvent.setup();
+  const { ApiError } = await import("./api");
+  fetchApi.mockReset().mockResolvedValueOnce({enabled:true, signupOpen:true})
+    .mockRejectedValueOnce(new ApiError("unknown",409,{})).mockResolvedValueOnce({});
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<Login />} />
+    <Route path="/onboarding" element={<p>Set up profile</p>} />
+  </Routes></MemoryRouter>);
+  await user.click(await screen.findByText("Create an account"));
+  await user.click(screen.getByRole("button",{name:"Continue with Google"}));
+  const confirm = await screen.findByText("Create new account");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(fetchApi).toHaveBeenCalledTimes(2);
+  await user.click(confirm);
+  await screen.findByText("Set up profile");
+  expect(fetchApi).toHaveBeenLastCalledWith("/api/auth/firebase", {
+    method:"POST",body:JSON.stringify({action:"create",idToken:"verified"}),
+  });
+});
+
+it("keeps account linking available when new signups are closed", async () => {
+  const user = userEvent.setup();
+  fetchApi.mockReset().mockResolvedValue({enabled:true,signupOpen:false});
+  render(<MemoryRouter><Login /></MemoryRouter>);
+  await user.click(await screen.findByText("Connect an existing account"));
+  expect(screen.queryByText("Create an account")).toBeNull();
+  expect(screen.getByLabelText("Username or email")).toBeVisible();
+  expect(fetchApi).toHaveBeenCalledTimes(1);
+});
+
+it("routes a returning user with an incomplete profile to onboarding", async () => {
+  const user = userEvent.setup();
+  fetchApi.mockReset().mockResolvedValueOnce({enabled:true}).mockResolvedValueOnce({}).mockResolvedValueOnce({onboarded:false});
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<Login />} />
+    <Route path="/onboarding" element={<p>Finish profile</p>} />
+  </Routes></MemoryRouter>);
+  const button = await screen.findByText("Continue with Google");
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  await screen.findByText("Finish profile");
+});
+
+it("describes agent consent and only accepts local destinations", async () => {
+  const {signInDestination} = await import("./SignIn");
+  for (const path of ["//other.example", "/\\other.example","https://other.example","/..//other.example"]) {
+    expect(signInDestination(path)).toBe("/board");
+  }
+  const target = "/oauth/authorize?client_id=example&state=123";
+  expect(signInDestination(target)).toBe(target);
+  fetchApi.mockReset().mockResolvedValue({enabled:true});
+  render(<MemoryRouter initialEntries={["/login?next="+encodeURIComponent(target)]}><Login /></MemoryRouter>);
+  expect(await screen.findByText("Connect to jobOS")).toBeVisible();
 });

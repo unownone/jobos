@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
@@ -130,5 +131,47 @@ func TestFirebaseCreateAndLogin(t *testing.T) {
 		if status != tc.status {
 			t.Fatalf("%s %d %s", tc.action, status, result)
 		}
+	}
+}
+
+func TestFirebaseGeneratedHandleAndClosedRegistration(t *testing.T) {
+	db := store.NewMemory()
+	ts := firebaseTestServer(t, db, false, func(_ context.Context, _, token string) (string, string, error) {
+		return token, token + "@example.org", nil
+	})
+	defer ts.Close()
+	signupOpen := func() bool {
+		res, err := http.Get(ts.URL + "/api/auth/firebase")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var cfg struct{ SignupOpen bool }
+		if err := json.NewDecoder(res.Body).Decode(&cfg); err != nil {
+			t.Fatal(err)
+		}
+		return cfg.SignupOpen
+	}
+	if !signupOpen() {
+		t.Fatal("first signup unavailable")
+	}
+	res := postJSON(t, ts.Client(), ts.URL+"/api/auth/firebase", `{"idToken":"first","action":"create"}`, "stale")
+	defer res.Body.Close()
+	var payload struct {
+		CSRF    string
+		Account store.Account
+	}
+	if err := json.NewDecoder(res.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 200 || !strings.HasPrefix(payload.Account.Username, "user-") || payload.CSRF == "" || payload.CSRF != res.Header.Get("X-CSRF") || payload.CSRF == "stale" {
+		t.Fatal("expected a generated handle and fresh CSRF token")
+	}
+	if signupOpen() {
+		t.Fatal("signup should be closed")
+	}
+	status, _ := firebasePost(t, ts.Client(), ts.URL, `{"idToken":"second","action":"create"}`)
+	if status != 403 {
+		t.Fatalf("unexpected signup status %d", status)
 	}
 }

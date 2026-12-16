@@ -6,7 +6,7 @@ import {
 } from "firebase/auth";
 
 type Project = { apiKey: string; authDomain: string; projectId: string };
-export type GoogleConfig = Project & { enabled: true; boardSync?: boolean };
+export type GoogleConfig = Project & { enabled: true; boardSync?: boolean; signupOpen?: boolean };
 let auth: Auth | undefined;
 
 export function boardAuth({apiKey, authDomain, projectId}: Project) {
@@ -36,7 +36,7 @@ export async function prepareGoogle(config: GoogleConfig) {
   return async () => {
     const { user } = await signInWithPopup(login, provider);
     try {
-      return { idToken: await user.getIdToken(), email: user.email };
+      return { idToken: await user.getIdToken(), email: user.email, name: user.displayName };
     } finally {
       // Only the optional revision listener needs a Firebase session.
       if (!config.boardSync) await signOut(login);
