@@ -213,6 +213,28 @@ func runMCPBoardWrites(t *testing.T, base, access, session string) {
 		}
 	}
 	call("create_job", `{"id":"three","company":"Cedar","title":"Designer"}`)
+	call("define_job_tag", `{"name":"pay_unconfirmed","value_type":"boolean"}`)
+	for _, value := range []string{"true", "false", "null"} {
+		call("set_job_tags", `{"lane":"find","id":"three","tags":[{"name":"pay_unconfirmed","value_type":"boolean","value":`+value+`}]}`)
+		raw := call("get_job", `{"id":"three"}`)
+		var got struct {
+			Job struct {
+				Tags []struct {
+					Name  string
+					Value json.RawMessage
+				}
+			}
+		}
+		if json.Unmarshal([]byte(raw), &got) != nil || len(got.Job.Tags) != 1 || got.Job.Tags[0].Name != "pay_unconfirmed" || string(got.Job.Tags[0].Value) != value {
+			t.Fatal(raw)
+		}
+	}
+	reject("set_job_tags", `{"lane":"find","id":"three","tags":[{"name":"pay_unconfirmed","value_type":"boolean","value":"false"}]}`)
+	call("set_job_tags", `{"lane":"find","id":"three","tags":[]}`)
+	if raw := call("get_job", `{"id":"three"}`); strings.Contains(raw, "pay_unconfirmed") {
+		t.Fatal(raw)
+	}
+
 	call("manage_board", `{"action":"save","name":"Design","q":"Cedar","status":"discovered","stopped":false}`)
 	call("manage_board", `{"action":"save","name":"Manual"}`)
 	reject("manage_board", `{"action":"save","name":"Design"}`)

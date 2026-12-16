@@ -1301,13 +1301,19 @@ function statusTone(status: string): string {
   }
 }
 
-function JobTags({ job, definitions, onChanged }: { job: JobRow; definitions: TagDefinition[]; onChanged: () => void }) {
-  const [tags, setTags] = useState<JobTag[]>(job.tags || []);
+function JobTags({ job, definitions, onChanged }: { job: JobRow; definitions: TagDefinition[]; onChanged: (tags?: JobTag[]) => void }) {
+  // Reapply local edits over board refreshes without dropping unrelated tags.
+  const [edits, setEdits] = useState(new Map<string, JobTag | null>());
+  const [saved, setSaved] = useState(false);
+  const tags = new Map((job.tags || []).map(tag => [tag.name, tag]));
+  for (const [key, tag] of edits) {
+    if (tag) tags.set(key, tag);
+    else tags.delete(key);
+  }
   const [name, setName] = useState("");
   const [kind, setKind] = useState<TagDefinition["value_type"]>("string");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  useEffect(() => setTags(job.tags || []), [job.id, job.tags]);
   async function createDefinition() {
     setPending(true); setError("");
     try { await api("/api/job-tags", { method: "POST", body: JSON.stringify({ name: name.trim(), value_type: kind }) }); setName(""); onChanged(); }
@@ -1315,21 +1321,50 @@ function JobTags({ job, definitions, onChanged }: { job: JobRow; definitions: Ta
   }
   async function saveTags() {
     setPending(true); setError("");
-    try { await api(`/api/jobs/${encodeURIComponent(job.id)}/tags`, { method: "PUT", body: JSON.stringify({ tags }) }); onChanged(); }
+    const next = Array.from(tags.values());
+    try {
+      await api(`/api/jobs/${encodeURIComponent(job.id)}/tags`, { method: "PUT", body: JSON.stringify({ tags: next }) });
+      onChanged(next);
+      setEdits(new Map());
+      setSaved(true);
+    }
     catch (err) { setError(errMessage(err)); } finally { setPending(false); }
   }
-  return <section aria-label="Job tags">
+  return <section className="job-tags" aria-label="Job tags">
     <h4>Tags</h4>
     {definitions.map((d) => {
-      const tag = tags.find((t) => t.name === d.name);
-      function update(value: JobTag["value"]) { setTags((current) => current.map((t) => t.name === d.name ? { ...t, value } : t)); }
-      return <div className="row" key={d.name}>
-        <label><input type="checkbox" checked={!!tag} onChange={(e) => setTags((current) => e.target.checked ? [...current, { name: d.name, value_type: d.value_type, value: null }] : current.filter((t) => t.name !== d.name))} /> {d.name} <small>({d.board ? "pin to board" : d.value_type})</small></label>
-        {tag && !d.board && (d.value_type === "boolean" ? <select aria-label={`${d.name} value`} value={tag.value === null ? "" : String(tag.value)} onChange={(e) => update(e.target.value === "" ? null : e.target.value === "true")}><option value="">No value</option><option value="true">True</option><option value="false">False</option></select> : <input aria-label={`${d.name} value`} type={d.value_type === "int" ? "number" : "text"} step={d.value_type === "int" ? 1 : undefined} placeholder="No value" value={tag.value === null ? "" : String(tag.value)} onChange={(e) => update(e.target.value === "" ? null : d.value_type === "int" ? Number(e.target.value) : e.target.value)} />)}
+      const tag = tags.get(d.name);
+      function update(value: JobTag["value"] | undefined) {
+        const next = value === undefined ? null : { name: d.name, value_type: d.value_type, value };
+        setEdits(current => new Map(current).set(d.name, next));
+        setSaved(false);
+        setError("");
+      }
+      return <div className="job-tag" key={d.name}>
+        <label>
+          <input type="checkbox" checked={!!tag} disabled={pending}
+            onChange={e => update(e.target.checked ? null : undefined)} />
+          <span>{d.name}</span>
+          <small className="muted">{d.board ? "Pin to board" : d.value_type}</small>
+        </label>
+        {tag && !d.board && (d.value_type === "boolean" ?
+          <select aria-label={`${d.name} value`} disabled={pending} value={String(tag.value ?? "")}
+            onChange={e => update(e.target.value === "" ? null : e.target.value === "true")}>
+            <option value="">No value</option>
+            <option value="true">True</option>
+            <option value="false">False</option>
+          </select> :
+          <input aria-label={`${d.name} value`} disabled={pending} type={d.value_type === "int" ? "number" : "text"}
+            step={d.value_type === "int" ? 1 : undefined} placeholder="No value" value={String(tag.value ?? "")}
+            onChange={e => update(e.target.value === "" ? null : d.value_type === "int" ? Number(e.target.value) : e.target.value)} />
+        )}
       </div>;
     })}
-    {definitions.length > 0 && <button type="button" disabled={pending} onClick={() => void saveTags()}>Save tags</button>}
-    <div className="row"><input aria-label="New tag name" placeholder="New tag name" value={name} onChange={(e) => setName(e.target.value)} /><select aria-label="New tag type" value={kind} onChange={(e) => setKind(e.target.value as TagDefinition["value_type"])}><option value="string">String</option><option value="int">Integer</option><option value="boolean">Boolean</option></select><button type="button" disabled={pending || !name.trim()} onClick={() => void createDefinition()}>Create tag</button></div>
+    {definitions.length > 0 && <div className="row">
+      <button type="button" disabled={pending || !edits.size} onClick={() => void saveTags()}>Save tags</button>
+      {saved && <span role="status">Tags saved</span>}
+    </div>}
+    <div className="job-tag-create"><input aria-label="New tag name" placeholder="New tag name" value={name} onChange={(e) => setName(e.target.value)} /><select aria-label="New tag type" value={kind} onChange={(e) => setKind(e.target.value as TagDefinition["value_type"])}><option value="string">String</option><option value="int">Integer</option><option value="boolean">Boolean</option></select><button type="button" disabled={pending || !name.trim()} onClick={() => void createDefinition()}>Create tag</button></div>
     {error && <p className="error" role="alert">{error}</p>}
   </section>;
 }
@@ -1362,7 +1397,7 @@ function JobDetailDialog({
 }: {
   job: JobRow | null;
   definitions: TagDefinition[];
-  onTagsChanged: () => void;
+  onTagsChanged: (tags?: JobTag[]) => void;
   draft: JobDraft;
   editing: boolean;
   closing: boolean;
@@ -2385,7 +2420,10 @@ export function Board({ me }: { me: SessionMe }) {
                   key={selected}
                   job={selectedJob}
                   definitions={definitions}
-                  onTagsChanged={() => { void load(); }}
+                  onTagsChanged={(tags) => {
+                    if (tags) setJobs(current => current.map(row => row.id === selected ? { ...row, tags } : row));
+                    void load().catch(err => setError(errMessage(err)));
+                  }}
                   draft={draft}
                   editing={editing}
                   closing={closing}
