@@ -197,7 +197,7 @@ func (p *Postgres) TakePermit(ctx context.Context, a, who, id, kind, at string) 
  JOIN jobs j ON j.account_id=q.account_id AND j.id=q.job_id
  WHERE q.account_id=$1 AND q.claimed_by=$2 AND q.id=$3 AND q.kind=$4
  AND q.status='claimed' AND q.lease_until>$5 AND NOT j.stopped
- AND ((q.kind='apply.ready' AND j.status='apply_ready') OR
+ AND ((q.kind='apply.ready' AND j.expires_at>$5 AND j.status='apply_ready') OR
  (q.kind='outreach.ready' AND j.status IN ('outreach_ready','applied')))
  AND q.dedupe_key='approved:'||q.kind||':'||j.id||':'||j.updated_at
  ON CONFLICT DO NOTHING RETURNING job_id`, a, who, id, kind, at).Scan(&job)
@@ -210,7 +210,7 @@ func (m *Memory) TakePermit(_ context.Context, a, who, id, kind, at string) (str
 	j := m.jobs[jobKey(a, q.JobID)]
 	key := jobKey(a, q.DedupeKey)
 	eligible := kind == "apply.ready" && j.Status == "apply_ready" || kind == "outreach.ready" && (j.Status == "outreach_ready" || j.Status == "applied")
-	if !eligible || q.Kind != kind || q.ClaimedBy != who || q.Status != "claimed" || q.LeaseUntil <= at || j.Stopped || q.DedupeKey != "approved:"+kind+":"+j.ID+":"+j.UpdatedAt || m.permits[key] {
+	if j.Unavailable(at) || !eligible || q.Kind != kind || q.ClaimedBy != who || q.Status != "claimed" || q.LeaseUntil <= at || j.Stopped || q.DedupeKey != "approved:"+kind+":"+j.ID+":"+j.UpdatedAt || m.permits[key] {
 		return "", ErrNotFound
 	}
 	if m.permits == nil {

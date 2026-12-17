@@ -188,7 +188,7 @@ func workflowCatalog() []gin.H {
 			case "sources", "job_ids":
 				spec = gin.H{"type": "array", "items": gin.H{"type": "string"}}
 			case "records":
-				spec = gin.H{"type": "array", "items": objectSchema("source checked_at employer req_id title canonical_url apply_url original_date first_seen repost_date date_quality apply_check mode eligible_countries city level requirements experience availability fit pay_status guaranteed_cash vested_public_rsus variable_bonus illiquid_options large_public")}
+				spec = gin.H{"type": "array", "items": objectSchema("source checked_at employer req_id title canonical_url apply_url expires_at original_date first_seen repost_date date_quality apply_check mode eligible_countries city level requirements experience availability fit pay_status guaranteed_cash vested_public_rsus variable_bonus illiquid_options large_public")}
 			case "done", "exhausted", "classify", "remove", "reclassify":
 				spec["type"] = "boolean"
 			}

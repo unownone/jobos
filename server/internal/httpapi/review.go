@@ -23,6 +23,7 @@ type evidence struct {
 	Title        string    `json:"title"`
 	Canonical    string    `json:"canonical_url"`
 	Apply        string    `json:"apply_url"`
+	ExpiresAt    string    `json:"expires_at"`
 	Published    string    `json:"original_date"`
 	FirstSeen    string    `json:"first_seen"`
 	Repost       string    `json:"repost_date"`
@@ -52,7 +53,7 @@ type decision struct {
 
 func review(b brief, e evidence, at time.Time) (string, string) {
 	if e.Check == "closed" {
-		return "skipped", "employer_closed"
+		return "closed_expired", "employer_closed"
 	}
 	if e.Fit == "no" || e.Experience == "no" || e.Availability == "no" {
 		return "skipped", "requirements_mismatch"
@@ -101,5 +102,5 @@ func review(b brief, e evidence, at time.Time) (string, string) {
 	return "apply_ready", "verified_fit"
 }
 func (e evidence) job(a string) store.Job {
-	return store.Job{AccountID: a, ID: newID("job_"), Company: strings.TrimSpace(e.Employer), Title: strings.TrimSpace(e.Title), Location: e.City, ReqID: strings.TrimSpace(e.Req), URL: e.Canonical, ApplyURL: e.Apply, Remote: e.Mode, PostedAt: e.Published, Pay: e.Cash, CreatedAt: now(), CreatedByRole: "discovery"}
+	return store.Job{AccountID: a, ID: newID("job_"), Company: strings.TrimSpace(e.Employer), Title: strings.TrimSpace(e.Title), Location: e.City, ReqID: strings.TrimSpace(e.Req), URL: e.Canonical, ApplyURL: e.Apply, Remote: e.Mode, Pay: e.Cash, CreatedAt: now(), CreatedByRole: "discovery"}
 }

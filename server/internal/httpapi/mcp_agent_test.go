@@ -75,6 +75,10 @@ func TestAgentMCPConnect(t *testing.T) {
 		t.Fatalf("init %d %s", init.StatusCode, initBody)
 	}
 	assertAgentInstructions(t, initBody)
+	if _, bad := mcpToolResult(t, ts.URL, access, session, 10, "list_jobs", "{}"); !bad {
+		t.Fatal("unclaimed session allowed")
+	}
+	mcpToolText(t, ts.URL, access, session, 11, "identify", `{"name":"finder-one","track":"discovery"}`)
 	lanes := mcpCall(t, ts.URL, access, session, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_session_lanes","arguments":{"lanes":["find","apply"]}}}`)
 	lanesBody := readBody(lanes)
 	if lanes.StatusCode != 200 || !strings.Contains(lanesBody, "find") {
@@ -120,7 +124,22 @@ func TestAgentMCPConnect(t *testing.T) {
 	if !strings.Contains(afterBody, `"lane":"find"`) && !strings.Contains(afterBody, `"lane": "find"`) {
 		t.Fatalf("status missing current loop %s", afterBody)
 	}
-	ident2Body := mcpToolText(t, ts.URL, access, session, 7, "identify", `{"name":"apply-two","track":"application"}`)
+	second := mcpCall(t, ts.URL, access, "", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+	other := second.Header.Get("Mcp-Session-Id")
+	readBody(second)
+	if other == session {
+		t.Fatal("shared identity")
+	}
+	if _, bad := mcpToolResult(t, ts.URL, access, other, 8, "identify", `{"name":" "}`); !bad {
+		t.Fatal("blank claim accepted")
+	}
+	ident2Body := mcpToolText(t, ts.URL, access, other, 7, "identify", `{"name":"apply-two","parent":"finder-one","track":"application"}`)
+	activity := mcpToolText(t, ts.URL, access, other, 9, "list_agents", "{}")
+	for _, want := range []string{session, other, "finder-one", "apply-two", "parent", "start_loop"} {
+		if !strings.Contains(activity, want) {
+			t.Fatal(activity)
+		}
+	}
 	if !strings.Contains(ident2Body, `"shared": true`) && !strings.Contains(ident2Body, `"shared":true`) {
 		t.Fatalf("shared grant %s", ident2Body)
 	}

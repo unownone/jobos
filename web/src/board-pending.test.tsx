@@ -65,6 +65,23 @@ describe("board pending", () => {
     });
   });
 
+  it("shows the expiry window and distinguishes estimates from employer deadlines", async () => {
+    const rows = [-1, 24, 72].map(hours => ({
+      ...JOB, id: String(hours), expires_at: new Date(Date.now() + hours * 3600000).toISOString(),
+      expiry_source: hours === 24 ? "employer" : "created",
+    }));
+    fetchApi.mockImplementation(async path => {
+      if (path === "/api/candidate/status") return CANDIDATE_STATUS;
+      if (path === "/api/metrics") return {jobs: {total: rows.length}, agents: {}};
+      if (path.startsWith("/api/jobs?")) return {jobs: rows, matched: rows.length};
+      return {};
+    });
+    setupBoard();
+    for (const state of ["Fresh", "Expiring", "Stale"]) expect(await screen.findByText(state)).toBeInTheDocument();
+    expect(screen.getByText(/Employer deadline/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Estimated expiry/)).toHaveLength(2);
+  });
+
   it("saves filters, changes status and links an existing person without replacing prior links", async () => {
     const user = userEvent.setup();
     const tags: unknown[] = [];

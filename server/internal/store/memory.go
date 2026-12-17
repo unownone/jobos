@@ -6,9 +6,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Memory struct {
+	pushKey      []byte
+	alerts       map[string]Alert
 	permits      map[string]bool
 	workflows    map[string][]byte
 	mu           sync.Mutex
@@ -334,6 +337,7 @@ func (m *Memory) DeleteSession(_ context.Context, id string) error {
 	}
 	delete(m.sessByHash, s.TokenHash)
 	delete(m.sessions, id)
+	delete(m.alerts, id)
 	return nil
 }
 
@@ -409,6 +413,7 @@ func (m *Memory) SaveInvite(_ context.Context, inv Invite) error {
 func (m *Memory) SaveJob(_ context.Context, j Job) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	j.SetExpiry(time.Now())
 	m.jobs[jobKey(j.AccountID, j.ID)] = j
 	return nil
 }
@@ -420,10 +425,14 @@ func (m *Memory) Job(_ context.Context, accountID, id string) (Job, error) {
 	if !ok {
 		return Job{}, ErrNotFound
 	}
+	j.Refresh(time.Now())
 	return j, nil
 }
 
 func matchJob(j Job, f JobFilter) bool {
+	if f.ExpiryAfter != "" && j.ExpiresAt <= f.ExpiryAfter || f.ExpiryUntil != "" && j.ExpiresAt > f.ExpiryUntil {
+		return false
+	}
 	if f.Tag != "" {
 		found := false
 		for _, t := range j.Tags {
@@ -526,6 +535,7 @@ func (m *Memory) ListJobs(_ context.Context, f JobFilter) ([]Job, int, int, erro
 			continue
 		}
 		if matchJob(j, f) {
+			j.Refresh(time.Now())
 			matched = append(matched, j)
 		}
 	}
@@ -564,6 +574,8 @@ func jobSortKey(j Job, sortKey string) string {
 		return strings.ToLower(j.Title)
 	case "status":
 		return j.Status
+	case "expires_at":
+		return j.ExpiresAt
 	case "posted_at":
 		// Empty string is less than an ISO timestamp, so DESC puts dated rows first.
 		return j.PostedAt
@@ -758,6 +770,9 @@ func (m *Memory) ClaimQueue(_ context.Context, accountID, who string, kinds []st
 	}
 	var pick *QueueItem
 	for _, q := range m.queue {
+		if j := m.jobs[jobKey(accountID, q.JobID)]; j.Unavailable(now) && (q.Kind != "discovery.enrich" || j.Status == "closed_expired") {
+			continue
+		}
 		if q.Kind == "apply.ready" || q.Kind == "outreach.ready" || q.Kind == "apply.blocked_retry" {
 			j, ok := m.jobs[jobKey(accountID, q.JobID)]
 			if m.permits[jobKey(accountID, q.DedupeKey)] || !ok || j.Stopped || q.DedupeKey != "approved:"+q.Kind+":"+j.ID+":"+j.UpdatedAt {

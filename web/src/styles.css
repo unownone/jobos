@@ -1907,3 +1907,14 @@ button.is-pending,
   .saved-resume > .row:first-child { align-self: end; }
   .saved-resume > .row:nth-child(2) { align-self: start; }
 }
+
+.listing-expiry, .agent-audit { display: block; margin-top: .35rem; font-size: .78rem; line-height: 1.6; white-space: normal; }
+.listing-expiry b { display: inline-block; padding: 0 .45rem; border-radius: 1rem; color: #13553b; background: #def5e8; }
+.listing-expiry b[data-state="Expiring"] { color: #754205; background: #ffedbf; }
+.listing-expiry b[data-state="Stale"] { color: #73343e; background: #f8e4e6; }
+.agent-audit summary { cursor: pointer; }
+.agent-audit { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.expiry-alerts { margin: .75rem 0; font-size: .9rem; }
+.expiry-alerts summary { cursor: pointer; font-weight: 600; }
+.expiry-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; margin: 1rem 0; line-height: 1.75; overflow-wrap: anywhere; }

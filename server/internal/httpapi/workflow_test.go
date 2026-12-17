@@ -41,7 +41,7 @@ func TestEvidence(t *testing.T) {
 		{func(e *evidence) { e.Published = "2026-11-10"; e.Repost = "2026-12-13" }, "skipped"},
 		{func(e *evidence) { e.Countries = nil }, "shortlisted"},
 		{func(e *evidence) { e.Countries = []string{"US"} }, "skipped"},
-		{func(e *evidence) { e.Check = "closed" }, "skipped"},
+		{func(e *evidence) { e.Check = "closed" }, "closed_expired"},
 		{func(e *evidence) { e.Check = "403" }, "shortlisted"},
 		{func(e *evidence) { e.Check = "unrendered" }, "shortlisted"},
 		{func(e *evidence) { e.Apply = "" }, "shortlisted"},

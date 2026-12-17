@@ -5,14 +5,15 @@ import "encoding/json"
 var statuses = []string{
 	"discovered", "enriching", "shortlisted", "skipped", "apply_ready", "applying", "applied",
 	"apply_blocked", "outreach_ready", "outreaching", "waiting", "chatting", "interview", "offer",
-	"rejected", "closed_rejected", "closed_withdrawn", "closed_expired",
+	"rejected", "closed_rejected", "closed_withdrawn", "expired", "closed_expired",
 }
 
 var discoveryLane = map[string]bool{
+	"expired": true, "closed_expired": true,
 	"discovered": true, "enriching": true, "shortlisted": true, "skipped": true, "apply_ready": true,
 }
 var applyLane = map[string]bool{
-	"apply_ready": true, "applying": true, "applied": true, "apply_blocked": true, "outreach_ready": true, "closed_expired": true,
+	"apply_ready": true, "applying": true, "applied": true, "apply_blocked": true, "outreach_ready": true, "expired": true, "closed_expired": true,
 }
 var outreachLane = map[string]bool{
 	"applied": true, "outreach_ready": true, "outreaching": true, "waiting": true, "chatting": true,
@@ -88,9 +89,15 @@ var statusNext = map[string][]string{
 	"rejected":         {},
 	"closed_rejected":  {},
 	"closed_withdrawn": {},
-	"closed_expired":   {"discovered"},
+	"expired":          {"discovered", "closed_expired", "rejected"},
+	"closed_expired":   {},
 }
 
+func init() {
+	for _, status := range []string{"discovered", "enriching", "shortlisted", "apply_ready", "applying", "apply_blocked"} {
+		statusNext[status] = append(statusNext[status], "closed_expired")
+	}
+}
 func transitionOK(from, to string) bool {
 	if from == to {
 		return true
@@ -143,12 +150,14 @@ func canPatch(role string) bool {
 }
 
 var discoveryFields = map[string]bool{
+	"verified_open": true, "expires_at": true,
 	"company": true, "title": true, "location": true, "remote": true, "url": true, "apply_url": true,
 	"apply_kind": true, "ats": true, "req_id": true, "sources": true, "description": true,
 	"expectations": true, "pay": true, "posted_at": true, "status": true, "score": true, "owners": true,
 	"apply_packet": true, "research": true, "notes": true, "rejection": true, "conflicts": true,
 }
 var applyFields = map[string]bool{
+	"verified_open": true, "expires_at": true,
 	"status": true, "owners": true, "proof": true, "outreach_packet": true, "notes": true, "rejection": true,
 }
 var outreachFields = map[string]bool{

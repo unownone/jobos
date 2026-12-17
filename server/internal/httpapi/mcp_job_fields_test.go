@@ -6,6 +6,7 @@ import (
 	"net/http/cookiejar"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/unownone/jobos/server/internal/store"
 )
@@ -325,5 +326,54 @@ func TestMCPPostedAtOffsetSortsBeforeZ(t *testing.T) {
 	}`)
 	if !strings.Contains(updated, "2026-11-18T10:00:00Z") {
 		t.Fatalf("update offset %s", updated)
+	}
+}
+
+func TestMCPExpiryAndAudit(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"expirybot","password":"long-enough"}`, "")
+	csrf := res.Header.Get("X-CSRF")
+	res.Body.Close()
+	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
+	res.Body.Close()
+	token, id := mcpOAuthSession(t, client, ts.URL, csrf)
+	call := func(name, args string) string { return mcpToolText(t, ts.URL, token, id, 5, name, args) }
+	call("set_session_lanes", `{"lanes":["find","apply"]}`)
+	call("report_capabilities", `{"browser":true}`)
+	created := call("create_job", `{"id":"old","company":"Acme","title":"QA","expires_at":"2005-01-01T10:00:00+02:00"}`)
+	for _, want := range []string{"expired", "stale", "2005-01-01T08:00:00Z"} {
+		if !strings.Contains(created, want) {
+			t.Fatal(created)
+		}
+	}
+	if _, bad := mcpToolResult(t, ts.URL, token, id, 6, "update_job", `{"lane":"find","id":"old","status":"discovered"}`); !bad {
+		t.Fatal("reopened without evidence")
+	}
+	call("update_job", `{"lane":"find","id":"old","status":"discovered","expires_at":"2099-01-01T00:00:00Z"}`)
+	if rows := call("list_jobs", "{}"); !strings.Contains(rows, "2099-01-01") || !strings.Contains(rows, "fresh") {
+		t.Fatal(rows)
+	}
+	past := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+	for _, jobID := range []string{"closed", "live"} {
+		call("create_job", `{"id":"`+jobID+`","company":"Example","title":"`+jobID+`","expires_at":"`+past+`"}`)
+	}
+	if digest := call("get_expiry_digest", "{}"); !strings.Contains(digest, "live") || !strings.Contains(digest, "closed") {
+		t.Fatal(digest)
+	}
+	call("update_job", `{"lane":"find","id":"live","notes":"Checking employer site"}`)
+	reopened := call("update_job", `{"lane":"find","id":"live","status":"discovered","verified_open":true,"notes":"Employer form is open"}`)
+	if !strings.Contains(reopened, "verified") || !strings.Contains(reopened, "discovered") {
+		t.Fatal(reopened)
+	}
+	call("update_job", `{"lane":"find","id":"closed","status":"closed_expired","notes":"Employer confirmed closure"}`)
+	if _, bad := mcpToolResult(t, ts.URL, token, id, 7, "update_job", `{"lane":"find","id":"closed","status":"discovered","expires_at":"2099-01-01"}`); !bad {
+		t.Fatal("reopened terminal job")
+	}
+	audit := call("list_events", "{}")
+	if !strings.Contains(audit, "mcp.update_job") || !strings.Contains(audit, "Parity tester") || !strings.Contains(audit, id) {
+		t.Fatal(audit)
 	}
 }

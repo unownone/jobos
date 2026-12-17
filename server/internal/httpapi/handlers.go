@@ -78,7 +78,7 @@ func (s *Server) listJobs(c *gin.Context) {
 	}
 	sortKey := strings.ToLower(strings.TrimSpace(c.Query("sort")))
 	switch sortKey {
-	case "", "updated", "company", "title", "status", "posted_at":
+	case "", "updated", "company", "title", "status", "posted_at", "expires_at":
 		f.Sort = sortKey
 	default:
 		fail(c, 422, "unknown sort")
@@ -214,6 +214,10 @@ func (s *Server) createJob(c *gin.Context) {
 	j.Status = status
 	j.CreatedAt, j.UpdatedAt = now(), jobVersion()
 	j.CreatedByRole = p.Role
+	if err := applyExpiry(&j, body, "", p.Role); err != nil {
+		fail(c, 422, err.Error())
+		return
+	}
 	if err := s.DB.SaveJob(c.Request.Context(), j); err != nil {
 		fail(c, 500, err.Error())
 		return
@@ -322,6 +326,10 @@ func (s *Server) patchJob(c *gin.Context) {
 		}
 	}
 	from := j.Status
+	if j.Unavailable(now()) && j.PendingListing() {
+		from = "expired"
+		j.Status = from
+	}
 	if st, ok := body["status"].(string); ok && st != "" {
 		if !knownStatus(st) {
 			fail(c, 422, "unknown status")
@@ -351,6 +359,7 @@ func (s *Server) patchJob(c *gin.Context) {
 		merged[k] = v
 	}
 	next := jobFromMap(j.AccountID, j.ID, merged)
+	next.ExpiresAt, next.ExpirySource = j.ExpiresAt, j.ExpirySource
 	next.Tags = j.Tags
 	next.Status = j.Status
 	next.CreatedAt = j.CreatedAt
@@ -359,6 +368,10 @@ func (s *Server) patchJob(c *gin.Context) {
 	next.Stopped = j.Stopped
 	if b, ok := body["stopped"].(bool); ok && p.Role == "admin" {
 		next.Stopped = b
+	}
+	if err := applyExpiry(&next, body, from, p.Role); err != nil {
+		fail(c, 422, err.Error())
+		return
 	}
 	if err := s.DB.SaveJob(c.Request.Context(), next); err != nil {
 		fail(c, 500, err.Error())
@@ -532,6 +545,9 @@ func (s *Server) importJobs(c *gin.Context) {
 			j.Status = "discovered"
 		}
 		j.CreatedAt, j.UpdatedAt = now(), jobVersion()
+		if err := applyExpiry(&j, raw, "", "admin"); err != nil {
+			continue
+		}
 		if err := s.DB.SaveJob(c.Request.Context(), j); err == nil {
 			n++
 		}
@@ -1093,7 +1109,7 @@ func (s *Server) queuePush(c *gin.Context) {
 		fail(c, 403, "this track cannot push "+body.Kind)
 		return
 	}
-	key := body.Kind + ":" + body.JobID
+	key := s.queueKey(c, p.AccountID, body.Kind, body.JobID)
 	if body.JobID == "" {
 		key = body.Kind + ":" + random(4)
 	}
@@ -2287,6 +2303,7 @@ func (s *Server) seedSkills(c *gin.Context) {
 func (s *Server) Seed(ctx context.Context) int {
 	type row struct{ slug, name, role, tag, body string }
 	rows := []row{
+		{"agent-session", "Agent session", "agent", "agent", "Claim a stable name with identify before work. Each subagent needs its own connection."},
 		{"board-management", "Board management", "maintain", "board", "Use native boards only. Preview before assignment."},
 		{"job-discovery", "Job discovery", "discovery", "source", "Find and score jobs. Never Easy Apply."},
 		{"job-apply", "Job apply", "apply", "apply", "Submit from the apply packet and log proof."},
@@ -2515,7 +2532,11 @@ func (s *Server) issuePermit(c *gin.Context, p principal, args map[string]any) (
 	if len(args) != 2 || p.UserID == "" || kind == "" || !contains(consumeKinds(p.Role), kind) {
 		return nil, errString("execution not authorized")
 	}
-	job, err := s.DB.TakePermit(c.Request.Context(), p.AccountID, p.UserID, strAny(args["id"]), kind, now())
+	worker := p.UserID
+	if p.Auth == "mcp" {
+		worker = p.SessionID
+	}
+	job, err := s.DB.TakePermit(c.Request.Context(), p.AccountID, worker, strAny(args["id"]), kind, now())
 	if err != nil {
 		return nil, errString("no current unspent human approval; reconcile before retry")
 	}
@@ -2541,7 +2562,7 @@ func (s *Server) validLinks(c *gin.Context, account string, person store.Person)
 }
 
 func approvedKind(j store.Job, action string) string {
-	if j.Stopped {
+	if j.Stopped || j.Unavailable(now()) {
 		return ""
 	}
 	kind := ""
@@ -2563,4 +2584,16 @@ func approvedKind(j store.Job, action string) string {
 // This digest is a concurrency check, never a credential.
 func approvalRevision(j store.Job, action string) string {
 	return digestOf([]string{j.AccountID, j.ID, j.UpdatedAt, action})
+}
+
+// A previous enrichment may already have been acknowledged when the listing
+// ages out. Deduplicate verification work against this expiry instead.
+func (s *Server) queueKey(c *gin.Context, account, kind, id string) string {
+	key := kind + ":" + id
+	if kind == "discovery.enrich" && id != "" {
+		if job, err := s.DB.Job(c.Request.Context(), account, id); err == nil && job.Status == "expired" {
+			key += ":verify:" + job.ExpiresAt
+		}
+	}
+	return key
 }

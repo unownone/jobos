@@ -10,7 +10,7 @@ import (
 const (
 	AccessTTL  = 10 * time.Minute
 	RefreshTTL = 30 * 24 * time.Hour
-	LiveWindow = 10 * time.Minute
+	LiveWindow = 5 * time.Minute
 )
 
 type Backend interface {
@@ -210,55 +210,42 @@ func (f *Flow) LiveStatus(accountID string) map[string]any {
 		if grant.RefreshExpiresAt < now() {
 			continue
 		}
-		live := grant.LastUsedAt >= cutoff
-		if !live && grant.LastUsedAt != "" && grant.LastUsedAt < time.Now().UTC().Add(-7*24*time.Hour).Format(time.RFC3339) {
-			continue
-		}
-		if live {
-			connections++
-		}
 		var named []map[string]any
-		worked := false
-		for _, a := range f.agents {
-			if a.GrantID != grant.ID {
+		live := false
+		for _, session := range f.sessions {
+			if session.GrantID != grant.ID || session.Status != "active" {
 				continue
 			}
-			busy := a.LastWorkAt >= cutoff
+			stale := session.LastSeen <= cutoff
+			busy := !stale && session.LastWork > cutoff
+			if !stale {
+				live = true
+				connections++
+			}
 			if busy {
-				worked = true
+				working++
 			}
-			named = append(named, map[string]any{
-				"name": a.Name, "track": a.Track, "last_seen": a.LastSeen, "last_work_at": a.LastWorkAt, "working": busy,
-			})
-		}
-		if live && worked {
-			working++
-		}
-		item := map[string]any{
-			"id": grant.ID, "name": grant.ClientName, "client_name": grant.ClientName,
-			"scope": grant.Scope, "last_used_at": grant.LastUsedAt, "refresh_expires_at": grant.RefreshExpiresAt,
-			"live": live, "agents": named,
-		}
-		if grant.SessionID != "" {
-			if session, ok := f.sessions[grant.SessionID]; ok {
-				sess := map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track, "agent_name": session.AgentName}
-				var current Loop
-				for _, loop := range f.loops {
-					if loop.SessionID != session.ID || loop.Status == "ended" {
-						continue
-					}
-					if current.ID == "" || loop.LastTickAt >= current.LastTickAt {
-						current = loop
-					}
+			sess := map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track, "agent_name": session.AgentName}
+			var current Loop
+			for _, loop := range f.loops {
+				if loop.SessionID != session.ID || loop.Status == "ended" {
+					continue
 				}
-				if current.ID != "" {
-					sess["loop"] = map[string]any{
-						"id": current.ID, "lane": current.Lane, "status": current.Status,
-						"note": current.Note, "job_ids": current.JobIDs,
-					}
+				if current.ID == "" || loop.LastTickAt >= current.LastTickAt {
+					current = loop
 				}
-				item["session"] = sess
 			}
+			if current.ID != "" {
+				sess["loop"] = map[string]any{
+					"id": current.ID, "lane": current.Lane, "status": current.Status,
+					"note": current.Note, "job_ids": current.JobIDs,
+				}
+			}
+			named = append(named, map[string]any{"session": sess, "name": session.AgentName, "parent": session.Parent, "track": session.Track, "last_seen": session.LastSeen, "last_work_at": session.LastWork, "stale": stale, "working": busy, "audit": session.Audit})
+		}
+		item := map[string]any{"id": grant.ID, "name": grant.ClientName, "client_name": grant.ClientName, "scope": grant.Scope, "last_used_at": grant.LastUsedAt, "refresh_expires_at": grant.RefreshExpiresAt, "live": live, "agents": named}
+		if len(named) == 1 {
+			item["session"] = named[0]["session"]
 		}
 		grants = append(grants, item)
 	}

@@ -40,7 +40,9 @@ func (s *Server) principalFromGrant(c *gin.Context, grant agentflow.Grant) (prin
 	if user.DisabledAt != "" {
 		return principal{}, errString("user disabled")
 	}
-	return principalFromUser(user, "mcp", ""), nil
+	p := principalFromUser(user, "mcp", "")
+	p.SessionID = grant.SessionID
+	return p, nil
 }
 
 func mcpWWWAuthenticate(origin string) string {

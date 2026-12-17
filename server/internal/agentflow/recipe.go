@@ -345,10 +345,13 @@ func LoopContext(lane string, jobs []JobView) map[string]any {
 	ctx := map[string]any{"lane": lane, "facts": true}
 	switch NormalizeLane(lane) {
 	case LaneFind:
-		var shortlist []string
+		var shortlist, verify []string
 		var sources []string
 		seen := map[string]bool{}
 		for _, job := range open {
+			if job.Status == "expired" {
+				verify = append(verify, job.ID)
+			}
 			if job.Status == "shortlisted" || job.Status == "apply_ready" {
 				shortlist = append(shortlist, job.ID)
 			}
@@ -367,6 +370,9 @@ func LoopContext(lane string, jobs []JobView) map[string]any {
 		if rec.Caps["max_shortlist_per_cycle"] > 0 {
 			cap = rec.Caps["max_shortlist_per_cycle"]
 		}
+		if len(verify) > 0 {
+			ctx["verify_expired_ids"] = verify
+		}
 		ctx["shortlist_count"] = len(shortlist)
 		ctx["shortlist_cap"] = cap
 		ctx["shortlist_ids"] = shortlist
@@ -378,11 +384,16 @@ func LoopContext(lane string, jobs []JobView) map[string]any {
 				pending = append(pending, job)
 			}
 		}
+		sort.SliceStable(pending, func(i, j int) bool { return pending[i].ExpiresAt < pending[j].ExpiresAt })
 		ctx["pending_count"] = len(pending)
 		if len(pending) > 0 {
 			ctx["job_id"] = pending[0].ID
 			ctx["company"] = pending[0].Company
 			ctx["title"] = pending[0].Title
+			if pending[0].ExpiresAt != "" {
+				ctx["expires_at"] = pending[0].ExpiresAt
+				ctx["freshness"] = pending[0].Freshness
+			}
 		}
 		rec := ShippedRecipe(LaneApply)
 		if rec.Caps["max_applies_per_day"] > 0 {
