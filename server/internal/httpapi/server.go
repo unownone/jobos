@@ -121,6 +121,10 @@ func (s *Server) Router() *gin.Engine {
 	authed.GET("/api/workflow/:op", s.workflowAPI)
 	authed.POST("/api/workflow/:op", s.workflowAPI)
 	authed.POST("/api/jobs/:id/authorize", s.authorizeAction)
+	authed.GET("/api/expiry-digest", s.expiryDigest)
+	authed.GET("/api/expiry-alerts", s.expiryAlerts)
+	authed.PUT("/api/expiry-alerts", s.expiryAlerts)
+	authed.DELETE("/api/expiry-alerts", s.expiryAlerts)
 	authed.GET("/api/jobs", s.listJobs)
 	authed.POST("/api/jobs", s.createJob)
 	authed.GET("/api/jobs/:id", s.getJob)
@@ -370,6 +374,12 @@ func (s *Server) authenticate(c *gin.Context) (principal, error) {
 	user, err := s.DB.User(c.Request.Context(), sess.UserID)
 	if err != nil || user.DisabledAt != "" {
 		return principal{}, &httpError{http.StatusUnauthorized, "invalid session"}
+	}
+	// A background push must not extend an idle sign-in.
+	if c.Request.URL.Path == "/api/expiry-digest" && c.Query("push") == "1" {
+		p := principalFromUser(user, "session", "")
+		p.SessionID = sess.ID
+		return p, nil
 	}
 	sess.LastSeen = now()
 	_ = s.DB.SaveSession(c.Request.Context(), sess)

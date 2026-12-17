@@ -290,10 +290,10 @@ func TestMCPPollEventsResetsStaleCursor(t *testing.T) {
 
 	stale := mcpToolText(t, ts.URL, access, session, 2, "poll_events", `{"after_seq":999999}`)
 	var stalePayload struct {
-		Count        int    `json:"count"`
-		CursorReset  bool   `json:"cursor_reset"`
-		Epoch        string `json:"epoch"`
-		NextSeq      int64  `json:"next_seq"`
+		Count       int    `json:"count"`
+		CursorReset bool   `json:"cursor_reset"`
+		Epoch       string `json:"epoch"`
+		NextSeq     int64  `json:"next_seq"`
 	}
 	if err := json.Unmarshal([]byte(stale), &stalePayload); err != nil {
 		t.Fatalf("decode stale poll %v %s", err, stale)
@@ -531,6 +531,7 @@ func mcpOAuthSession(t *testing.T, client *http.Client, base, csrf string) (acce
 	if init.StatusCode != 200 || session == "" {
 		t.Fatalf("init %d %s", init.StatusCode, initBody)
 	}
+	mcpToolText(t, base, access, session, 100, "identify", `{"name":"Parity tester"}`)
 	return access, session
 }
 

@@ -12,15 +12,24 @@ outputs: [lanes, loop]
 
 # Agent session
 
+## MCP identity and activity
+
+Initialize a separate MCP session for each agent, including each subagent. Claim a stable, descriptive name with `identify` before work. For example, a subagent can send `{"name":"UK researcher","parent":"Lead finder","track":"discovery"}`. Keep the same name when changing tracks. Never reuse a parent’s session. Reconnect and claim again after a session ends. A parent label documents delegation and grants no permissions.
+
+Use `list_agents` as admin for live sessions and `list_events` for the audit history. Each request records its operation, outcome, session and time. Successful work counts for five minutes. A heartbeat keeps a connection visible without counting as work. After five minutes without updates the session is stale. Send updates during actual work and disconnect when done.
+
+
 You are one agent. You are not stuck in a single lane. The human watches and leaves steers. Loops are the entry for vague work. A vague ask starts the matching loop. You do the work.
 
 Use this when you have just connected to jobOS MCP (`/mcp`), or when the human says **hey find me jobs**, **get started**, **search for roles**, **I need a job**, **apply to these**, or **reach out to the hiring manager**.
 
 Invites are MCP-first: the operator pastes a Cursor/Claude/Grok/Codex MCP config with a long-lived Hub Bearer key. Prefer those MCP tools over raw Hub HTTP for the whole session.
 
+Use `get_expiry_digest` for a three-hour summary. The user enables free browser notifications under Board → Expiry alerts. Expired listings await review by discovery. Only confirmed closure is terminal.
+
 ## Before any hunt
 
-1. Call `get_started`.
+1. Claim your name with `identify`, then call `get_started`.
 2. On the human's message, call `route_ask` with `{text}` before hunting, applying, or emailing. It returns `lane` (`find` | `apply` | `outreach` | `""`), `enter_loop`, `ask_user`, `specific`, `question`, `skills_now` (one slug), `skills_later`, `mcps` (`[{slug, when, required, ask}]`), and `instruction`. If the candidate is not onboarded, stop and tell them to finish `/onboarding`. Do not invent a candidate.
 3. `enter_loop` true: do not ask which loop. `report_capabilities` if needed, `set_session_lanes` to include that lane, `evaluate_lane`, `start_loop`. "hey find me jobs", "get started", "search for roles", and "I need a job" enter find with no question. "apply to these" enters apply. "reach out to the hiring manager" enters outreach. Honor prohibitions first. Board reads and board administration use native board tools without a loop. Block ambiguous execution. Check get_capabilities and use list_runs and get_run for discovery progress. Routing never grants authority.
 4. `ask_user` true (hi, thanks, or text that is not a job ask): call `ask_session_lanes` only then. Ask the question `route_ask` returns — which of find, apply, or outreach — and wait. Do not pick for them.

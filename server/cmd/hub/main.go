@@ -195,6 +195,27 @@ func runServer() {
 		defer func() { stopWorker(); <-done }()
 	}
 	seeded := srv.Seed(ctx)
+	expiryCtx, stopExpiry := context.WithCancel(context.Background())
+	defer stopExpiry()
+	sweep := func() {
+		if err := srv.SweepExpiry(expiryCtx); err != nil {
+			log.Error("expiry sweep failed", "error", err)
+		}
+	}
+	sweep()
+	go srv.RunAlerts(expiryCtx, func(err error) { log.Error("expiry notifications failed", "error", err) })
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-expiryCtx.Done():
+				return
+			case <-ticker.C:
+				sweep()
+			}
+		}
+	}()
 	log.Info("hub listening",
 		"server.address", cfg.Addr,
 		"store", db.Name(),

@@ -129,6 +129,9 @@ func (s *Server) toolListAgents(c *gin.Context, grant agentflow.Grant) (gin.H, e
 			out = append(out, publicUser(u))
 		}
 	}
+	if p.Role == "admin" {
+		return gin.H{"users": out, "activity": s.flow().LiveStatus(p.AccountID)}, nil
+	}
 	return gin.H{"users": out}, nil
 }
 
@@ -712,6 +715,9 @@ func (s *Server) toolImportJobs(c *gin.Context, grant agentflow.Grant, args map[
 			j.Status = "discovered"
 		}
 		j.CreatedAt, j.UpdatedAt = now(), jobVersion()
+		if err := applyExpiry(&j, raw, "", "admin"); err != nil {
+			continue
+		}
 		if err := s.DB.SaveJob(c.Request.Context(), j); err == nil {
 			n++
 		}

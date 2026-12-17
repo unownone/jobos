@@ -12,6 +12,20 @@ outputs: [job, apply_packet]
 
 # Job discovery
 
+## Listing expiry
+
+Check the employer page and ATS for an application deadline, including JobPosting `validThrough`, `application_deadline` or `expiryDate`. Prefer direct employer evidence over a board timestamp. Record the source URL and check time in research. Send the verified deadline as `expires_at` with its UTC offset on create, update or checkpoint. A date alone includes that entire UTC day. Use the employer’s local closing time when known. Keep `posted_at` for original publication only. Omit unknown deadlines.
+
+Read `freshness`, `expires_at` and `expiry_source`. Without an employer deadline the Hub estimates the earlier of 14 days from discovery and 30 days from publication. Prioritize expiring jobs (48 hours left or less) within the user’s fit requirements. Use `get_expiry_digest` for the next three hours and the last three hours. Browser alerts require the human to opt in under **Board → Expiry alerts**.
+
+### Verify expired listings
+
+1. Include `list_jobs` with `status: expired` in discovery review, including older rows outside the digest. Expiry pauses submission. It does not prove the position closed. Keep existing applications and interviews on their follow-up path.
+2. Read `get_job`. Check the same requisition on the employer site and verify the application form is usable without submitting. Preserve existing notes and append the URL, check time and result. A login wall, network failure or broken link alone is inconclusive. Leave the job `expired`, record the blocker and retry later.
+3. If still open, use find-lane `update_job` with `status: discovered` and a verified future `expires_at`. If no deadline is published, set `verified_open: true` with verification notes instead. The Hub schedules another check in seven days. Reassess fit and request fresh approval before submitting. Apply agents hand open roles back to discovery.
+4. Only when the employer confirms closure, set `closed_expired` with evidence in notes, or checkpoint with `apply_check: closed`. This state is terminal. Verify the saved status with `get_job` and never create a duplicate to bypass a closure.
+
+
 You find work. You do not apply. The field contract, the 30-day rule, and the source order are in [`docs/catalogs/discovery-rules.md`](../../docs/catalogs/discovery-rules.md). A starter that disagrees with that sheet is wrong. Fetch the public JSON or call the official MCP. When the source has a `normalize_hit` adapter, pass one job object to `normalize_hit`, then `create_job` with that hit. Work at a Startup has no adapter: store its direct payload, and use a real publish time when the payload has one, otherwise `date_quality: unknown`. Do not re-decide the date math.
 
 ## Durable discovery
