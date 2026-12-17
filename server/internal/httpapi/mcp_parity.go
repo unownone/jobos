@@ -179,7 +179,7 @@ func (s *Server) toolGetResume(c *gin.Context, grant agentflow.Grant, args map[s
 	}
 	info := resumeMetadata(obj, s.publicURL(c))
 	if _, ok := info["prosume_url"]; ok {
-		info["review_url"] = strings.TrimRight(s.publicURL(c), "/") + "/onboarding#step4"
+		info["review_url"] = s.frontendURL(c) + "/onboarding#step4"
 	}
 	if args["metadata_only"] != true {
 		info["base64"] = base64.StdEncoding.EncodeToString(obj.Content)

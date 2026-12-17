@@ -56,6 +56,42 @@ func TestSPAServesIndexAndLeavesAPI(t *testing.T) {
 	}
 }
 
+func TestSplitOriginRedirectsKnownUIRoutesAnd404sUnknown(t *testing.T) {
+	srv := New(config.Config{
+		PublicURL:   "https://jobs.ikr.one",
+		FrontendURL: "https://jobos.ikr.one",
+	}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+
+	hop := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, tc := range []struct {
+		path     string
+		wantLoc  string
+		wantCode int
+	}{
+		{"/", "https://jobos.ikr.one/", http.StatusFound},
+		{"/board?expiry=1", "https://jobos.ikr.one/board?expiry=1", http.StatusFound},
+		{"/login?next=%2Foauth%2Fauthorize%3Fclient_id%3Dc1", "https://jobos.ikr.one/login?next=%2Foauth%2Fauthorize%3Fclient_id%3Dc1", http.StatusFound},
+		{"/admin/skills", "https://jobos.ikr.one/admin/skills", http.StatusFound},
+		{"/assets/app.js", "", http.StatusNotFound},
+		{"/nonexistent-ui-route", "", http.StatusNotFound},
+		{"/api/nonexistent", "", http.StatusNotFound},
+	} {
+		res, err := hop.Get(ts.URL + tc.path)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.path, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != tc.wantCode {
+			t.Fatalf("%s: status=%d want=%d", tc.path, res.StatusCode, tc.wantCode)
+		}
+		if tc.wantLoc != "" && res.Header.Get("Location") != tc.wantLoc {
+			t.Fatalf("%s: location=%q want=%q", tc.path, res.Header.Get("Location"), tc.wantLoc)
+		}
+	}
+}
+
 func getBody(t *testing.T, url string) string {
 	t.Helper()
 	res, err := http.Get(url)

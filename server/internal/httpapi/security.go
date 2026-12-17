@@ -31,8 +31,8 @@ func (s *Server) securityMiddleware(c *gin.Context) {
 		c.Header("Access-Control-Allow-Origin", origin)
 		c.Header("Access-Control-Allow-Credentials", "true")
 		c.Header("Vary", "Origin")
-		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF, X-Hub-Key, Mcp-Session-Id, MCP-Protocol-Version")
-		c.Header("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate, X-CSRF")
+		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF, X-Hub-Key, Mcp-Session-Id, MCP-Protocol-Version, If-None-Match")
+		c.Header("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate, X-CSRF, ETag")
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 	}
 	if c.Request.Method == http.MethodOptions {

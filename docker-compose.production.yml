@@ -1,0 +1,31 @@
+services:
+  api:
+    image: ${HUB_IMAGE:-ghcr.io/unownone/jobos-api:latest}
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    env_file:
+      - .env.production
+    environment:
+      HUB_ADDR: ":8080"
+      HUB_PUBLIC_URL: https://jobs.ikr.one
+      HUB_FRONTEND_URL: https://jobos.ikr.one
+      HUB_CORS_ORIGINS: https://jobos.ikr.one
+      # Uncomment when mounting external GCP WIF credentials on Oracle:
+      # GOOGLE_APPLICATION_CREDENTIALS: /run/gcp/wif.json
+    # Uncomment when mounting external GCP WIF credentials on Oracle:
+    # volumes:
+    #   - /run/gcp:/run/gcp:ro
+    ports:
+      - "127.0.0.1:8787:8080"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

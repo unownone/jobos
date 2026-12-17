@@ -9,7 +9,7 @@ import { Contacts, usePeople } from "./Outreach";
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ApiError, api, peekCache } from "./api";
+import { ApiError, api, apiURL, peekCache } from "./api";
 import {
   HINTS,
   LABELS,
@@ -614,7 +614,7 @@ function PasswordLogin() {
         const next = params.get("next") || "/home";
         const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/home";
         if (!signup && safe.startsWith("/oauth/")) {
-          window.location.assign(safe);
+          window.location.assign(apiURL(safe));
           return;
         }
         navigate(signup ? "/onboarding" : safe);
@@ -1008,8 +1008,8 @@ export function Onboarding({ me }: { me: SessionMe }) {
             </div>
           </div>
           <div className="row">
-            <a href="/api/candidate/resume?inline=1" target="_blank" rel="noopener">View PDF</a>
-            <a href="/api/candidate/resume" download>Download</a>
+            <a href={apiURL("/api/candidate/resume?inline=1")} target="_blank" rel="noopener">View PDF</a>
+            <a href={apiURL("/api/candidate/resume")} download>Download</a>
             <input hidden id="resume" type="file" accept="application/pdf" onChange={async e => {
               const input = e.currentTarget;
               if (input.files?.length) await upload();
@@ -1813,7 +1813,7 @@ export function Board({ me }: { me: SessionMe }) {
       window.clearInterval(fallback);
       fallback = undefined;
     };
-    const source = new EventSource("/api/stream", { withCredentials: true });
+    const source = new EventSource(apiURL("/api/stream"), { withCredentials: true });
     source.onopen = () => { setLive(true); stopFallback(); scheduleReload(); };
     source.onerror = () => { setLive(false); startFallback(); };
     source.onmessage = () => {

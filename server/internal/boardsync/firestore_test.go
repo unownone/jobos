@@ -7,18 +7,27 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
 )
 
+type countingTokenSource struct {
+	calls int
+}
+
+func (c *countingTokenSource) Token() (*oauth2.Token, error) {
+	c.calls++
+	return &oauth2.Token{
+		AccessToken: "abc",
+		Expiry:      time.Now().Add(time.Hour),
+	}, nil
+}
+
 func TestPublishUsesMaxTransform(t *testing.T) {
-	tokenCalls, commitCalls := 0, 0
+	commitCalls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/token":
-			tokenCalls++
-			if r.Header.Get("Metadata-Flavor") != "Google" {
-				t.Error("missing metadata header")
-			}
-			_, _ = w.Write([]byte(`{"access_token":"abc","expires_in":3600}`))
 		case "/v1/projects/p/databases/(default)/documents:commit":
 			commitCalls++
 			if r.Header.Get("Authorization") != "Bearer abc" {
@@ -46,10 +55,10 @@ func TestPublishUsesMaxTransform(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	p := NewPublisher("p")
+	ts := &countingTokenSource{}
+	p := NewPublisherWithTokenSource("p", ts)
 	p.client = srv.Client()
-	p.tokenURL = srv.URL + "/token"
-	// Route both calls through the mock server while retaining the REST URL path.
+	// Route calls through the mock server while retaining the REST URL path.
 	p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		u := *r.URL
 		u.Scheme = "http"
@@ -63,8 +72,8 @@ func TestPublishUsesMaxTransform(t *testing.T) {
 	if err := p.Publish(context.Background(), "user_1", 7); err != nil {
 		t.Fatal(err)
 	}
-	if tokenCalls != 1 || commitCalls != 2 {
-		t.Fatalf("token=%d commits=%d", tokenCalls, commitCalls)
+	if ts.calls != 1 || commitCalls != 2 {
+		t.Fatalf("token=%d commits=%d", ts.calls, commitCalls)
 	}
 }
 

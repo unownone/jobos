@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import logo from "./assets/brand/logo.png";
 import mascot from "./assets/brand/mascot.png";
+import { API_ORIGIN } from "./api";
 import { useSession } from "./session";
 
 const GITHUB = "https://github.com/unownone/jobos";
@@ -25,6 +26,7 @@ function Tag({ children }: { children: ReactNode }) {
 }
 
 function hubOrigin(): string {
+  if (API_ORIGIN) return API_ORIGIN;
   if (typeof window !== "undefined" && window.location.origin) return window.location.origin;
   return "https://jobs.ikr.one";
 }

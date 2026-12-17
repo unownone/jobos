@@ -220,6 +220,7 @@ func (s *Server) Router() *gin.Engine {
 
 func (s *Server) serveSPA(r *gin.Engine) {
 	root := strings.TrimSpace(s.Cfg.WebRoot)
+	splitFrontend := s.splitFrontendURL()
 	r.NoRoute(func(c *gin.Context) {
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/api/") || path == "/api" || strings.HasPrefix(path, "/oauth/") || strings.HasPrefix(path, "/mcp") || strings.HasPrefix(path, "/a2a") || strings.HasPrefix(path, "/ws") || strings.HasPrefix(path, "/.well-known/") {
@@ -231,6 +232,14 @@ func (s *Server) serveSPA(r *gin.Engine) {
 			return
 		}
 		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+			c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+			return
+		}
+		if splitFrontend != "" {
+			if spaRoute(path) && !strings.HasPrefix(path, "/assets/") {
+				c.Redirect(http.StatusFound, splitFrontend+c.Request.URL.RequestURI())
+				return
+			}
 			c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
 			return
 		}
@@ -692,6 +701,22 @@ func (s *Server) briefing(name string) gin.HandlerFunc {
 		}
 		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(body))
 	}
+}
+
+func (s *Server) splitFrontendURL() string {
+	frontend := strings.TrimRight(strings.TrimSpace(s.Cfg.FrontendURL), "/")
+	public := strings.TrimRight(strings.TrimSpace(s.Cfg.PublicURL), "/")
+	if frontend == "" || strings.EqualFold(frontend, public) {
+		return ""
+	}
+	return frontend
+}
+
+func (s *Server) frontendURL(c *gin.Context) string {
+	if frontend := s.splitFrontendURL(); frontend != "" {
+		return frontend
+	}
+	return strings.TrimRight(s.publicURL(c), "/")
 }
 
 func (s *Server) publicURL(c *gin.Context) string {

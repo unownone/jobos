@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { ExpiryAlerts } from "./ExpiryAlerts";
 
-vi.mock("./api", () => ({ api: vi.fn() }));
+vi.mock("./api", () => ({ API_ORIGIN: "", apiURL: (path: string) => path, api: vi.fn() }));
 
 afterEach(() => {
   vi.unstubAllGlobals();

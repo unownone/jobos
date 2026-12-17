@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/unownone/jobos/server/internal/gcp"
+	"golang.org/x/oauth2"
 )
 
 // ResolveFirebase runs once per server process, never in the migration job.
@@ -24,30 +25,38 @@ func (c *Config) ResolveFirebase(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return c.discoverFirebase(ctx, client)
+	return c.discoverFirebase(ctx, client, nil)
 }
 
 var firebaseProject = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 var firebaseWebID = regexp.MustCompile(`^[A-Za-z0-9:_-]+$`)
 
-func (c *Config) discoverFirebase(ctx context.Context, client *http.Client) error {
+func (c *Config) discoverFirebase(ctx context.Context, client *http.Client, tokenSource oauth2.TokenSource) error {
 	project := c.FirebaseProjectID
+	var adcProject string
+	if tokenSource == nil {
+		ts, pid, err := gcp.DefaultTokenSource(ctx)
+		if err != nil {
+			if project == "" {
+				// Preserve legacy metadata-only project lookup error context when ADC is unavailable.
+				if _, metaErr := readMetadataProjectID(ctx, client); metaErr != nil {
+					return metaErr
+				}
+			}
+			return fmt.Errorf("get runtime service account token: %w", err)
+		}
+		tokenSource = ts
+		adcProject = pid
+	}
 	if project == "" {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, gcp.Metadata+"project/project-id", nil)
+		project = adcProject
+	}
+	if project == "" {
+		var err error
+		project, err = readMetadataProjectID(ctx, client)
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Metadata-Flavor", "Google")
-		resp, err := client.Do(req)
-		if err != nil {
-			return fmt.Errorf("read Cloud Run project: %w", err)
-		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, 256))
-		resp.Body.Close()
-		if err != nil || resp.StatusCode != 200 {
-			return errors.New("could not read Cloud Run project ID")
-		}
-		project = strings.TrimSpace(string(data))
 	}
 	if !firebaseProject.MatchString(project) {
 		return errors.New("invalid Firebase project ID")
@@ -56,10 +65,14 @@ func (c *Config) discoverFirebase(ctx context.Context, client *http.Client) erro
 		c.FirebaseProjectID = project
 		return nil
 	}
-	token, _, err := gcp.Token(ctx, client, gcp.TokenURL)
-	if err != nil {
+	tok, err := tokenSource.Token()
+	if err != nil || tok.AccessToken == "" {
+		if err == nil {
+			err = errors.New("empty access token")
+		}
 		return fmt.Errorf("get runtime service account token: %w", err)
 	}
+	token := tok.AccessToken
 	base := "https://firebase.googleapis.com/v1beta1/projects/" + project + "/webApps"
 	get := func(path string, dst any) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
@@ -108,4 +121,22 @@ func (c *Config) discoverFirebase(ctx context.Context, client *http.Client) erro
 	}
 	c.FirebaseProjectID, c.FirebaseAPIKey = project, web.APIKey
 	return nil
+}
+
+func readMetadataProjectID(ctx context.Context, client *http.Client) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gcp.Metadata+"project/project-id", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Metadata-Flavor", "Google")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("read Cloud Run project: %w", err)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 256))
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 {
+		return "", errors.New("could not read Cloud Run project ID")
+	}
+	return strings.TrimSpace(string(data)), nil
 }

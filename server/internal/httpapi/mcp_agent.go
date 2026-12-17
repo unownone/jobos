@@ -123,7 +123,7 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 	p, err := s.authenticate(c)
 	if err != nil {
 		next := c.Request.URL.RequestURI()
-		c.Redirect(http.StatusFound, "/login?next="+url.QueryEscape(next))
+		c.Redirect(http.StatusFound, s.frontendURL(c)+"/login?next="+url.QueryEscape(next))
 		return
 	}
 	if p.Role != "admin" {
@@ -420,7 +420,7 @@ func (s *Server) connectPage(c *gin.Context) {
 	p, err := s.authenticate(c)
 	if err != nil {
 		if wantsHTML(c) {
-			c.Redirect(http.StatusFound, "/login?next="+url.QueryEscape("/connect"))
+			c.Redirect(http.StatusFound, s.frontendURL(c)+"/login?next="+url.QueryEscape("/connect"))
 			return
 		}
 		fail(c, 401, "missing credentials")
@@ -717,7 +717,7 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	case "get_expiry_digest":
 		var digest expiryDigest
 		digest, err = s.digest(c.Request.Context(), grant.AccountID, time.Now().UTC())
-		payload = gin.H{"expiring": digest.Expiring, "expired": digest.Expired, "window_hours": 3, "browser_settings_url": strings.TrimRight(s.publicURL(c), "/") + "/board?expiry=1"}
+		payload = gin.H{"expiring": digest.Expiring, "expired": digest.Expired, "window_hours": 3, "browser_settings_url": s.frontendURL(c) + "/board?expiry=1"}
 	case "list_jobs":
 		payload, err = s.toolListJobs(c, grant, args)
 	case "get_job":
@@ -752,7 +752,7 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 			break
 		}
 		query := url.Values{"job_id": {job.ID}, "approve": {action}, "revision": {approvalRevision(job, action)}}
-		payload = gin.H{"authorized": false, "review_url": strings.TrimRight(s.publicURL(c), "/") + "/board?" + query.Encode(), "instruction": "Give this link to the human. Only the signed-in administrator can approve. Do not open or confirm on their behalf."}
+		payload = gin.H{"authorized": false, "review_url": s.frontendURL(c) + "/board?" + query.Encode(), "instruction": "Give this link to the human. Only the signed-in administrator can approve. Do not open or confirm on their behalf."}
 	case "take_action_permit":
 		var p principal
 		p, err = s.principalFromGrant(c, grant)
@@ -960,7 +960,7 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 			out["migration"] = gin.H{
 				"available": true,
 				"message":   "Please connect Google to verify your email for dashboard sign-in. Choose “Connect an existing account” and enter your credentials only on the jobOS sign-in page. MCP access continues.",
-				"url":       s.publicURL(c) + "/login",
+				"url":       s.frontendURL(c) + "/login",
 			}
 		}
 	}

@@ -7,6 +7,8 @@ import { Onboarding } from "./hub";
 import { deferred } from "./test-deferred";
 
 vi.mock("./api", () => ({
+  API_ORIGIN: "",
+  apiURL: (path: string) => path,
   api: vi.fn(),
   ApiError: class ApiError extends Error {
     status: number;

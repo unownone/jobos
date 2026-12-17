@@ -14,6 +14,7 @@ import (
 	"github.com/unownone/jobos/server/internal/boardsync"
 	"github.com/unownone/jobos/server/internal/cache"
 	"github.com/unownone/jobos/server/internal/config"
+	"github.com/unownone/jobos/server/internal/gcp"
 	"github.com/unownone/jobos/server/internal/httpapi"
 	"github.com/unownone/jobos/server/internal/realtime"
 	"github.com/unownone/jobos/server/internal/store"
@@ -187,10 +188,17 @@ func runServer() {
 	srv := httpapi.New(cfg, db, blobs, hot, rt)
 	if pg, ok := db.(*store.Postgres); ok && cfg.FirestoreBoardSync && cfg.FirebaseProjectID != "" && cfg.FirebaseAPIKey != "" {
 		workerCtx, stopWorker := context.WithCancel(context.Background())
+		var publisher *boardsync.Publisher
+		if ts, _, tsErr := gcp.DefaultTokenSource(workerCtx); tsErr == nil {
+			publisher = boardsync.NewPublisherWithTokenSource(cfg.FirebaseProjectID, ts)
+		} else {
+			log.Warn("boardsync ADC token source unavailable at startup", "error", tsErr.Error())
+			publisher = boardsync.NewPublisher(cfg.FirebaseProjectID)
+		}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			boardsync.Run(workerCtx, pg, cfg.FirebaseProjectID, boardsync.NewPublisher(cfg.FirebaseProjectID))
+			boardsync.Run(workerCtx, pg, cfg.FirebaseProjectID, publisher)
 		}()
 		defer func() { stopWorker(); <-done }()
 	}

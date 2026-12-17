@@ -1,3 +1,5 @@
+import { apiURL } from "./api";
+
 export function openReview(url: string, filename: string): Promise<void> {
   const target = new URL(url);
   const id = crypto.randomUUID();
@@ -22,7 +24,7 @@ export function openReview(url: string, filename: string): Promise<void> {
       if (event.data.type !== "prosume:ready" || sent) return;
       sent = true;
       try {
-        const response = await fetch("/api/candidate/resume", { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(apiURL("/api/candidate/resume"), { credentials: "include", signal: controller.signal, cache: "no-store" });
         if (!response.ok) throw new Error();
         const pdf = await response.arrayBuffer();
         if (!controller.signal.aborted) tab!.postMessage({ type: "jobos:pdf", id, filename, pdf }, target.origin, [pdf]);
