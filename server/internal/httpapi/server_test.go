@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -552,5 +553,22 @@ func TestSavedResume(t *testing.T) {
 		if err != nil || !strings.HasPrefix(res.Header.Get("Content-Disposition"), mode) || readBody(res) != pdf {
 			t.Fatalf("%s: %v %v", mode, res, err)
 		}
+	}
+}
+
+func TestHostedResumeReview(t *testing.T) {
+	t.Setenv("PROSUME_URL", "")
+	const hub = "https://jobs.ikr.one"
+	if resumeMetadata(blob.Object{}, hub)["prosume_url"] != nil {
+		t.Fatal("empty setting should disable review")
+	}
+	if err := os.Unsetenv("PROSUME_URL"); err != nil {
+		t.Fatal(err)
+	}
+	if resumeMetadata(blob.Object{}, hub)["prosume_url"] != "https://resume.ikr.one/review" {
+		t.Fatal("missing hosted default")
+	}
+	if resumeMetadata(blob.Object{}, hub+".example")["prosume_url"] != nil {
+		t.Fatal("unexpected hosted default")
 	}
 }

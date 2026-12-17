@@ -1,12 +1,16 @@
 package httpapi
 
 import (
+	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,8 +21,8 @@ import (
 const agentInstructions = "You are connected to jobOS as one agent. You are not stuck in a single lane. " +
 	"The human observes, shares insights, and steers. You do the work. " +
 	"Auth is OAuth for this MCP (access 10 minutes, refresh 30 days). Do not paste Hub API keys into MCP. " +
-	"Call identify with your name and the track you chose (discovery, application, outreach, or maintenance). " +
-	"Call it again when you switch tracks. Do not open a second MCP connection for another track. " +
+	"Every agent and subagent must initialize its own session. Call identify with your name and the track you chose (discovery, application, outreach, or maintenance). " +
+	"Subagents pass parent with the lead name. Call it again with the same name when you switch tracks. Do not open a second MCP connection for another track. " +
 	"Routing is advisory. Check get_capabilities. Use list_runs and get_run for durable discovery. Board requests use native tools only. Never submit or send without take_action_permit. Call get_started. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. " +
 	"Report capabilities honestly: browser only if you can drive a browser here, email only if a mailbox is connected. " +
 	"Find and apply need a browser. Outreach needs email. Before a lane, call evaluate_lane. If can is false, stop and tell the human what is missing. " +
@@ -110,6 +114,11 @@ func (s *Server) oauthRegister(c *gin.Context) {
 	c.JSON(http.StatusCreated, out)
 }
 
+//go:embed oauth_consent.html
+var consentHTML string
+
+var consentPage = template.Must(template.New("consent").Parse(consentHTML))
+
 func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 	p, err := s.authenticate(c)
 	if err != nil {
@@ -161,28 +170,18 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 	if src := cspFormSource(redirectURI); src != "" {
 		c.Header("Content-Security-Policy", s.contentSecurityPolicy(c, src))
 	}
-	host := redirectHost(redirectURI)
-	warn := ""
-	if agentflow.ImpersonatesClient(client.Name) {
-		warn = "<p><strong>This name is not verified and may be impersonating a known app.</strong></p>"
+	var page bytes.Buffer
+	err = consentPage.Execute(&page, gin.H{
+		"Name": client.Name, "Host": redirectHost(redirectURI), "Warn": agentflow.ImpersonatesClient(client.Name),
+		"CSRF": csrf, "ID": c.Query("client_id"), "Redirect": redirectURI,
+		"Challenge": c.Query("code_challenge"), "State": c.Query("state"), "Scope": scope,
+	})
+	if err != nil {
+		oauthFail(c, http.StatusInternalServerError, "server_error", "Unable to render consent")
+		return
 	}
-	page := "<!doctype html><title>Connect agent</title><h1>Connect an unverified app</h1>" +
-		"<p>jobOS has not verified this client.</p>" +
-		warn +
-		"<p>Name: " + htmlEscape(client.Name) + "</p>" +
-		"<p>Redirect host: <strong>" + htmlEscape(host) + "</strong></p>" +
-		"<p>Scope: <strong>" + htmlEscape(scope) + "</strong> — read and write this jobOS workspace.</p>" +
-		"<form method=\"post\" action=\"/oauth/authorize\">" +
-		"<input type=\"hidden\" name=\"_csrf\" value=\"" + htmlEscape(csrf) + "\">" +
-		"<input type=\"hidden\" name=\"client_id\" value=\"" + htmlEscape(c.Query("client_id")) + "\">" +
-		"<input type=\"hidden\" name=\"redirect_uri\" value=\"" + htmlEscape(redirectURI) + "\">" +
-		"<input type=\"hidden\" name=\"code_challenge\" value=\"" + htmlEscape(c.Query("code_challenge")) + "\">" +
-		"<input type=\"hidden\" name=\"code_challenge_method\" value=\"S256\">" +
-		"<input type=\"hidden\" name=\"state\" value=\"" + htmlEscape(c.Query("state")) + "\">" +
-		"<input type=\"hidden\" name=\"scope\" value=\"" + htmlEscape(scope) + "\">" +
-		"<button name=\"decision\" value=\"approve\">Approve</button>" +
-		"<button name=\"decision\" value=\"deny\">Deny</button></form>"
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(page))
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "text/html; charset=utf-8", page.Bytes())
 }
 
 func normalizeOAuthScope(raw string) (string, string) {
@@ -356,15 +355,18 @@ func (s *Server) mcpPost(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Mcp-Session-Id is required"})
 		return
 	}
-	if needsSession && grant.SessionID != "" && headerSession != grant.SessionID {
-		c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
-		return
+	var session agentflow.AgentSession
+	if needsSession {
+		var ok bool
+		session, ok = s.flow().Session(headerSession)
+		if !ok || session.Status != "active" || session.GrantID != grant.ID || session.AccountID != grant.AccountID {
+			c.JSON(404, gin.H{"error": "session not found"})
+			return
+		}
+	} else {
+		session = s.flow().NewSession(grant)
 	}
-	session := s.flow().EnsureSession(grant)
-	if needsSession && headerSession != session.ID {
-		c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
-		return
-	}
+	grant.SessionID = session.ID
 	var replies []any
 	for _, item := range messages {
 		msg, ok := item.(map[string]any)
@@ -404,13 +406,13 @@ func (s *Server) mcpDelete(c *gin.Context) {
 		return
 	}
 	supplied := strings.TrimSpace(c.GetHeader("Mcp-Session-Id"))
-	if supplied != "" && supplied != grant.SessionID {
-		c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
+	session, ok := s.flow().Session(supplied)
+	if !ok || session.GrantID != grant.ID || session.Status != "active" {
+		c.JSON(404, gin.H{"error": "session not found"})
 		return
 	}
-	if grant.SessionID != "" {
-		s.flow().EndSession(grant.AccountID, grant.SessionID)
-	}
+	s.flow().EndSession(grant.AccountID, supplied)
+	s.auditRPC(c, session, "disconnect", "ok", false)
 	c.Status(http.StatusNoContent)
 }
 
@@ -488,13 +490,37 @@ func (s *Server) agentRevoke(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-func (s *Server) handleRPC(c *gin.Context, grant agentflow.Grant, session *agentflow.AgentSession, msg map[string]any) any {
+func (s *Server) handleRPC(c *gin.Context, grant agentflow.Grant, session *agentflow.AgentSession, msg map[string]any) (reply any) {
 	method := strAny(msg["method"])
 	id := msg["id"]
 	params, _ := msg["params"].(map[string]any)
 	if params == nil {
 		params = map[string]any{}
 	}
+	action := method
+	if method == "tools/call" {
+		action = strAny(params["name"])
+		if id == nil {
+			action = "unknown_tool"
+		}
+	}
+	if method != "tools/call" && method != "tools/list" && method != "initialize" && method != "ping" && method != "notifications/initialized" {
+		action = "unknown_method"
+	}
+	defer func() {
+		result, _ := reply.(gin.H)
+		payload, _ := result["result"].(gin.H)
+		outcome := "ok"
+		if result["error"] != nil || payload["isError"] == true {
+			outcome = "error"
+		}
+		work := method == "tools/call" && outcome == "ok" && id != nil
+		switch action {
+		case "identify", "poll_events", "heartbeat", "get_started", "whoami", "route_ask", "ask_session_lanes":
+			work = false
+		}
+		s.auditRPC(c, *session, action, outcome, work)
+	}()
 	if strings.HasPrefix(method, "notifications/") || (id == nil && method != "initialize") {
 		return nil
 	}
@@ -539,6 +565,9 @@ func (s *Server) handleRPC(c *gin.Context, grant agentflow.Grant, session *agent
 		name := strAny(params["name"])
 		args, _ := params["arguments"].(map[string]any)
 		if msg := validateToolArgs(name, args); msg != "" {
+			if strings.HasPrefix(msg, "unknown tool ") {
+				action = "unknown_tool"
+			}
 			return gin.H{"jsonrpc": "2.0", "id": id, "error": gin.H{"code": -32602, "message": msg}}
 		}
 		return gin.H{"jsonrpc": "2.0", "id": id, "result": s.callTool(c, grant, session, name, args)}
@@ -552,9 +581,17 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		args = map[string]any{}
 	}
 	fresh, ok := s.flow().Session(session.ID)
-	if ok {
-		*session = fresh
+	if !ok || fresh.Status != "active" {
+		return toolResult(gin.H{"error": "session ended"}, true)
 	}
+	*session = fresh
+	if session.AgentName == "" && name == "get_started" {
+		return toolResult(gin.H{"instruction": "Call identify with your own name and track, then retry get_started."}, false)
+	}
+	if session.AgentName == "" && name != "identify" {
+		return toolResult(gin.H{"error": "Call identify with your own name before using tools."}, true)
+	}
+	c.Set("mcp_actor", session.AgentName)
 	var payload any
 	var err error
 	switch name {
@@ -576,7 +613,13 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	case "route_ask":
 		payload = agentflow.RouteAsk(strAny(args["text"]))
 	case "identify":
-		payload = s.toolIdentify(session, grant, args)
+		claimed, e := s.flow().Claim(session.ID, strings.TrimSpace(strAny(args["name"])), strings.TrimSpace(strAny(args["parent"])), strings.TrimSpace(strAny(args["track"])))
+		if e != nil {
+			err = e
+		} else {
+			*session = claimed
+			payload = s.toolIdentify(session, grant, args)
+		}
 	case "ask_session_lanes":
 		payload = gin.H{"lanes": session.Lanes, "instruction": "Use only when route_ask says ask_user. Ask the question and wait. Then set_session_lanes from the human's answer."}
 	case "set_session_lanes":
@@ -671,6 +714,10 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 			p.ControllerID = grant.ID
 			payload, err = s.focus(c, p, args, name == "record_activity")
 		}
+	case "get_expiry_digest":
+		var digest expiryDigest
+		digest, err = s.digest(c.Request.Context(), grant.AccountID, time.Now().UTC())
+		payload = gin.H{"expiring": digest.Expiring, "expired": digest.Expired, "window_hours": 3, "browser_settings_url": strings.TrimRight(s.publicURL(c), "/") + "/board?expiry=1"}
 	case "list_jobs":
 		payload, err = s.toolListJobs(c, grant, args)
 	case "get_job":
@@ -710,6 +757,7 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		var p principal
 		p, err = s.principalFromGrant(c, grant)
 		if err == nil {
+
 			payload, err = s.issuePermit(c, p, args)
 		}
 	case "queue_push":
@@ -841,7 +889,7 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 			err = errString("insufficient role")
 		}
 		if err == nil {
-			payload, err = s.workflowTool(c, grant.AccountID, grant.ID, name, args)
+			payload, err = s.workflowTool(c, grant.AccountID, session.ID, name, args)
 		}
 	}
 	// Record operation names and references only, never arguments, tokens or results.
@@ -874,10 +922,6 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	if err != nil {
 		return toolResult(gin.H{"error": scrubPublic(err.Error())}, true)
 	}
-	work := name != "identify" && name != "whoami" && name != "get_started" && name != "route_ask" && name != "ask_session_lanes" && name != "ping"
-	if session.AgentName != "" {
-		s.flow().TouchAgent(grant.ID, session.AgentName, work)
-	}
 	return toolResult(payload, false)
 }
 
@@ -903,7 +947,7 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 		"loops":       s.flow().Loops(session.ID),
 		"candidate":   gin.H{"onboarded": state["onboarded"], "resume_present": state["resume_present"], "missing": state["missing"], "onboarding_url": "/onboarding"},
 		"intake":      intake,
-		"instruction": "Call identify with your name and track. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. Lock the run brief in intake before the first search, submit, or send: the profile is the base, memory overrides the same field. Ask what is still open, then start. Report capabilities honestly. Write key facts every tick.",
+		"instruction": "Every agent and subagent must initialize its own session. Call identify with your name and track. On a human message, call route_ask first. If enter_loop, start that loop. If ask_user, ask the question and wait. If specific, use the tool. Lock the run brief in intake before the first search, submit, or send: the profile is the base, memory overrides the same field. Ask what is still open, then start. Report capabilities honestly. Write key facts every tick.",
 	}
 	if text := strings.TrimSpace(strAny(args["text"])); text != "" {
 		out["route"] = agentflow.RouteAsk(text)
@@ -925,22 +969,16 @@ func (s *Server) toolStarted(c *gin.Context, grant agentflow.Grant, session agen
 
 func (s *Server) toolIdentify(session *agentflow.AgentSession, grant agentflow.Grant, args map[string]any) gin.H {
 	name := strings.TrimSpace(strAny(args["name"]))
-	if name == "" {
-		name = session.Label
-	}
 	track := strings.TrimSpace(strAny(args["track"]))
 	var meta json.RawMessage
 	if raw, ok := args["meta"]; ok {
 		meta, _ = json.Marshal(raw)
 	}
-	ident := s.flow().Identify(grant.ID, name, track, meta)
-	session.Label = ident.Name
-	session.AgentName = ident.Name
-	if ident.Track != "" {
-		session.Track = ident.Track
+	if session.Parent != "" {
+		return gin.H{"session_id": session.ID, "parent": session.Parent, "name": session.AgentName, "track": session.Track, "shared": true}
 	}
-	s.flow().UpdateSession(*session)
-	return gin.H{"name": ident.Name, "track": ident.Track, "shared": s.flow().Shared(grant.ID), "agents": s.flow().Agents(grant.ID)}
+	ident := s.flow().Identify(grant.ID, name, track, meta)
+	return gin.H{"session_id": session.ID, "parent": session.Parent, "name": ident.Name, "track": session.Track, "shared": s.flow().Shared(grant.ID), "agents": s.flow().Agents(grant.ID)}
 }
 
 func (s *Server) toolSetLanes(session *agentflow.AgentSession, args map[string]any) (gin.H, error) {
@@ -1252,6 +1290,9 @@ func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session ag
 		Sources: json.RawMessage("[]"), Research: json.RawMessage("{}"), ApplyPacket: json.RawMessage("{}"),
 	}
 	applyJobToolPatch(&j, args)
+	if err := applyExpiry(&j, args, "", "discovery"); err != nil {
+		return nil, err
+	}
 	if err := s.DB.SaveJob(c.Request.Context(), j); err != nil {
 		return nil, err
 	}
@@ -1281,7 +1322,10 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 		return nil, errString("job is paused")
 	}
 	role := map[string]string{"find": "discovery", "apply": "apply", "outreach": "outreach"}[lane]
-	fromStatus := job.Status
+	if job.PendingListing() && job.Unavailable(now()) {
+		job.Status = "expired"
+	}
+	from := job.Status
 	next := nextStatuses(job.Status, role)
 	if status := strAny(args["status"]); status != "" {
 		if !transitionOK(job.Status, status) || (!laneFor(role)[status] && status != "rejected") {
@@ -1303,6 +1347,9 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 		job.Status = status
 	}
 	applyJobToolPatch(&job, args)
+	if err := applyExpiry(&job, args, from, role); err != nil {
+		return nil, err
+	}
 	if args["dry_run"] == true {
 		return gin.H{"dry_run": true, "preview": job, "next_statuses": next}, nil
 	}
@@ -1310,7 +1357,7 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 	if err := s.DB.SaveJob(c.Request.Context(), job); err != nil {
 		return nil, err
 	}
-	s.publishToolJob(c, job, "patch", role, fromStatus, session.AgentName, grant.ID)
+	s.publishToolJob(c, job, "patch", role, from, session.AgentName, grant.ID)
 	saved, err := s.DB.Job(c.Request.Context(), grant.AccountID, job.ID)
 	if err != nil || saved.Status != job.Status {
 		return nil, errString("write completed but status verification failed; read get_job before retrying")
@@ -1341,9 +1388,12 @@ func (s *Server) openJobs(c *gin.Context, accountID string) ([]agentflow.JobView
 	}
 	out := make([]agentflow.JobView, 0, len(jobs))
 	for _, job := range jobs {
+		if job.Unavailable(now()) && job.Status != "expired" {
+			continue
+		}
 		var sources []string
 		_ = json.Unmarshal(job.Sources, &sources)
-		out = append(out, agentflow.JobView{ID: job.ID, Status: job.Status, Stopped: job.Stopped, Sources: sources, Company: job.Company, Title: job.Title, ApplyKind: job.ApplyKind})
+		out = append(out, agentflow.JobView{ExpiresAt: job.ExpiresAt, Freshness: job.Freshness, ID: job.ID, Status: job.Status, Stopped: job.Stopped, Sources: sources, Company: job.Company, Title: job.Title, ApplyKind: job.ApplyKind})
 	}
 	return out, nil
 }
@@ -1389,7 +1439,7 @@ func toolResult(payload any, isError bool) gin.H {
 func jobWriteProps(extra gin.H) gin.H {
 	props := gin.H{
 		"url": gin.H{"type": "string"}, "apply_url": gin.H{"type": "string"}, "location": gin.H{"type": "string"},
-		"posted_at": gin.H{"type": "string"}, "pay": gin.H{"type": "string"}, "ats": gin.H{"type": "string"},
+		"verified_open": gin.H{"type": "boolean", "description": "After live verification of an expired role with no new deadline, set true with notes and status discovered on find lane."}, "expires_at": gin.H{"type": "string", "description": "Verified employer deadline in RFC3339. Omit for automatic estimate."}, "posted_at": gin.H{"type": "string"}, "pay": gin.H{"type": "string"}, "ats": gin.H{"type": "string"},
 		"req_id": gin.H{"type": "string"}, "remote": gin.H{"type": "string"}, "apply_kind": gin.H{"type": "string"},
 		"description": gin.H{"type": "string"}, "expectations": gin.H{"type": "string"}, "notes": gin.H{"type": "string"},
 		"sources":      gin.H{"type": "array"},
@@ -1417,7 +1467,7 @@ func advertisedTools(profile string) []gin.H {
 		switch tool["name"] {
 		case "get_started", "identify", "route_ask", "report_capabilities", "set_session_lanes", "evaluate_lane",
 			"read_skill", "manage_board", "list_job_tags", "define_job_tag", "set_job_tags", "get_controllers", "report_worker", "get_focus", "record_activity", "list_jobs", "get_job", "normalize_hit", "create_job", "update_job",
-			"get_resume", "put_resume", "list_people", "get_person", "create_person", "update_person", "pause_job", "resume_job", "list_events":
+			"get_resume", "put_resume", "list_people", "get_person", "create_person", "update_person", "pause_job", "resume_job", "get_expiry_digest", "list_agents", "list_events":
 			out = append(out, tool)
 		}
 	}
@@ -1451,9 +1501,9 @@ func toolCatalog() []gin.H {
 	return append(workflowCatalog(), []gin.H{
 		{"name": "get_controllers", "description": "Read controllers, temporary workers, loops, usage and recent audit. Non-admins see their own controller.", "inputSchema": obj(gin.H{})},
 		{"name": "report_worker", "description": "Start a temporary worker with name, short task, status running and optional loop_id and job_id. Use returned worker_id to report progress within 30 minutes or finish. Never include secrets.", "inputSchema": obj(gin.H{"worker_id": gin.H{"type": "string"}, "name": gin.H{"type": "string"}, "task": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}, "loop_id": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": []string{"running", "blocked", "completed", "failed", "cancelled"}}}, "status")},
-		{"name": "get_started", "description": "First call after connect. Pass the human message as text when you have one.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}})},
+		{"name": "get_started", "description": "Call after identify. Pass the human message as text when you have one.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}})},
 		{"name": "route_ask", "description": "Classify the human's message. Vague find/apply/outreach asks enter that loop without asking. Specific tool commands do not.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}}, "text")},
-		{"name": "identify", "description": "Name this agent and the track it is on. Call again when the track changes.", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}, "meta": gin.H{"type": "object"}}, "name")},
+		{"name": "identify", "description": "Required before work. Claim a stable name per session. Subagents initialize separately and set parent to their lead name. Call again when the track changes.", "inputSchema": obj(gin.H{"parent": gin.H{"type": "string"}, "name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}, "meta": gin.H{"type": "object"}}, "name")},
 		{"name": "ask_session_lanes", "description": "Use only when route_ask says ask_user.", "inputSchema": obj(gin.H{})},
 		{"name": "set_session_lanes", "description": "Switch find, apply, and/or outreach on this connection.", "inputSchema": obj(gin.H{"lanes": gin.H{"type": "array", "items": lane}}, "lanes")},
 		{"name": "report_capabilities", "description": "Report browser, web_search, and email for this client.", "inputSchema": obj(gin.H{"browser": gin.H{"type": "boolean"}, "web_search": gin.H{"type": "boolean"}, "email": gin.H{"type": "boolean"}}, "browser", "email")},
@@ -1482,7 +1532,8 @@ func toolCatalog() []gin.H {
 		{"name": "set_job_tags", "description": "Replace a job's tags. Values may be null or match the definition type.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "tags": gin.H{"type": "array", "items": gin.H{"type": "object", "properties": gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}, "value": gin.H{}}, "required": []string{"name", "value_type"}}}}, "id", "lane", "tags")},
 		{"name": "get_focus", "description": "Read Focus metrics inputs and prioritized actions. Supply job_id for one job timeline and evidence.", "inputSchema": obj(gin.H{"job_id": gin.H{"type": "string"}})},
 		{"name": "record_activity", "description": "Append job activity. Use original HTTPS url and provider record_id. Never claim verification. Timing is admin-only. Read get_focus to verify.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string", "enum": focusKinds}, "job_id": gin.H{"type": "string"}, "note": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "record_id": gin.H{"type": "string"}, "at": gin.H{"type": "string", "description": "RFC3339 occurrence or scheduled deadline/interview time"}, "first": gin.H{"type": "integer", "minimum": 10}, "next": gin.H{"type": "integer", "minimum": 1}}, "kind")},
-		{"name": "list_jobs", "description": "List jobs. Pass lane to see next_statuses by current status. Use board for automatic matches plus manual tags (see list_job_tags). sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "board_id": gin.H{"type": "string"}, "board": gin.H{"type": "string", "description": "Exact saved name from list_job_tags. Extra filters narrow both automatic and pinned jobs."}, "q": gin.H{"type": "string", "description": "Literal text in company, title, location or notes"}, "stopped": gin.H{"type": "boolean"}, "apply_url": gin.H{"type": "string"}, "tag": gin.H{"type": "string", "description": "Filter by tag presence"}, "sort_tag": gin.H{"type": "string", "description": "Sort by this tag value, with missing values last"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
+		{"name": "get_expiry_digest", "description": "List pending jobs due in the next three hours and recently expired listings awaiting verification from the previous three hours. Browser alerts require user opt-in on the board.", "inputSchema": obj(gin.H{})},
+		{"name": "list_jobs", "description": "List jobs. Pass lane to see next_statuses by current status. Use board for automatic matches plus manual tags (see list_job_tags). Use sort=expires_at and dir=asc to prioritize closing listings. Cards include freshness, expires_at and expiry_source. sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "board_id": gin.H{"type": "string"}, "board": gin.H{"type": "string", "description": "Exact saved name from list_job_tags. Extra filters narrow both automatic and pinned jobs."}, "q": gin.H{"type": "string", "description": "Literal text in company, title, location or notes"}, "stopped": gin.H{"type": "boolean"}, "apply_url": gin.H{"type": "string"}, "tag": gin.H{"type": "string", "description": "Filter by tag presence"}, "sort_tag": gin.H{"type": "string", "description": "Sort by this tag value, with missing values last"}, "sort": gin.H{"type": "string", "enum": []string{"expires_at", "posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "normalize_hit", "description": "Normalize one public job object into the shared hit. Pass the starter's source string and the raw object. Does not guess a publish time. Pass the returned create_job object to create_job with company and title.", "inputSchema": obj(gin.H{"source": gin.H{"type": "string"}, "raw": gin.H{"type": "object"}}, "source", "raw")},
 		{"name": "create_job", "description": "Create a discovered job. Find lane only. Write posted_at only when research.date_quality is employer_publish. Pass research and apply_packet on this call.", "inputSchema": obj(jobWriteProps(gin.H{"company": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "id": gin.H{"type": "string"}}), "company", "title")},
@@ -1507,10 +1558,10 @@ func toolCatalog() []gin.H {
 		{"name": "get_skill", "description": "Get one registry skill.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "list_mcps", "description": "List registry MCPs.", "inputSchema": obj(gin.H{})},
 		{"name": "get_mcp", "description": "Get one registry MCP.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
-		{"name": "list_events", "description": "List job events.", "inputSchema": obj(gin.H{"job_id": gin.H{"type": "string"}, "limit": gin.H{"type": "integer"}})},
+		{"name": "list_events", "description": "List job events and MCP audit entries (mcp.*), newest first.", "inputSchema": obj(gin.H{"job_id": gin.H{"type": "string"}, "limit": gin.H{"type": "integer"}})},
 		{"name": "heartbeat", "description": "Presence heartbeat for this agent.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string"}, "note": gin.H{"type": "string"}})},
 		{"name": "meta", "description": "Hub meta (statuses, tracks, capabilities).", "inputSchema": obj(gin.H{})},
-		{"name": "list_agents", "description": "List track owners and agents.", "inputSchema": obj(gin.H{})},
+		{"name": "list_agents", "description": "List track owners and agents. Admins also see per-session MCP activity and recent audit entries.", "inputSchema": obj(gin.H{})},
 		{"name": "create_agent", "description": "Mint an agent API key (owner/admin).", "inputSchema": obj(gin.H{"display_name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}}, "display_name")},
 		{"name": "rotate_agent_key", "description": "Rotate an agent/owner API key.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "disable_agent", "description": "Disable an agent or owner.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
@@ -1586,3 +1637,18 @@ func htmlEscape(s string) string {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+// Record the operation and outcome, never arguments, credentials or payloads.
+func (s *Server) auditRPC(c *gin.Context, session agentflow.AgentSession, action, outcome string, work bool) {
+	a := s.flow().RecordRequest(session.ID, action, outcome, work)
+	if a.AgentName != "" && a.Parent == "" {
+		s.flow().TouchAgent(a.GrantID, a.AgentName, work)
+	}
+	_, err := s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: a.AccountID, TS: a.LastSeen, ActorRole: "mcp", Actor: a.AgentName, Action: "mcp." + action, Fields: mustJSON(gin.H{"session_id": a.ID, "grant_id": a.GrantID, "parent": a.Parent, "track": a.Track, "outcome": outcome})})
+	if err != nil {
+		_ = c.Error(err)
+	}
+	if action != "poll_events" {
+		s.RT.Publish(a.AccountID, "agent", gin.H{"action": "activity"})
+	}
+}

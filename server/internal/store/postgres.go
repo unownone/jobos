@@ -836,14 +836,15 @@ func (p *Postgres) SaveJob(ctx context.Context, j Job) error { return saveJob(ct
 func saveJob(ctx context.Context, db interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }, j Job) error {
+	j.SetExpiry(time.Now())
 	_, err := db.Exec(ctx, `
 		INSERT INTO jobs (
 			account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats, req_id,
 			sources_json, status, score, owners_json, apply_packet_json, outreach_packet_json, research_json, proof_json,
-			notes, description, expectations, pay, posted_at, rejection_json, conflicts_json, stopped, stop_reason,
+			notes, description, expectations, pay, posted_at, expires_at, expiry_source, rejection_json, conflicts_json, stopped, stop_reason,
 			created_at, updated_at, created_by_role
 		) VALUES (
-			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31
+			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33
 		)
 		ON CONFLICT (account_id, id) DO UPDATE SET
 			company=EXCLUDED.company, title=EXCLUDED.title, location=EXCLUDED.location, remote=EXCLUDED.remote,
@@ -851,23 +852,23 @@ func saveJob(ctx context.Context, db interface {
 			sources_json=EXCLUDED.sources_json, status=EXCLUDED.status, score=EXCLUDED.score, owners_json=EXCLUDED.owners_json,
 			apply_packet_json=EXCLUDED.apply_packet_json, outreach_packet_json=EXCLUDED.outreach_packet_json,
 			research_json=EXCLUDED.research_json, proof_json=EXCLUDED.proof_json, notes=EXCLUDED.notes,
-			description=EXCLUDED.description, expectations=EXCLUDED.expectations, pay=EXCLUDED.pay, posted_at=EXCLUDED.posted_at,
+			description=EXCLUDED.description, expectations=EXCLUDED.expectations, pay=EXCLUDED.pay, posted_at=EXCLUDED.posted_at, expires_at=EXCLUDED.expires_at, expiry_source=EXCLUDED.expiry_source,
 			rejection_json=EXCLUDED.rejection_json, conflicts_json=EXCLUDED.conflicts_json, stopped=EXCLUDED.stopped,
 			stop_reason=EXCLUDED.stop_reason, updated_at=EXCLUDED.updated_at`,
 		j.AccountID, j.ID, j.Company, j.Title, j.Location, j.Remote, j.URL, j.ApplyURL, j.ApplyKind, j.ATS, j.ReqID,
 		rawOr(j.Sources, "[]"), j.Status, j.Score, rawOr(j.Owners, "{}"), rawOr(j.ApplyPacket, "{}"), rawOr(j.OutreachPacket, "{}"),
-		rawOr(j.Research, "{}"), rawOr(j.Proof, "{}"), j.Notes, j.Description, j.Expectations, j.Pay, j.PostedAt,
+		rawOr(j.Research, "{}"), rawOr(j.Proof, "{}"), j.Notes, j.Description, j.Expectations, j.Pay, j.PostedAt, j.ExpiresAt, j.ExpirySource,
 		rawOr(j.Rejection, "{}"), rawOr(j.Conflicts, "[]"), j.Stopped, j.StopReason, j.CreatedAt, j.UpdatedAt, j.CreatedByRole)
 	return err
 }
 
 const jobSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats, req_id,
 	sources_json, status, score, owners_json, apply_packet_json, outreach_packet_json, research_json, proof_json,
-	notes, description, expectations, pay, posted_at, rejection_json, conflicts_json, stopped, stop_reason,
+	notes, description, expectations, pay, posted_at, expires_at, expiry_source, rejection_json, conflicts_json, stopped, stop_reason,
 	created_at, updated_at, created_by_role, ` + jobTagsSelect + ` FROM jobs`
 
 const jobCardSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats,
-	status, score, pay, posted_at, notes, rejection_json, stopped, stop_reason, updated_at, ` + jobTagsSelect + ` FROM jobs`
+	status, score, pay, posted_at, expires_at, expiry_source, notes, rejection_json, stopped, stop_reason, updated_at, ` + jobTagsSelect + ` FROM jobs`
 
 const jobTagsSelect = `(SELECT COALESCE(json_agg(json_build_object('name', t.name, 'value_type', t.value_type, 'value', CASE t.value_type WHEN 'int' THEN to_json(t.int_value) WHEN 'string' THEN to_json(t.string_value) WHEN 'boolean' THEN to_json(t.boolean_value) END) ORDER BY t.name), '[]'::json) FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id)`
 
@@ -878,7 +879,7 @@ func scanJob(row pgx.Row) (Job, error) {
 	err := row.Scan(
 		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL, &j.ApplyKind, &j.ATS, &j.ReqID,
 		&sources, &j.Status, &j.Score, &owners, &apply, &outreach, &research, &proof,
-		&j.Notes, &j.Description, &j.Expectations, &j.Pay, &j.PostedAt, &rejection, &conflicts, &j.Stopped, &j.StopReason,
+		&j.Notes, &j.Description, &j.Expectations, &j.Pay, &j.PostedAt, &j.ExpiresAt, &j.ExpirySource, &rejection, &conflicts, &j.Stopped, &j.StopReason,
 		&j.CreatedAt, &j.UpdatedAt, &j.CreatedByRole, &tags,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -887,6 +888,7 @@ func scanJob(row pgx.Row) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	j.Refresh(time.Now())
 	j.Tags = decodeTags(tags)
 	j.Sources, j.Owners, j.ApplyPacket, j.OutreachPacket = []byte(sources), []byte(owners), []byte(apply), []byte(outreach)
 	j.Research, j.Proof, j.Rejection, j.Conflicts = []byte(research), []byte(proof), []byte(rejection), []byte(conflicts)
@@ -899,7 +901,7 @@ func scanJobCard(row pgx.Row) (Job, error) {
 	var tags []byte
 	err := row.Scan(
 		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL,
-		&j.ApplyKind, &j.ATS, &j.Status, &j.Score, &j.Pay, &j.PostedAt,
+		&j.ApplyKind, &j.ATS, &j.Status, &j.Score, &j.Pay, &j.PostedAt, &j.ExpiresAt, &j.ExpirySource,
 		&j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt, &tags,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -908,6 +910,7 @@ func scanJobCard(row pgx.Row) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	j.Refresh(time.Now())
 	j.Tags = decodeTags(tags)
 	j.Rejection = []byte(rejection)
 	return j, nil
@@ -925,6 +928,8 @@ func jobOrderSQL(f JobFilter) string {
 		return "title " + dir + ", id DESC"
 	case "status":
 		return "status " + dir + ", id DESC"
+	case "expires_at":
+		return "expires_at " + dir + ", id DESC"
 	case "posted_at":
 		// Empty posted_at sorts after real timestamps on DESC, which is the apply order.
 		if dir == "DESC" {
@@ -975,6 +980,12 @@ func (p *Postgres) ListJobs(ctx context.Context, f JobFilter) ([]Job, int, int, 
 	add := func(cond string, val any) {
 		args = append(args, val)
 		where = append(where, fmt.Sprintf(cond, len(args)))
+	}
+	if f.ExpiryAfter != "" {
+		add("expires_at>$%d", f.ExpiryAfter)
+	}
+	if f.ExpiryUntil != "" {
+		add("expires_at<=$%d", f.ExpiryUntil)
 	}
 	if f.Board != "" {
 		// Resolve the account's definition once for both count and page. Bind only active
@@ -1335,6 +1346,7 @@ func (p *Postgres) ClaimQueue(ctx context.Context, accountID, who string, kinds 
 			SELECT id FROM queue_items
 			 WHERE account_id=$1
 			   AND kind = ANY($2)
+ AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.account_id=$1 AND j.id=queue_items.job_id AND (j.status='closed_expired' OR (queue_items.kind<>'discovery.enrich' AND (j.status='expired' OR (j.status IN ('discovered','enriching','shortlisted','apply_ready','applying','apply_blocked') AND j.expires_at<=$3)))))
  AND NOT EXISTS (SELECT 1 FROM execution_receipts e WHERE e.account_id=$1 AND e.approval=queue_items.dedupe_key)
  AND (kind NOT IN ('apply.ready','outreach.ready','apply.blocked_retry') OR EXISTS
  (SELECT 1 FROM jobs j WHERE j.account_id=$1 AND j.id=queue_items.job_id AND NOT j.stopped

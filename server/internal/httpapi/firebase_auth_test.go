@@ -88,6 +88,7 @@ func TestFirebaseLoginDoesNotCreateOrMergeAccounts(t *testing.T) {
 	if session == "" {
 		t.Fatal("existing OAuth grant failed after restart")
 	}
+	mcpToolText(t, ts.URL, access, session, 32, "identify", `{"name":"Migration tester"}`)
 	before := mcpToolText(t, ts.URL, access, session, 33, "get_started", "{}")
 	if !strings.Contains(before, "/login") {
 		t.Fatalf("missing prompt %s", before)

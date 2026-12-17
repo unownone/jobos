@@ -42,6 +42,9 @@ func (s *Server) withIntake(c *gin.Context, grant agentflow.Grant, role, lane, b
 		if !strings.Contains(body, "record_activity") {
 			intake += "\n\n" + focusTracking
 		}
+		if !strings.Contains(body, "verified_open") {
+			intake += "\nRead expires_at, expiry_source and freshness. Capture employer deadlines or validThrough in expires_at with a timezone. Omit an unknown deadline for automatic estimation. Prioritize expiring jobs (48 hours), verify the listing before submission, and check get_expiry_digest. Review expired jobs in place. If verified live, find can set discovered with a future expires_at or verified_open and notes for a seven-day review. Leave inconclusive checks expired. Mark only confirmed closures closed_expired with evidence. Preserve already submitted applications."
+		}
 		if !strings.Contains(body, "boards_only") {
 			intake += "\n\n" + boardLookup
 		}

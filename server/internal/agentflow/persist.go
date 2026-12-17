@@ -11,7 +11,7 @@ import (
 const (
 	AccessTTL  = 10 * time.Minute
 	RefreshTTL = 30 * 24 * time.Hour
-	LiveWindow = 10 * time.Minute
+	LiveWindow = 5 * time.Minute
 )
 
 type Backend interface {
@@ -248,40 +248,42 @@ func (f *Flow) LiveStatus(accountID string) map[string]any {
 		if grant.RefreshExpiresAt < now() {
 			continue
 		}
-		live := grant.LastUsedAt >= cutoff
-		if live {
-			connections++
-		}
-		controller := f.controllerLocked(grant, cutoff)
-		worked, _ := controller["working"].(bool)
-		if live && worked {
-			working++
-		}
-		item := map[string]any{
-			"id": grant.ID, "name": grant.ClientName, "client_name": grant.ClientName,
-			"scope": grant.Scope, "last_used_at": grant.LastUsedAt, "refresh_expires_at": grant.RefreshExpiresAt,
-			"live": live, "agents": []map[string]any{controller},
-		}
-		if grant.SessionID != "" {
-			if session, ok := f.sessions[grant.SessionID]; ok {
-				sess := map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track, "agent_name": session.AgentName}
-				var current Loop
-				for _, loop := range f.loops {
-					if loop.SessionID != session.ID || loop.Status == "ended" {
-						continue
-					}
-					if current.ID == "" || loop.LastTickAt >= current.LastTickAt {
-						current = loop
-					}
-				}
-				if current.ID != "" {
-					sess["loop"] = map[string]any{
-						"id": current.ID, "lane": current.Lane, "status": current.Status,
-						"note": current.Note, "job_ids": current.JobIDs,
-					}
-				}
-				item["session"] = sess
+		var named []map[string]any
+		live := false
+		for _, session := range f.sessions {
+			if session.GrantID != grant.ID || session.Status != "active" {
+				continue
 			}
+			stale := session.LastSeen <= cutoff
+			busy := !stale && session.LastWork > cutoff
+			if !stale {
+				live = true
+				connections++
+			}
+			if busy {
+				working++
+			}
+			sess := map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track, "agent_name": session.AgentName}
+			var current Loop
+			for _, loop := range f.loops {
+				if loop.SessionID != session.ID || loop.Status == "ended" {
+					continue
+				}
+				if current.ID == "" || loop.LastTickAt >= current.LastTickAt {
+					current = loop
+				}
+			}
+			if current.ID != "" {
+				sess["loop"] = map[string]any{
+					"id": current.ID, "lane": current.Lane, "status": current.Status,
+					"note": current.Note, "job_ids": current.JobIDs,
+				}
+			}
+			named = append(named, map[string]any{"session": sess, "name": session.AgentName, "parent": session.Parent, "track": session.Track, "last_seen": session.LastSeen, "last_work_at": session.LastWork, "stale": stale, "working": busy, "audit": session.Audit})
+		}
+		item := map[string]any{"id": grant.ID, "name": grant.ClientName, "client_name": grant.ClientName, "scope": grant.Scope, "last_used_at": grant.LastUsedAt, "refresh_expires_at": grant.RefreshExpiresAt, "live": live, "agents": named}
+		if len(named) == 1 {
+			item["session"] = named[0]["session"]
 		}
 		grants = append(grants, item)
 	}
@@ -309,36 +311,53 @@ func (f *Flow) Controllers(accountID string) []map[string]any {
 
 func (f *Flow) controllerLocked(grant Grant, cutoff string) map[string]any {
 	agent := f.agents[controllerKey(grant.ID)]
-	live := grant.LastUsedAt >= cutoff
-	working := live && agent.LastWorkAt >= cutoff
 	name := agent.Name
 	if name == "" || name == "controller" {
 		name = grant.ClientName
 	}
-	item := map[string]any{
-		"id": grant.ID, "name": name, "client_name": grant.ClientName, "live": live, "working": working,
-		"last_used_at": grant.LastUsedAt, "track": agent.Track,
-		"lanes": []string{}, "capabilities": Capabilities{}, "loops": []Loop{}, "uses": []Use{},
-		"session_id": grant.SessionID,
-	}
-
-	if session, ok := f.sessions[grant.SessionID]; ok {
-		item["lanes"] = session.Lanes
-		item["capabilities"] = session.Capabilities
-		item["track"] = session.Track
-		for _, loop := range f.loops {
-			if loop.SessionID == session.ID {
-				item["loops"] = append(item["loops"].([]Loop), loop)
-			}
+	// A grant can have multiple independent MCP sessions. Keep the session-level
+	// diagnostics in LiveStatus while counting each grant once on the dashboard.
+	var lead AgentSession
+	live, working := false, false
+	sessions := map[string]bool{}
+	children := []map[string]any{}
+	for _, session := range f.sessions {
+		if session.GrantID != grant.ID || session.AccountID != grant.AccountID || session.Status != "active" {
+			continue
 		}
-		seen := map[string]bool{}
-		for i := len(f.uses) - 1; i >= 0; i-- {
-			use := f.uses[i]
-			key := use.Kind + "\x00" + use.Name
-			if use.SessionID == session.ID && !seen[key] {
-				seen[key] = true
-				item["uses"] = append(item["uses"].([]Use), use)
+		sessions[session.ID] = true
+		recent := session.LastSeen > cutoff
+		live = live || recent
+		working = working || recent && session.LastWork > cutoff
+		if session.Parent != "" {
+			if recent {
+				task := "Connected"
+				if len(session.Audit) > 0 {
+					task = session.Audit[0].Action
+				}
+				children = append(children, map[string]any{"id": session.ID, "name": session.AgentName, "task": task, "status": session.Status, "at": session.LastSeen, "parent": session.Parent})
 			}
+			continue
+		}
+		if lead.ID == "" || session.LastSeen > lead.LastSeen || session.LastSeen == lead.LastSeen && session.ID < lead.ID {
+			lead = session
+		}
+	}
+	item := map[string]any{"id": grant.ID, "name": name, "client_name": grant.ClientName, "live": live, "working": working,
+		"last_used_at": grant.LastUsedAt, "track": lead.Track, "lanes": lead.Lanes, "capabilities": lead.Capabilities,
+		"loops": []Loop{}, "uses": []Use{}, "session_id": lead.ID, "sessions": sessions, "children": children}
+	for _, loop := range f.loops {
+		if sessions[loop.SessionID] {
+			item["loops"] = append(item["loops"].([]Loop), loop)
+		}
+	}
+	seen := map[string]bool{}
+	for i := len(f.uses) - 1; i >= 0; i-- {
+		use := f.uses[i]
+		key := use.Kind + "\x00" + use.Name
+		if sessions[use.SessionID] && !seen[key] {
+			seen[key] = true
+			item["uses"] = append(item["uses"].([]Use), use)
 		}
 	}
 	if agent.Track != "" && item["track"] == "" {

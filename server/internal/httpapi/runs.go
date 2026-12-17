@@ -208,6 +208,7 @@ func (w *workspace) runCommand(op, account, actor string, in command, jobs map[s
 					return nil, nil, errString("approved source and checked_at required")
 				}
 				j := e.job(account)
+				j.CreatedAt = t.Format(time.RFC3339)
 				if j.Company == "" || j.Title == "" || j.ReqID == "" && j.ApplyURL == "" && j.URL == "" {
 					return nil, nil, errString("missing job identity")
 				}
@@ -244,17 +245,37 @@ func (w *workspace) runCommand(op, account, actor string, in command, jobs map[s
 					status = in.Stage
 					reason = "pending_review"
 				}
+				if e.ExpiresAt != "" {
+					end := store.Deadline(e.ExpiresAt)
+					if end.IsZero() {
+						return nil, nil, errString("invalid expires_at")
+					}
+					j.ExpiresAt = end.Format(time.RFC3339)
+					j.ExpirySource = "employer"
+				}
+				if e.Quality == "original" {
+					j.PostedAt = e.Published
+				}
+				j.SetExpiry(t)
+				if j.Freshness == "stale" {
+					status = "expired"
+					reason = "listing_expired"
+				}
+				if e.Check == "closed" {
+					status = "closed_expired"
+					reason = "employer_closed"
+					j.ExpiresAt = t.UTC().Format(time.RFC3339)
+					j.ExpirySource = "employer"
+				}
 				r.Rows[j.ID] = append(ds, decision{len(r.Briefs), status, reason, e})
-				if !found || discoveryLane[j.Status] {
+				if !found || discoveryLane[j.Status] && j.Status != "closed_expired" && (j.Status != "expired" || status == "closed_expired") {
 					if e.Mode != "" && e.Mode != "unknown" {
 						j.Remote = e.Mode
 					}
 					if e.City != "" {
 						j.Location = e.City
 					}
-					if e.Quality == "original" {
-						j.PostedAt = e.Published
-					}
+
 					from := j.Status
 					j.Status = status
 					j.UpdatedAt = t.Format(time.RFC3339Nano)

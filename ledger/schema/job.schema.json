@@ -50,6 +50,7 @@
         "rejected",
         "closed_rejected",
         "closed_withdrawn",
+        "expired",
         "closed_expired"
       ]
     },
@@ -115,6 +116,9 @@
     "description": { "type": "string", "description": "Full job description from the posting. Empty if unknown." },
     "expectations": { "type": "string", "description": "What the posting says it expects (requirements, must-haves). Empty if unknown." },
     "pay": { "type": "string", "description": "Compensation as the posting states it. Empty if none mentioned." },
+    "expires_at": {"type":"string","format":"date-time"},
+    "expiry_source": {"enum":["employer","created","posted","verified"]},
+    "freshness": {"enum":["fresh","expiring","stale"]},
     "posted_at": { "type": "string", "description": "ISO-8601 only when research.date_quality is employer_publish. Empty for board clocks, last-updated times, relative text, and unknown. Distinct from created_at." },
     "created_at": { "type": "string" },
     "updated_at": { "type": "string" }

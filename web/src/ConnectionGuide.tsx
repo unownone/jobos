@@ -2,7 +2,7 @@ import { useState } from "react";
 import "./connection-guide.css";
 
 const starter =
-  "Get started with jobOS. Call get_started, then use identify to name yourself.";
+  "Get started with jobOS. Call identify with your controller name and track, then call get_started.";
 
 export function ConnectionGuide({
   url,

@@ -503,6 +503,7 @@ func mcpOAuthSession(t *testing.T, client *http.Client, base, csrf string) (acce
 	if init.StatusCode != 200 || session == "" {
 		t.Fatalf("init %d %s", init.StatusCode, initBody)
 	}
+	mcpToolText(t, base, access, session, 100, "identify", `{"name":"Parity tester"}`)
 	return access, session
 }
 

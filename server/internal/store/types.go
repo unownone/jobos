@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 var (
@@ -94,6 +95,9 @@ type Job struct {
 	Description    string          `json:"description,omitempty"`
 	Expectations   string          `json:"expectations,omitempty"`
 	Pay            string          `json:"pay,omitempty"`
+	ExpiresAt      string          `json:"expires_at"`
+	ExpirySource   string          `json:"expiry_source"`
+	Freshness      string          `json:"freshness"`
 	PostedAt       string          `json:"posted_at,omitempty"`
 	Rejection      json.RawMessage `json:"rejection,omitempty"`
 	Conflicts      json.RawMessage `json:"conflicts,omitempty"`
@@ -113,28 +117,29 @@ type BoardRules struct {
 }
 
 type JobFilter struct {
-	Board     string
-	Tag       string
-	SortTag   string
-	AccountID string
-	Status    string
-	Q         string
-	Stopped   *bool
-	ScoreMin  *float64
-	ScoreMax  *float64
-	Location  string
-	ApplyKind string
-	Remote    string
-	HasPay    *bool
-	Company   string
-	ApplyURL  string
-	IDs       []string
-	Lane      []string
-	Sort      string
-	Dir       string
-	View      string
-	Limit     int
-	Offset    int
+	ExpiryAfter, ExpiryUntil string
+	Board                    string
+	Tag                      string
+	SortTag                  string
+	AccountID                string
+	Status                   string
+	Q                        string
+	Stopped                  *bool
+	ScoreMin                 *float64
+	ScoreMax                 *float64
+	Location                 string
+	ApplyKind                string
+	Remote                   string
+	HasPay                   *bool
+	Company                  string
+	ApplyURL                 string
+	IDs                      []string
+	Lane                     []string
+	Sort                     string
+	Dir                      string
+	View                     string
+	Limit                    int
+	Offset                   int
 }
 
 type AccountCounts struct {
@@ -358,6 +363,12 @@ type Task struct {
 }
 
 type Store interface {
+	PushKey(context.Context, []byte) ([]byte, error)
+	AlertEndpoint(context.Context, string) (string, error)
+	SetAlert(context.Context, string, string) error
+	ClaimAlerts(context.Context, time.Time, time.Duration) ([]Alert, error)
+	FinishAlert(context.Context, Alert, string) error
+	ExpireJobs(context.Context, time.Time) (map[string]bool, error)
 	TakePermit(context.Context, string, string, string, string, string) (string, error)
 	Workflow(context.Context, string, bool, bool, WorkflowChange) error
 	Name() string

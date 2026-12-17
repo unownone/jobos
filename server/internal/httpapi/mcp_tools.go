@@ -177,7 +177,7 @@ func (s *Server) toolQueuePush(c *gin.Context, grant agentflow.Grant, args map[s
 	if !contains(produceKinds(p.Role), kind) {
 		return nil, errString("this track cannot push " + kind)
 	}
-	key := kind + ":" + jobID
+	key := s.queueKey(c, p.AccountID, kind, jobID)
 	if jobID == "" {
 		key = kind + ":" + random(4)
 	}
@@ -229,10 +229,7 @@ func (s *Server) toolQueueClaim(c *gin.Context, grant agentflow.Grant, args map[
 	if limit > 8 {
 		limit = 8
 	}
-	who := p.UserID
-	if who == "" {
-		who = p.Actor
-	}
+	who := grant.SessionID
 	lease := time.Now().UTC().Add(15 * time.Minute).Format(time.RFC3339)
 	var claimed []store.QueueItem
 	for i := 0; i < limit; i++ {
@@ -263,11 +260,8 @@ func (s *Server) toolQueueAck(c *gin.Context, grant agentflow.Grant, id string, 
 	if item.Status != "claimed" {
 		return nil, errString("queue item is not claimed")
 	}
-	who := p.UserID
-	if who == "" {
-		who = p.Actor
-	}
-	if item.ClaimedBy != who && p.Role != "admin" {
+	who := grant.SessionID
+	if item.ClaimedBy != who {
 		return nil, errString("only the claimant can change this queue item")
 	}
 	if ack {
@@ -296,10 +290,7 @@ func (s *Server) toolQueueList(c *gin.Context, grant agentflow.Grant, mine bool)
 	}
 	claimedBy, status := "", ""
 	if mine {
-		claimedBy = p.UserID
-		if claimedBy == "" {
-			claimedBy = p.Actor
-		}
+		claimedBy = grant.SessionID
 		status = "claimed"
 	}
 	items, err := s.DB.ListQueue(c.Request.Context(), p.AccountID, claimedBy, status)

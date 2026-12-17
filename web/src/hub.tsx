@@ -1,5 +1,6 @@
 import { ConnectionGuide } from "./ConnectionGuide";
 import { Workspace } from "./Focus";
+import { ExpiryAlerts } from "./ExpiryAlerts";
 import { SignIn } from "./SignIn";
 import type { GoogleConfig } from "./google";
 import { openReview } from "./prosume";
@@ -30,12 +31,12 @@ import { useSession, type SessionMe } from "./session";
 import { watchBoardSignals, closeBoardAuth } from "./boardSignals";
 
 /** Writable statuses offered in the job editor (common lane transitions). */
-const STATUSES = ["discovered", "shortlisted", "apply_ready", "applied", "outreach_ready", "rejected", "closed_withdrawn"];
+const STATUSES = ["discovered", "shortlisted", "apply_ready", "applied", "outreach_ready", "rejected", "closed_withdrawn", "closed_expired"];
 /** Full server status set for board filtering (see server/internal/httpapi/domain.go). */
 const FILTER_STATUSES = [
   "discovered", "enriching", "shortlisted", "skipped", "apply_ready", "applying", "applied",
   "apply_blocked", "outreach_ready", "outreaching", "waiting", "chatting", "interview", "offer",
-  "rejected", "closed_expired", "closed_rejected", "closed_withdrawn",
+  "rejected", "expired", "closed_expired", "closed_rejected", "closed_withdrawn",
 ];
 const KINDS = {
   worker: ["working_note", "reminder", "fact"],
@@ -48,6 +49,9 @@ type BoardRules = { q?: string; tag?: string; status?: string; stopped?: boolean
 type TagDefinition = { board?: BoardRules; name: string; value_type: "int" | "string" | "boolean" };
 type JobTag = TagDefinition & { value: number | string | boolean | null };
 type JobRow = {
+  expires_at?: string;
+  expiry_source?: string;
+  freshness?: "fresh" | "expiring" | "stale";
   tags?: JobTag[];
   id: string;
   company?: string;
@@ -64,6 +68,8 @@ type JobRow = {
   rejection?: JobRejection | null;
 };
 type JobDraft = {
+  deadline: string;
+  verifiedOpen: boolean;
   company: string;
   title: string;
   notes: string;
@@ -74,7 +80,7 @@ type JobDraft = {
   company_remarks: string;
   user_remarks: string;
 };
-type BoardSortKey = "company" | "title" | "status" | "updated";
+type BoardSortKey = "company" | "title" | "status" | "updated" | "expires_at";
 
 function jobLink(job: Pick<JobRow, "url" | "apply_url">): string {
   return (job.apply_url || job.url || "").trim();
@@ -157,6 +163,8 @@ function jobStatusKey(job: JobRow): string {
 function draftFromJob(job: JobRow): JobDraft {
   const rejection = job.rejection && typeof job.rejection === "object" ? job.rejection : {};
   return {
+    deadline: "",
+    verifiedOpen: false,
     company: job.company || "",
     title: job.title || "",
     notes: job.notes || "",
@@ -286,6 +294,17 @@ type HubMetrics = {
   revision?: number;
   jobs?: { total?: number; stopped?: number; by_status?: Record<string, number> };
 };
+function ListingExpiry({job}: {job: JobRow}) {
+  if (!job.expires_at) return null;
+  const date = new Date(job.expires_at);
+  const left = date.getTime() - Date.now();
+  const state = job.status === "closed_expired" ? "Closed" : job.status === "expired" || left <= 0 ? "Stale" : left <= 48*3600000 ? "Expiring" : "Fresh";
+  const source = job.expiry_source === "employer" ? "Employer deadline" : "Estimated expiry";
+  return <small className="listing-expiry">
+    <b data-state={state}>{state}</b> {source} · <time dateTime={job.expires_at}>{date.toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}</time>
+  </small>;
+}
+
 type SkillRow = {
   id: string;
   account_id?: string;
@@ -497,7 +516,7 @@ const workspaceLinks = {
 export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?: boolean; wide?: boolean; children: ReactNode }) {
   const { pathname, search } = useLocation();
   const params = new URLSearchParams(search);
-  const pipeline = pathname === "/board" && ["pipeline", "approve", "board"].some((key) => params.has(key));
+  const pipeline = pathname === "/board" && ["pipeline", "expiry", "approve", "board"].some((key) => params.has(key));
   const current = pipeline ? "/board?pipeline"
     : pathname === "/board" && params.get("group") === "Interviews" ? "/board?group=Interviews"
     : pathname === "/admin/data" && params.get("tab") === "people" ? "/admin/data?tab=people"
@@ -1006,8 +1025,8 @@ export function Onboarding({ me }: { me: SessionMe }) {
               try { await openReview(url, resume.filename); }
               catch (err) { setError(errMessage(err)); }
             })}>{busy.pending("scan") ? "Opening Pro-sume…" : "✦ Scan in Pro-sume ↗"}</button>
-            <p>Get your JevScore, ATS feedback and suggestions.</p>
-            <small className="muted">Scanning shares this PDF with Pro-sume, which saves the extracted text for review.</small>
+            <p>Get your JevScore and see where to improve.</p>
+            <small className="muted">Pro-sume opens in a new tab and saves the text extracted from this PDF.</small>
           </div>}
         </section>
       );
@@ -1078,6 +1097,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
                   </PendingButton>
                 </div>
               ) : null}
+              {resumeBlock()}
               <div className="profile-sections">
                 {PROFILE_GROUPS.map((group) => (
                   <section key={group.title} className="profile-section" aria-label={group.title}>
@@ -1086,7 +1106,6 @@ export function Onboarding({ me }: { me: SessionMe }) {
                   </section>
                 ))}
               </div>
-              {resumeBlock()}
             </>
           ) : (
             <>
@@ -1186,7 +1205,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
 
 export function Home({ me, board = false }: { me: SessionMe; board?: boolean }) {
   const [params] = useSearchParams();
-  if (board && (params.has("pipeline") || params.has("approve") || params.has("board"))) return <Board me={me} />;
+  if (board && (params.has("pipeline") || params.has("expiry") || params.has("approve") || params.has("board"))) return <Board me={me} />;
   return <Shell me={me} wide><Workspace board={board} /></Shell>;
 }
 
@@ -1385,6 +1404,7 @@ function JobDetailDialog({
               <span className={`status-pill ${statusTone(displayStatus)}`}>{displayStatus.replaceAll("_", " ")}</span>
             </div>
             <h3 id="jobDetailTitle">{editing ? "Edit job" : (draft.company || "Job details")}</h3>
+            {job && <ListingExpiry job={job} />}
             {subtitle ? <p className="job-modal-subtitle">{subtitle}</p> : null}
           </div>
           <div className="job-modal-tools">
@@ -1423,6 +1443,15 @@ function JobDetailDialog({
                   <textarea id="f_apply_url" className="url-input" rows={2} spellCheck={false} value={draft.apply_url} placeholder="https://" onChange={(e) => patch({ apply_url: e.target.value })} />
                   <OpenUrlButton href={draft.apply_url} label="apply URL" />
                 </span>
+              </label>
+              {job?.status === "expired" && draft.status === "discovered" && !draft.deadline && <label>
+                <input type="checkbox" checked={draft.verifiedOpen} onChange={e => patch({ verifiedOpen: e.target.checked })} />
+                I verified the listing is open. Record evidence in Notes to review again in 7 days.
+              </label>}
+              {job?.status !== "closed_expired" && draft.status === "closed_expired" && <p>Record the employer’s confirmation in Notes. This closes the listing permanently.</p>}
+              <label htmlFor="f_deadline">
+                <span className="field-name">New employer deadline (local time)</span>
+                <input type="datetime-local" id="f_deadline" value={draft.deadline} onChange={(e) => patch({ deadline: e.target.value })} />
               </label>
               <label htmlFor="f_notes">
                 <span className="field-name">Notes</span>
@@ -1715,6 +1744,10 @@ export function Board({ me }: { me: SessionMe }) {
 
   async function changeStatus(job: JobRow, value: string) {
     const [status, by] = value.split("/");
+    if ((job.status === "expired" && status === "discovered") || status === "closed_expired") {
+      open(job, false, status);
+      return;
+    }
     await busy.run("save", async () => {
       try {
         setError("");
@@ -1808,7 +1841,7 @@ export function Board({ me }: { me: SessionMe }) {
     };
   }, []);
 
-  function open(job: JobRow, keepSession = false) {
+  function open(job: JobRow, keepSession = false, reviewStatus = "") {
     if (!keepSession) {
       sessionRef.current += 1;
       const active = document.activeElement;
@@ -1819,15 +1852,15 @@ export function Board({ me }: { me: SessionMe }) {
     selectedRef.current = job.id;
     setClosing(false);
     setSelected(job.id);
-    setDraft(draftFromJob(job));
-    setEditing(false);
+    setDraft(reviewStatus ? { ...draftFromJob(job), status: reviewStatus } : draftFromJob(job));
+    setEditing(!!reviewStatus);
     setPausing(false);
     setPauseReason("");
     setSide("");
     void api<{ job?: JobRow }>(`/api/jobs/${encodeURIComponent(job.id)}`).then((data) => {
       if (!data.job || selectedRef.current !== data.job.id) return;
       setJobs((current) => current.map((row) => (row.id === data.job?.id ? { ...row, ...data.job } : row)));
-      setDraft(draftFromJob(data.job));
+      setDraft(reviewStatus ? { ...draftFromJob(data.job), status: reviewStatus } : draftFromJob(data.job));
     }).catch(() => {});
   }
 
@@ -1898,6 +1931,8 @@ export function Board({ me }: { me: SessionMe }) {
       url: draft.url,
       apply_url: draft.apply_url,
     };
+    if (draft.verifiedOpen && draft.status === "discovered" && !draft.deadline) body.verified_open = true;
+    if (draft.deadline) body.expires_at = new Date(draft.deadline).toISOString();
     if (draft.status === "rejected") {
       body.rejection = { by: draft.rejection_by, company_remarks: draft.company_remarks, user_remarks: draft.user_remarks };
     }
@@ -2056,6 +2091,9 @@ export function Board({ me }: { me: SessionMe }) {
             </div>
           </header>
 
+          <ExpiryAlerts expanded={approval.get("expiry") === "1"} onReview={() => {
+            switchBoard(""); setStatusFilter("expired"); setPausedFilter("all"); setPage(1);
+          }} />
           {booted ? (
           <section className={`metric-strip ${jobs.length ? "" : "metric-strip-ready"}`.trim()} aria-label="Board summary">
             <div className="metric">
@@ -2128,8 +2166,9 @@ export function Board({ me }: { me: SessionMe }) {
             <label className="board-filter"><span className="sr-only">Sort by tag</span><select aria-label="Sort by tag value" value={sortTag} onChange={(e) => setSortTag(e.target.value)}><option value="">No tag sort</option>{definitions.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}</select></label>
             <label className="board-filter">
               <span className="sr-only">Sort</span>
-              <select id="sortKey" value={sortKey} onChange={(e) => { setSortTag(""); setSortKey(e.target.value as BoardSortKey); }} aria-label="Sort by">
+              <select id="sortKey" value={sortKey} onChange={(e) => { setSortTag(""); setSortKey(e.target.value as BoardSortKey); if (e.target.value === "expires_at") setSortDir("asc"); }} aria-label="Sort by">
                 <option value="updated">Sort · updated</option>
+                <option value="expires_at">Sort · expiry</option>
                 <option value="company">Sort · company</option>
                 <option value="title">Sort · title</option>
                 <option value="status">Sort · status</option>
@@ -2203,7 +2242,7 @@ export function Board({ me }: { me: SessionMe }) {
                               }}
                             >
                               <td>{job.company || "—"}</td>
-                              <td>{job.title || "—"}</td>
+                              <td>{job.title || "—"}<ListingExpiry job={job} /></td>
                               <td className="job-url-cell">
                                 {link ? (
                                   <JobExternalLink compact href={link} onClick={(event) => event.stopPropagation()} />

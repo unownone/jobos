@@ -177,6 +177,9 @@ func projectFocus(j store.Job, events []store.Event, first, next int, current ti
 		r.URL = j.ApplyURL
 	}
 	var applied, update, deadline, interview, reply, review, snooze, draft, sent time.Time
+	if j.PendingListing() {
+		deadline = store.Deadline(j.ExpiresAt)
+	}
 	latest := func(dst *time.Time, t time.Time) {
 		if t.After(*dst) {
 			*dst = t
@@ -252,6 +255,11 @@ func projectFocus(j store.Job, events []store.Event, first, next int, current ti
 	}
 
 	switch {
+	case j.Status == "expired" || j.PendingListing() && !deadline.IsZero() && !deadline.After(current) && applied.IsZero():
+		r.Action = "Verify listing"
+		if !deadline.IsZero() {
+			r.Due = deadline.Format(time.RFC3339)
+		}
 	case deadline.After(current) && !deadline.After(current.AddDate(0, 0, 2)) && applied.IsZero() && j.Status != "applied":
 		r.Action = "Expiring"
 		r.Due = deadline.Format(time.RFC3339)
@@ -289,7 +297,7 @@ func (r focusRow) permits(kind string) bool {
 	case "packet":
 		switch r.Status {
 		case "discovered", "enriching", "shortlisted", "apply_ready", "apply_blocked":
-			return !r.Stopped && !r.Packet && r.Applied == ""
+			return r.Action != "Verify listing" && !r.Stopped && !r.Packet && r.Applied == ""
 		}
 	case "draft":
 		return r.Action == "Follow up"

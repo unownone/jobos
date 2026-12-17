@@ -1,5 +1,25 @@
 # Process
 
+## MCP identity and activity
+
+Initialize a separate MCP session for each agent, including each subagent. Claim a stable, descriptive name with `identify` before work. For example, a subagent can send `{"name":"UK researcher","parent":"Lead finder","track":"discovery"}`. Keep the same name when changing tracks. Never reuse a parent’s session. Reconnect and claim again after a session ends. A parent label documents delegation and grants no permissions.
+
+Use `list_agents` as admin for live sessions and `list_events` for the audit history. Each request records its operation, outcome, session and time. Successful work counts for five minutes. A heartbeat keeps a connection visible without counting as work. After five minutes without updates the session is stale. Send updates during actual work and disconnect when done.
+
+## Listing expiry
+
+Check the employer page and ATS for an application deadline, including JobPosting `validThrough`, `application_deadline` or `expiryDate`. Prefer direct employer evidence over a board timestamp. Record the source URL and check time in research. Send the verified deadline as `expires_at` with its UTC offset on create, update or checkpoint. A date alone includes that entire UTC day. Use the employer’s local closing time when known. Keep `posted_at` for original publication only. Omit unknown deadlines.
+
+Read `freshness`, `expires_at` and `expiry_source`. Without an employer deadline the Hub estimates the earlier of 14 days from discovery and 30 days from publication. Prioritize expiring jobs (48 hours left or less) within the user’s fit requirements. Use `get_expiry_digest` for the next three hours and the last three hours. Browser alerts require the human to opt in under **Board → Expiry alerts**.
+
+### Verify expired listings
+
+1. Include `list_jobs` with `status: expired` in discovery review, including older rows outside the digest. Expiry pauses submission. It does not prove the position closed. Keep existing applications and interviews on their follow-up path.
+2. Read `get_job`. Check the same requisition on the employer site and verify the application form is usable without submitting. Preserve existing notes and append the URL, check time and result. A login wall, network failure or broken link alone is inconclusive. Leave the job `expired`, record the blocker and retry later.
+3. If still open, use find-lane `update_job` with `status: discovered` and a verified future `expires_at`. If no deadline is published, set `verified_open: true` with verification notes instead. The Hub schedules another check in seven days. Reassess fit and request fresh approval before submitting. Apply agents hand open roles back to discovery.
+4. Only when the employer confirms closure, set `closed_expired` with evidence in notes, or checkpoint with `apply_check: closed`. This state is terminal. Verify the saved status with `get_job` and never create a duplicate to bypass a closure.
+
+
 This is the contract. Skills implement slices of it. If a skill and this document disagree, fix the skill.
 
 jobOS is the job harness. Agents curl `$HUB_URL/llms.txt` and `$HUB_URL/agents.txt` (not HTML) for identity and next steps. **Always use registry skills/MCPs** when Hub is up. If you use something outside, record it and add a memory fact. `review` and `resume` roles are coming soon — stubs only, not part of this contract’s owners. **Deployed agents** (advanced browser handling, cheaper hosted workers) are also coming soon — not shipped, not a claimable track.
@@ -10,7 +30,7 @@ Every feature includes MCP support unless explicitly excluded. For saved boards,
 
 ## Preferred path
 
-One agent, connected with MCP. The human is the admin: they observe and steer. The agent is not locked to a single track. A vague ask is the trigger. `route_ask` picks the lane. The agent asks only when `route_ask` says `ask_user`, or a capability or onboarding fact is missing.
+Each agent connects through its own MCP session. The human is the admin: they observe and steer. The agent is not locked to a single track. A vague ask is the trigger. `route_ask` picks the lane. The agent asks only when `route_ask` says `ask_user`, or a capability or onboarding fact is missing.
 
 1. Admin logs in and opens `/connect`.
 2. They add `{origin}/mcp` to their AI. The AI starts OAuth. The admin approves. Refresh keeps the connection up.
@@ -143,7 +163,7 @@ If deep research found a real product or team detail, use it. If it is shaky, sk
 
 ### 4.3 Submit
 
-Follow the packet steps. Do not improvise a different URL. If the posting died, mark `closed_expired` and tell discovery.
+Follow the packet steps. Do not improvise a different URL. If the employer confirms closure, record evidence and mark `closed_expired`. Route uncertain cases to discovery for verification.
 
 Save proof in the job YAML:
 

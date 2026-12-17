@@ -56,7 +56,13 @@ func (s *Server) controllers(c *gin.Context, account, only string) (gin.H, error
 		if err != nil {
 			return nil, err
 		}
-		workers, audit := controllerHistory(history, strAny(row["session_id"]), time.Now().UTC())
+		sessions, _ := row["sessions"].(map[string]bool)
+		workers, audit := historyForSessions(history, sessions, time.Now().UTC())
+		for _, child := range row["children"].([]map[string]any) {
+			workers = append(workers, gin.H(child))
+		}
+		delete(row, "sessions")
+		delete(row, "children")
 		row["workers"] = workers
 		row["audit"] = audit
 		out = append(out, row)
@@ -68,6 +74,9 @@ func (s *Server) controllers(c *gin.Context, account, only string) (gin.H, error
 // Newest observation wins. A completed, expired or disconnected worker remains
 // attributable in the audit without continuing to occupy an active slot.
 func controllerHistory(events []store.Event, session string, now time.Time) ([]gin.H, []controllerEntry) {
+	return historyForSessions(events, map[string]bool{session: true}, now)
+}
+func historyForSessions(events []store.Event, sessions map[string]bool, now time.Time) ([]gin.H, []controllerEntry) {
 	workers := []gin.H{}
 	audit := []controllerEntry{}
 	seen := map[string]bool{}
@@ -79,7 +88,7 @@ func controllerHistory(events []store.Event, session string, now time.Time) ([]g
 		if len(audit) < 100 {
 			audit = append(audit, entry)
 		}
-		if entry.Action != "report_worker" || entry.Session != session || session == "" || seen[entry.Worker] {
+		if entry.Action != "report_worker" || !sessions[entry.Session] || entry.Session == "" || seen[entry.Worker] {
 			continue
 		}
 		seen[entry.Worker] = true

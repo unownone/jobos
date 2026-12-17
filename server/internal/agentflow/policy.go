@@ -42,6 +42,8 @@ type SessionView struct {
 }
 
 type JobView struct {
+	ExpiresAt string
+	Freshness string
 	ID        string
 	Status    string
 	Stopped   bool

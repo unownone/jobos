@@ -63,6 +63,7 @@ const priority = [
   "Blocked",
   "Review draft",
   "Follow up",
+  "Verify listing",
 ];
 const advice = [
   "Check the application before it closes",
@@ -71,6 +72,7 @@ const advice = [
   "Resolve the application blocker",
   "Check saved drafts",
   "Review threads before drafting",
+  "Verify listings that may have closed",
 ];
 const groups: Record<string, (j: Row) => boolean> = {
   "All jobs": () => true,
@@ -438,6 +440,7 @@ function skip(j: Row, k: Operation) {
   if (
     k === "packet" &&
     (groups.Applied(j) ||
+      j.action === "Verify listing" ||
       j.packet ||
       ![
         "discovered",

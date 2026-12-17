@@ -221,3 +221,11 @@ The full catalog and `/mcp?tools=board` expose the same board operations. After 
 Use existing tag and job IDs. Omit filters to create a manual board. To replace saved rules, send all desired criteria and `replace:true`. A pin change leaves other tags intact. The response distinguishes the manual `pinned` flag from current `member` status. Pass a lane to `list_jobs` for the allowed next statuses. Use `update_job` with `dry_run:true` to check a specific transition.
 
 Contact edits apply across linked jobs. Use `linkedin_url` for profiles. Clear optional text with an empty string. The contact preference applies to the whole person.
+
+## Listing expiry alerts
+
+Open **Board → Expiry alerts → Enable notifications** over HTTPS and approve the browser prompt. Each signed-in browser can receive one digest every three hours. It counts upcoming deadlines in the next three hours and listings that expired in the last three hours. Paused jobs, completed submissions and confirmed closures are excluded. Click the notification to see titles and local times. Select **Review all expired listings** for older jobs awaiting verification.
+
+The browser can receive alerts when the board tab is closed. Browser or OS restrictions can delay delivery. Signing out or letting the session expire stops alerts. Enable them again after signing in. Use **Turn off notifications** to unsubscribe. The digest is available on the board without granting notification permission.
+
+Operators should run `hub migrate`, set `HUB_PUBLIC_URL` to the public HTTPS origin and allow outbound HTTPS to the browser push services. The Hub creates its own VAPID signing key and stores it in the database. No paid messaging account is required. Web Push sends a wake-up signal only. The worker retrieves the digest using the current browser session and displays counts on the lock screen.

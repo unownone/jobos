@@ -64,7 +64,16 @@ type Grant struct {
 	LastUsedAt          string
 }
 
+type AuditEntry struct {
+	At      string `json:"at"`
+	Action  string `json:"action"`
+	Outcome string `json:"outcome"`
+}
 type AgentSession struct {
+	Parent       string
+	LastSeen     string
+	LastWork     string
+	Audit        []AuditEntry
 	ID           string
 	AccountID    string
 	GrantID      string
@@ -416,23 +425,16 @@ func (f *Flow) GrantForAccess(token string) (Grant, string, error) {
 	return Grant{}, "invalid_token", nil
 }
 
-func (f *Flow) EnsureSession(grant Grant) AgentSession {
+func (f *Flow) NewSession(grant Grant) AgentSession {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	current := f.grants[grant.ID]
-	if current.SessionID != "" {
-		if session, ok := f.sessions[current.SessionID]; ok && session.Status == "active" {
-			return session
-		}
-	}
 	session := AgentSession{
 		ID: "ags_" + token(8), AccountID: current.AccountID, GrantID: current.ID,
-		Label: current.ClientName, AgentName: f.agents[controllerKey(current.ID)].Name, Status: "active", Capabilities: Capabilities{},
+		LastSeen: now(), Label: current.ClientName, Status: "active", Capabilities: Capabilities{},
 	}
 	f.sessions[session.ID] = session
-	current.SessionID = session.ID
-	f.grants[current.ID] = current
-	f.persistGrant(current)
+
 	return session
 }
 
@@ -468,7 +470,53 @@ func (f *Flow) SetLabel(sessionID, label string) {
 func (f *Flow) UpdateSession(session AgentSession) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	old := f.sessions[session.ID]
+	if old.Status != "active" {
+		return
+	}
+	session.LastSeen, session.LastWork, session.Audit = old.LastSeen, old.LastWork, old.Audit
+	session.AgentName, session.Parent = old.AgentName, old.Parent
 	f.sessions[session.ID] = session
+}
+
+func (f *Flow) Claim(id, name, parent, track string) (AgentSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := f.sessions[id]
+	name = strings.TrimSpace(name)
+	parent = strings.TrimSpace(parent)
+	if s.Status != "active" || name == "" || len(name) > 120 || len(parent) > 120 || strings.ContainsAny(name+parent, "\r\n\x00") {
+		return s, errors.New("identify requires a valid nonblank name (max 120 bytes)")
+	}
+	if s.AgentName != "" && (s.AgentName != name || parent != "" && s.Parent != parent) {
+		return s, errors.New("identity already claimed; initialize a separate session for another agent")
+	}
+	if s.AgentName == "" {
+		s.Parent = parent
+	}
+	s.AgentName = name
+	s.Label = name
+	if track != "" {
+		s.Track = track
+	}
+	f.sessions[id] = s
+	return s, nil
+}
+
+func (f *Flow) RecordRequest(id, action, outcome string, work bool) AgentSession {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := f.sessions[id]
+	s.LastSeen = now()
+	if work {
+		s.LastWork = s.LastSeen
+	}
+	s.Audit = append([]AuditEntry{{s.LastSeen, action, outcome}}, s.Audit...)
+	if len(s.Audit) > 20 {
+		s.Audit = s.Audit[:20]
+	}
+	f.sessions[id] = s
+	return s
 }
 
 func (f *Flow) Session(id string) (AgentSession, bool) {
