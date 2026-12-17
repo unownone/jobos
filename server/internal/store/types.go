@@ -406,6 +406,8 @@ type Store interface {
 	AccountCounts(ctx context.Context, accountID string) (AccountCounts, error)
 
 	AddEvent(ctx context.Context, e Event) (Event, error)
+	ControllerEvents(ctx context.Context, accountID, grantID, since string) ([]Event, error)
+	FocusEvents(ctx context.Context, accountID, jobID string) ([]Event, error)
 	ListEvents(ctx context.Context, accountID, jobID string, limit int) ([]Event, error)
 
 	SaveQueue(ctx context.Context, q QueueItem) error

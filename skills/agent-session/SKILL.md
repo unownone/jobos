@@ -16,7 +16,9 @@ You are one agent. You are not stuck in a single lane. The human watches and lea
 
 Use this when you have just connected to jobOS MCP (`/mcp`), or when the human says **hey find me jobs**, **get started**, **search for roles**, **I need a job**, **apply to these**, or **reach out to the hiring manager**.
 
-Invites are MCP-first: the operator pastes a Cursor/Claude/Grok/Codex MCP config with a long-lived Hub Bearer key. Prefer those MCP tools over raw Hub HTTP for the whole session.
+Open `/admin` for client instructions and connect to `/mcp` through OAuth. Use the MCP tools for the whole session. Humans can inspect activity at `/agents` and the workspace overview at `/home`.
+
+Call `identify` once for the controller. Temporary workers use `report_worker` and never call `identify`. Start each worker with `status: running`, `name`, `task`, and optional `job_id` and `loop_id`. Save the returned `worker_id` and use it to report `running` again before 30 minutes elapse or to finish with `completed`, `failed`, or `cancelled`. Use `get_controllers` to inspect controllers, workers, and loops.
 
 ## Before any hunt
 
@@ -54,9 +56,7 @@ Easy Apply stays off during find. Apply follows the packet. Outreach attaches th
 
 Write a memory fact only when another session would otherwise rediscover it: a dead board, a portal quirk, a missing connector. Do not store job descriptions or secrets.
 
-## Older API
-
-Invite keys and `X-Role` still work for bots that joined that way. If you are on this MCP connection, use the MCP tools. Do not ask for a second Hub key.
+## Saved resume
 
 For saved resume details, call `get_resume` with `{"metadata_only":true}`
 as admin, apply or outreach. Share the returned `review_url` with the user

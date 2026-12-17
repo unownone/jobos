@@ -1228,18 +1228,52 @@ func insertEvent(ctx context.Context, db interface {
 }
 
 func (p *Postgres) ListEvents(ctx context.Context, accountID, jobID string, limit int) ([]Event, error) {
-	q := `SELECT id, account_id, ts, job_id, actor_role, actor, action, from_status, to_status, note, fields_json FROM events WHERE account_id=$1`
+	return p.events(ctx, accountID, jobID, limit, false, "", "")
+}
+
+func (p *Postgres) FocusEvents(ctx context.Context, accountID, jobID string) ([]Event, error) {
+	return p.events(ctx, accountID, jobID, 0, true, "", "")
+}
+
+func (p *Postgres) ControllerEvents(ctx context.Context, accountID, grantID, since string) ([]Event, error) {
+	return p.events(ctx, accountID, "", 100, false, "controller."+grantID, since)
+}
+func (p *Postgres) events(ctx context.Context, accountID, jobID string, limit int, focus bool, action, since string) ([]Event, error) {
+	fields := "fields_json"
+	if focus { // Keep large job patches and application packets out of the overview.
+		fields = `CASE WHEN action LIKE 'focus.%' THEN fields_json::text WHEN action IN ('patch','create') THEN json_build_object('status',fields_json::jsonb->>'status','controller_id',fields_json::jsonb->>'controller_id')::text ELSE '{}' END`
+	}
+	q := `SELECT id, account_id, ts, job_id, actor_role, actor, action, from_status, to_status, note, ` + fields + ` FROM events WHERE account_id=$1`
+	if focus {
+		q += " AND (action LIKE 'focus.%' OR action IN ('create','patch') OR to_status <> '')"
+	}
 	args := []any{accountID}
 	if jobID != "" {
 		args = append(args, jobID)
-		q += fmt.Sprintf(" AND job_id=$%d", len(args))
+		if focus {
+			q += " AND (job_id=$2 OR action='focus.timing')"
+		} else {
+			q += " AND job_id=$2"
+		}
 	}
-	q += " ORDER BY id DESC"
-	if limit <= 0 {
-		limit = 100
+	if action != "" {
+		args = append(args, action)
+		q += fmt.Sprintf(" AND action=$%d", len(args))
 	}
-	args = append(args, limit)
-	q += fmt.Sprintf(" LIMIT $%d", len(args))
+	if action != "" {
+		// Keep the newest audit entries plus every live worker report even on busy grants.
+		q = "(" + q + " ORDER BY id DESC LIMIT 100) UNION (" + q + " AND note='report_worker' AND ts >= $3) ORDER BY id DESC"
+		args = append(args, since)
+	} else {
+		q += " ORDER BY id DESC"
+	}
+	if !focus && action == "" {
+		if limit <= 0 {
+			limit = 100
+		}
+		args = append(args, limit)
+		q += fmt.Sprintf(" LIMIT $%d", len(args))
+	}
 	rows, err := p.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err

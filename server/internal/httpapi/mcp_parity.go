@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -30,81 +29,6 @@ func (s *Server) toolMeta(c *gin.Context, grant agentflow.Grant) (gin.H, error) 
 		"streams":             gin.H{"sse": "/api/stream", "websocket": "/ws", "poll_events": "MCP poll_events"},
 		"auth":                "OAuth on /mcp (access 10m, refresh 30d)",
 	}, nil
-}
-
-func (s *Server) toolListInvites(c *gin.Context, grant agentflow.Grant) (gin.H, error) {
-	p, err := s.principalFromGrant(c, grant)
-	if err != nil {
-		return nil, err
-	}
-	if p.Role != "admin" {
-		return nil, errString("admin only")
-	}
-	rows, err := s.DB.ListInvites(c.Request.Context(), p.AccountID)
-	if err != nil {
-		return nil, err
-	}
-	out := []gin.H{}
-	for _, inv := range rows {
-		out = append(out, publicInvite(inv))
-	}
-	return gin.H{"invites": out}, nil
-}
-
-func (s *Server) toolCreateInvite(c *gin.Context, grant agentflow.Grant, args map[string]any) (gin.H, error) {
-	p, err := s.principalFromGrant(c, grant)
-	if err != nil {
-		return nil, err
-	}
-	if p.Role != "admin" {
-		return nil, errString("admin only")
-	}
-	maxRedemptions := intAny(args["max_redemptions"], 8)
-	if maxRedemptions <= 0 {
-		maxRedemptions = 8
-	}
-	ttlHours := intAny(args["ttl_hours"], 720)
-	if ttlHours <= 0 {
-		ttlHours = 720
-	}
-	secret := random(12)
-	inv := store.Invite{
-		ID: newID("inv_"), AccountID: p.AccountID, Track: "", Mode: "agent", SecretHash: hash(secret),
-		MaxRedemptions: maxRedemptions, ExpiresAt: time.Now().UTC().Add(time.Duration(ttlHours) * time.Hour).Format(time.RFC3339),
-		CreatedBy: p.UserID, CreatedAt: now(),
-	}
-	if err := s.DB.CreateInvite(c.Request.Context(), inv); err != nil {
-		return nil, err
-	}
-	origin := strings.TrimRight(s.publicURL(c), "/")
-	return gin.H{
-		"invite": publicInvite(inv), "secret": secret,
-		"join_url": origin + "/join/" + inv.ID + "?s=" + secret,
-		"token":    "jh_inv_" + inv.ID + "." + secret,
-		"mcp_url":  origin + "/mcp", "shown_once": true,
-		"prompt":      MCPInvitePrompt(origin),
-		"mcp_clients": BuildMCPClientSnippets(origin),
-		"auth_hint":   "Paste the prompt. Agents sign in with OAuth.",
-	}, nil
-}
-
-func (s *Server) toolRevokeInvite(c *gin.Context, grant agentflow.Grant, id string) (gin.H, error) {
-	p, err := s.principalFromGrant(c, grant)
-	if err != nil {
-		return nil, err
-	}
-	if p.Role != "admin" {
-		return nil, errString("admin only")
-	}
-	inv, err := s.DB.Invite(c.Request.Context(), id)
-	if err != nil || inv.AccountID != p.AccountID {
-		return nil, errString("invite not found")
-	}
-	inv.RevokedAt = now()
-	if err := s.DB.SaveInvite(c.Request.Context(), inv); err != nil {
-		return nil, err
-	}
-	return gin.H{"invite": publicInvite(inv)}, nil
 }
 
 func (s *Server) toolListAgents(c *gin.Context, grant agentflow.Grant) (gin.H, error) {

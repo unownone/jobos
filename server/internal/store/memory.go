@@ -1352,3 +1352,30 @@ func (m *Memory) GetKV(_ context.Context, key string) (string, error) {
 	}
 	return v, nil
 }
+
+func (m *Memory) FocusEvents(ctx context.Context, accountID, jobID string) ([]Event, error) {
+	events, err := m.ListEvents(ctx, accountID, "", 0)
+	if jobID == "" {
+		return events, err
+	}
+	out := events[:0]
+	for _, e := range events {
+		if e.JobID == jobID || e.Action == "focus.timing" {
+			out = append(out, e)
+		}
+	}
+	return out, err
+}
+
+func (m *Memory) ControllerEvents(_ context.Context, accountID, grantID, since string) ([]Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Event
+	for i := len(m.events) - 1; i >= 0; i-- {
+		e := m.events[i]
+		if e.AccountID == accountID && e.Action == "controller."+grantID && (len(out) < 100 || e.Note == "report_worker" && e.TS >= since) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}

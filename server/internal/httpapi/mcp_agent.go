@@ -37,7 +37,7 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"Say the filled values. Ask only what is still open or what the human wants to change. " +
 	"A field they already named is locked. Then start. " +
 	"Manage saved boards with manage_board. Use list_job_tags with boards_only=true and list_jobs with board. Use update_person to link or unlink a job. " +
-	"Operate exclusively through these MCP tools."
+	"Keep one controller name across tracks. Use report_worker for temporary delegated work and finish each worker. Never identify a worker as a separate controller. Operate exclusively through these MCP tools."
 
 func (s *Server) flow() *agentflow.Flow {
 	if s.Flow == nil {
@@ -450,7 +450,7 @@ func (s *Server) agentStatus(c *gin.Context) {
 		"candidate_onboarded": state["onboarded"], "grants": live["grants"],
 		"connected":   live["connections"].(int) > 0,
 		"connections": live["connections"], "working": live["working"],
-		"uses": s.flow().Uses(), "steers": s.flow().Steers(p.AccountID),
+		"uses": s.flow().AccountUses(p.AccountID), "steers": s.flow().Steers(p.AccountID),
 	})
 }
 
@@ -558,6 +558,19 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 	var payload any
 	var err error
 	switch name {
+	case "get_controllers":
+		p, e := s.principalFromGrant(c, grant)
+		if e != nil || p.AccountID != grant.AccountID {
+			err = errString("account mismatch")
+			break
+		}
+		only := grant.ID
+		if p.Role == "admin" {
+			only = ""
+		}
+		payload, err = s.controllers(c, grant.AccountID, only)
+	case "report_worker":
+		payload, err = s.reportWorker(c, grant, *session, args)
 	case "get_started":
 		payload = s.toolStarted(c, grant, *session, args)
 	case "route_ask":
@@ -645,6 +658,19 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 			}
 			payload = gin.H{"tags": tags}
 		}
+	case "get_focus", "record_activity":
+		var p principal
+		p, err = s.principalFromGrant(c, grant)
+		if err == nil && p.AccountID != grant.AccountID {
+			err = errString("account mismatch")
+		}
+		if err == nil {
+			if session.AgentName != "" {
+				p.Actor = session.AgentName
+			}
+			p.ControllerID = grant.ID
+			payload, err = s.focus(c, p, args, name == "record_activity")
+		}
 	case "list_jobs":
 		payload, err = s.toolListJobs(c, grant, args)
 	case "get_job":
@@ -726,12 +752,6 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		payload, err = s.toolOnboarding(c, grant)
 	case "meta":
 		payload, err = s.toolMeta(c, grant)
-	case "list_invites":
-		payload, err = s.toolListInvites(c, grant)
-	case "create_invite":
-		payload, err = s.toolCreateInvite(c, grant, args)
-	case "revoke_invite":
-		payload, err = s.toolRevokeInvite(c, grant, strAny(args["id"]))
 	case "list_agents":
 		payload, err = s.toolListAgents(c, grant)
 	case "create_agent":
@@ -822,6 +842,33 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		}
 		if err == nil {
 			payload, err = s.workflowTool(c, grant.AccountID, grant.ID, name, args)
+		}
+	}
+	// Record operation names and references only, never arguments, tokens or results.
+	if name != "get_controllers" && name != "report_worker" && name != "poll_events" && name != "list_events" {
+		entry := controllerEntry{Action: name, Outcome: "ok", Run: strAny(args["loop_id"]), Job: strAny(args["job_id"])}
+		if err != nil {
+			entry.Outcome = "failed"
+			entry.Job = ""
+			entry.Run = ""
+		} else {
+			switch name {
+			case "get_job", "update_job", "create_job", "pause_job", "resume_job":
+				entry.Job = strAny(args["id"])
+			}
+			if name == "read_skill" {
+				entry.Name = strAny(args["skill"])
+				s.flow().RecordUse(session.ID, "skill", entry.Name)
+			}
+		}
+		if len(entry.Job) > 180 {
+			entry.Job = ""
+		}
+		if len(entry.Run) > 100 {
+			entry.Run = ""
+		}
+		if auditErr := s.saveControllerEntry(c, grant, *session, entry); auditErr != nil {
+			c.Error(auditErr)
 		}
 	}
 	if err != nil {
@@ -1208,12 +1255,12 @@ func (s *Server) toolCreateJob(c *gin.Context, grant agentflow.Grant, session ag
 	if err := s.DB.SaveJob(c.Request.Context(), j); err != nil {
 		return nil, err
 	}
-	s.publishToolJob(c, j, "create", "discovery")
+	s.publishToolJob(c, j, "create", "discovery", "", session.AgentName, grant.ID)
 	return gin.H{"job": j}, nil
 }
 
-func (s *Server) publishToolJob(c *gin.Context, j store.Job, action, role string) {
-	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: j.AccountID, JobID: j.ID, TS: now(), ActorRole: role, Action: action, Fields: mustJSON(gin.H{"status": j.Status})})
+func (s *Server) publishToolJob(c *gin.Context, j store.Job, action, role, from, actor, controller string) {
+	_, _ = s.DB.AddEvent(c.Request.Context(), store.Event{AccountID: j.AccountID, JobID: j.ID, TS: now(), ActorRole: role, Actor: actor, FromStatus: from, ToStatus: j.Status, Action: action, Fields: mustJSON(gin.H{"status": j.Status, "controller_id": controller})})
 	s.invalidateJobs(c, j.AccountID)
 	s.RT.Publish(j.AccountID, "job", gin.H{"action": action, "id": j.ID})
 }
@@ -1234,6 +1281,7 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 		return nil, errString("job is paused")
 	}
 	role := map[string]string{"find": "discovery", "apply": "apply", "outreach": "outreach"}[lane]
+	fromStatus := job.Status
 	next := nextStatuses(job.Status, role)
 	if status := strAny(args["status"]); status != "" {
 		if !transitionOK(job.Status, status) || (!laneFor(role)[status] && status != "rejected") {
@@ -1262,7 +1310,7 @@ func (s *Server) toolUpdateJob(c *gin.Context, grant agentflow.Grant, session ag
 	if err := s.DB.SaveJob(c.Request.Context(), job); err != nil {
 		return nil, err
 	}
-	s.publishToolJob(c, job, "patch", role)
+	s.publishToolJob(c, job, "patch", role, fromStatus, session.AgentName, grant.ID)
 	saved, err := s.DB.Job(c.Request.Context(), grant.AccountID, job.ID)
 	if err != nil || saved.Status != job.Status {
 		return nil, errString("write completed but status verification failed; read get_job before retrying")
@@ -1368,7 +1416,7 @@ func advertisedTools(profile string) []gin.H {
 		}
 		switch tool["name"] {
 		case "get_started", "identify", "route_ask", "report_capabilities", "set_session_lanes", "evaluate_lane",
-			"read_skill", "manage_board", "list_job_tags", "define_job_tag", "set_job_tags", "list_jobs", "get_job", "normalize_hit", "create_job", "update_job",
+			"read_skill", "manage_board", "list_job_tags", "define_job_tag", "set_job_tags", "get_controllers", "report_worker", "get_focus", "record_activity", "list_jobs", "get_job", "normalize_hit", "create_job", "update_job",
 			"get_resume", "put_resume", "list_people", "get_person", "create_person", "update_person", "pause_job", "resume_job", "list_events":
 			out = append(out, tool)
 		}
@@ -1401,6 +1449,8 @@ func toolCatalog() []gin.H {
 		return body
 	}
 	return append(workflowCatalog(), []gin.H{
+		{"name": "get_controllers", "description": "Read controllers, temporary workers, loops, usage and recent audit. Non-admins see their own controller.", "inputSchema": obj(gin.H{})},
+		{"name": "report_worker", "description": "Start a temporary worker with name, short task, status running and optional loop_id and job_id. Use returned worker_id to report progress within 30 minutes or finish. Never include secrets.", "inputSchema": obj(gin.H{"worker_id": gin.H{"type": "string"}, "name": gin.H{"type": "string"}, "task": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}, "loop_id": gin.H{"type": "string"}, "status": gin.H{"type": "string", "enum": []string{"running", "blocked", "completed", "failed", "cancelled"}}}, "status")},
 		{"name": "get_started", "description": "First call after connect. Pass the human message as text when you have one.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}})},
 		{"name": "route_ask", "description": "Classify the human's message. Vague find/apply/outreach asks enter that loop without asking. Specific tool commands do not.", "inputSchema": obj(gin.H{"text": gin.H{"type": "string"}}, "text")},
 		{"name": "identify", "description": "Name this agent and the track it is on. Call again when the track changes.", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}, "meta": gin.H{"type": "object"}}, "name")},
@@ -1430,6 +1480,8 @@ func toolCatalog() []gin.H {
 		{"name": "list_job_tags", "description": "List account tag definitions. Set boards_only=true for saved board names and rules.", "inputSchema": obj(gin.H{"boards_only": gin.H{"type": "boolean"}})},
 		{"name": "define_job_tag", "description": "Define an account tag and its fixed value type (find lane).", "inputSchema": obj(gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}}, "name", "value_type")},
 		{"name": "set_job_tags", "description": "Replace a job's tags. Values may be null or match the definition type.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "lane": lane, "tags": gin.H{"type": "array", "items": gin.H{"type": "object", "properties": gin.H{"name": gin.H{"type": "string"}, "value_type": gin.H{"type": "string", "enum": []string{"int", "string", "boolean"}}, "value": gin.H{}}, "required": []string{"name", "value_type"}}}}, "id", "lane", "tags")},
+		{"name": "get_focus", "description": "Read Focus metrics inputs and prioritized actions. Supply job_id for one job timeline and evidence.", "inputSchema": obj(gin.H{"job_id": gin.H{"type": "string"}})},
+		{"name": "record_activity", "description": "Append job activity. Use original HTTPS url and provider record_id. Never claim verification. Timing is admin-only. Read get_focus to verify.", "inputSchema": obj(gin.H{"kind": gin.H{"type": "string", "enum": focusKinds}, "job_id": gin.H{"type": "string"}, "note": gin.H{"type": "string"}, "url": gin.H{"type": "string"}, "record_id": gin.H{"type": "string"}, "at": gin.H{"type": "string", "description": "RFC3339 occurrence or scheduled deadline/interview time"}, "first": gin.H{"type": "integer", "minimum": 10}, "next": gin.H{"type": "integer", "minimum": 1}}, "kind")},
 		{"name": "list_jobs", "description": "List jobs. Pass lane to see next_statuses by current status. Use board for automatic matches plus manual tags (see list_job_tags). sort=posted_at and dir=desc puts a real employer publish time first and an empty posted_at last. The card includes posted_at, ats, pay, score, and apply_kind.", "inputSchema": obj(gin.H{"lane": lane, "status": gin.H{"type": "string", "enum": append([]string(nil), statuses...)}, "board_id": gin.H{"type": "string"}, "board": gin.H{"type": "string", "description": "Exact saved name from list_job_tags. Extra filters narrow both automatic and pinned jobs."}, "q": gin.H{"type": "string", "description": "Literal text in company, title, location or notes"}, "stopped": gin.H{"type": "boolean"}, "apply_url": gin.H{"type": "string"}, "tag": gin.H{"type": "string", "description": "Filter by tag presence"}, "sort_tag": gin.H{"type": "string", "description": "Sort by this tag value, with missing values last"}, "sort": gin.H{"type": "string", "enum": []string{"posted_at", "updated", "company", "title", "status"}}, "dir": gin.H{"type": "string", "enum": []string{"asc", "desc"}}, "limit": gin.H{"type": "integer"}, "offset": gin.H{"type": "integer"}})},
 		{"name": "get_job", "description": "Read one job.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "normalize_hit", "description": "Normalize one public job object into the shared hit. Pass the starter's source string and the raw object. Does not guess a publish time. Pass the returned create_job object to create_job with company and title.", "inputSchema": obj(gin.H{"source": gin.H{"type": "string"}, "raw": gin.H{"type": "object"}}, "source", "raw")},
@@ -1458,9 +1510,6 @@ func toolCatalog() []gin.H {
 		{"name": "list_events", "description": "List job events.", "inputSchema": obj(gin.H{"job_id": gin.H{"type": "string"}, "limit": gin.H{"type": "integer"}})},
 		{"name": "heartbeat", "description": "Presence heartbeat for this agent.", "inputSchema": obj(gin.H{"status": gin.H{"type": "string"}, "note": gin.H{"type": "string"}})},
 		{"name": "meta", "description": "Hub meta (statuses, tracks, capabilities).", "inputSchema": obj(gin.H{})},
-		{"name": "list_invites", "description": "List invites (admin).", "inputSchema": obj(gin.H{})},
-		{"name": "create_invite", "description": "Create a copyable MCP invite prompt (admin). Agents sign in with OAuth.", "inputSchema": obj(gin.H{"max_redemptions": gin.H{"type": "integer"}, "ttl_hours": gin.H{"type": "integer"}})},
-		{"name": "revoke_invite", "description": "Revoke an invite (admin).", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "list_agents", "description": "List track owners and agents.", "inputSchema": obj(gin.H{})},
 		{"name": "create_agent", "description": "Mint an agent API key (owner/admin).", "inputSchema": obj(gin.H{"display_name": gin.H{"type": "string"}, "track": gin.H{"type": "string"}}, "display_name")},
 		{"name": "rotate_agent_key", "description": "Rotate an agent/owner API key.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},

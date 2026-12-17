@@ -427,7 +427,7 @@ func (f *Flow) EnsureSession(grant Grant) AgentSession {
 	}
 	session := AgentSession{
 		ID: "ags_" + token(8), AccountID: current.AccountID, GrantID: current.ID,
-		Label: current.ClientName, Status: "active", Capabilities: Capabilities{},
+		Label: current.ClientName, AgentName: f.agents[controllerKey(current.ID)].Name, Status: "active", Capabilities: Capabilities{},
 	}
 	f.sessions[session.ID] = session
 	current.SessionID = session.ID
@@ -624,16 +624,11 @@ func (f *Flow) PublicGrants(accountID string) []map[string]any {
 	defer f.mu.Unlock()
 	var out []map[string]any
 	for _, grant := range f.grants {
-		if grant.AccountID != accountID || grant.RevokedAt != "" {
+		if grant.AccountID != accountID || grant.RevokedAt != "" || grant.RefreshExpiresAt < now() {
 			continue
 		}
-		var named []AgentIdentity
-		for _, a := range f.agents {
-			if a.GrantID == grant.ID {
-				named = append(named, a)
-			}
-		}
-		item := map[string]any{"id": grant.ID, "client_name": grant.ClientName, "scope": grant.Scope, "shared": len(named) > 1, "agents": named, "last_used_at": grant.LastUsedAt}
+		identity := f.agents[controllerKey(grant.ID)]
+		item := map[string]any{"id": grant.ID, "client_name": grant.ClientName, "scope": grant.Scope, "shared": false, "agents": []AgentIdentity{identity}, "last_used_at": grant.LastUsedAt}
 		if grant.SessionID != "" {
 			if session, ok := f.sessions[grant.SessionID]; ok {
 				item["session"] = map[string]any{"id": session.ID, "label": session.Label, "lanes": session.Lanes, "status": session.Status, "track": session.Track}
@@ -677,3 +672,16 @@ func sha(value string) string {
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// AccountUses scopes integration history to the requesting tenant.
+func (f *Flow) AccountUses(accountID string) []Use {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []Use{}
+	for _, u := range f.uses {
+		if session, ok := f.sessions[u.SessionID]; ok && session.AccountID == accountID {
+			out = append(out, u)
+		}
+	}
+	return out
+}

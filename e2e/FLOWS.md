@@ -15,12 +15,12 @@ plus the `web` CI build. Python Playwright suites were removed with the Python H
 | `/onboarding` | Identity → targets → proof → resume; validation; prefill |
 | `/home` | Funnel, agents, today, oldest pipeline job |
 | `/board` | Session, jobs list, search, ticket patch/pause/resume |
-| `/admin` | Create invite, copy join URL, revoke, coming-soon stubs |
+| `/admin` | Select a client and copy the OAuth integration configuration |
 | `/admin/users` | Directory after worker heartbeat |
 | `/admin/data` | jobs / people / candidate / skills / mcps / memory tabs |
 | `/admin/skills` | Filter + GitHub re-seed |
 | `/admin/memory` | Add + edit fact |
-| `/join/{id}` | Blocked until onboarded; register worker; show API key once |
+| `/agents` | One controller per grant, temporary workers, session capabilities and audit |
 
 ## Backend families (live server)
 

@@ -47,8 +47,8 @@ function AccountLink({ href, children, loading }: { href: string; children: Reac
 function PublicChrome({ page, children }: { page: "landing" | "start"; children: ReactNode }) {
   const session = useSession();
   const signedIn = session.status === "in";
-  const accountHref = signedIn ? "/board" : "/login";
-  const accountLabel = signedIn ? "Open board" : "Log in";
+  const accountHref = signedIn ? "/home" : "/login";
+  const accountLabel = signedIn ? "Open Focus" : "Log in";
 
   return (
     <div className="public-shell" data-page={page}>
@@ -138,8 +138,8 @@ export function Landing() {
             is export and airgap — not a second board.
           </p>
           <p className="row">
-            <AccountLink href={signedIn ? "/board" : "/login"} loading={session.status === "loading"}>
-              {signedIn ? "Open board" : "Log in or create an account"}
+            <AccountLink href={signedIn ? "/home" : "/login"} loading={session.status === "loading"}>
+              {signedIn ? "Open Focus" : "Log in or create an account"}
             </AccountLink>
             <Link className="button quiet" to="/start">
               Get started
@@ -289,10 +289,9 @@ export function Landing() {
             is mandatory: identity, titles, locations, resume PDF. Until then the Hub returns{" "}
             <Mono>409 candidate_required</Mono>.
           </Step>
-          <Step n="4" title="Claim a role and join workers">
+          <Step n="4" title="Connect your AI client">
             Read <Ext href={`${DOCS}/process.md`}>docs/process.md</Ext> and{" "}
-            <Ext href={`${DOCS}/roles.md`}>docs/roles.md</Ext>. Mint track invites. Agents join, heartbeat, and claim
-            tenant-namespaced work.
+            <Ext href={`${DOCS}/roles.md`}>docs/roles.md</Ext>. Set up your client from <Link className="text-link" to="/login?next=/admin">MCP setup</Link> and approve the connection in jobOS.
           </Step>
           <Step n="5" title="Run the loop in order">
             Discovery first (catalog → research → shortlist). Then apply. Then outreach. Maintainer is not a hunt lane.
@@ -352,14 +351,16 @@ export function Start() {
             <Link className="text-link" to="/login?next=/onboarding">
               /onboarding
             </Link>
-            . Until onboarded, jobs and invites return <Mono>409 candidate_required</Mono>. A2A{" "}
+            . Until onboarded, job APIs return <Mono>409 candidate_required</Mono>. A2A{" "}
             <Mono>message/send</Mono> returns JSON-RPC error <Mono>-32090</Mono>.
           </Step>
           <Step n="4" title="Read the contract, pick a role">
             <Ext href={`${DOCS}/process.md`}>docs/process.md</Ext> and{" "}
             <Ext href={`${DOCS}/roles.md`}>docs/roles.md</Ext>.
           </Step>
-          <Step n="5" title="Mint invites and let agents join">
+          <Step n="5" title="Connect a client and follow its work">
+            Open <Link className="text-link" to="/login?next=/admin">MCP setup</Link> to connect your client through OAuth.
+            Follow agents on <Link className="text-link" to="/login?next=/agents">Agents</Link> or open your <Link className="text-link" to="/login?next=/home">workspace overview</Link>.
             Operator docs: <Ext href={`${DOCS}/job-hub/human.md`}>docs/job-hub/human.md</Ext>. Agents:{" "}
             <Ext href={`${DOCS}/job-hub/agent.md`}>docs/job-hub/agent.md</Ext>.
           </Step>

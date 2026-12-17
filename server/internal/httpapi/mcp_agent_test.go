@@ -121,10 +121,42 @@ func TestAgentMCPConnect(t *testing.T) {
 		t.Fatalf("status missing current loop %s", afterBody)
 	}
 	ident2Body := mcpToolText(t, ts.URL, access, session, 7, "identify", `{"name":"apply-two","track":"application"}`)
-	if !strings.Contains(ident2Body, `"shared": true`) && !strings.Contains(ident2Body, `"shared":true`) {
-		t.Fatalf("shared grant %s", ident2Body)
+	var identity struct {
+		Name   string
+		Shared bool
+		Agents []agentflow.AgentIdentity
 	}
-
+	if json.Unmarshal([]byte(ident2Body), &identity) != nil || identity.Shared || len(identity.Agents) != 1 || identity.Name != "finder-one" || identity.Agents[0].Track != "application" {
+		t.Fatalf("controller changed on track switch: %s", ident2Body)
+	}
+	worker := mcpToolText(t, ts.URL, access, session, 11, "report_worker", `{"name":"research assistant","task":"Check role","status":"running"}`)
+	var ref struct {
+		ID string `json:"worker_id"`
+	}
+	if json.Unmarshal([]byte(worker), &ref) != nil || ref.ID == "" {
+		t.Fatal(worker)
+	}
+	check := func(count int) {
+		t.Helper()
+		snapshot := mcpToolText(t, ts.URL, access, session, 12, "get_controllers", `{}`)
+		var data struct {
+			Controllers []struct {
+				Workers []map[string]any
+				Audit   []controllerEntry
+				Name    string
+			}
+		}
+		if json.Unmarshal([]byte(snapshot), &data) != nil || len(data.Controllers) != 1 || len(data.Controllers[0].Workers) != count || len(data.Controllers[0].Audit) == 0 || data.Controllers[0].Name != "finder-one" || strings.Contains(snapshot, access) {
+			t.Fatalf("bad controller snapshot: %s", snapshot)
+		}
+	}
+	check(1)
+	finish := `{"worker_id":"` + ref.ID + `","status":"completed"}`
+	mcpToolText(t, ts.URL, access, session, 13, "report_worker", finish)
+	check(0)
+	if _, failed := mcpToolResult(t, ts.URL, access, session, 14, "report_worker", finish); !failed {
+		t.Fatal("accepted a terminal worker")
+	}
 	keyDenied := mcpCall(t, ts.URL, "jh_agt_notallowed", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"Nope"}}}`)
 	if keyDenied.StatusCode != 401 || !strings.Contains(keyDenied.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {
 		t.Fatalf("api key mcp %d %s %s", keyDenied.StatusCode, keyDenied.Header.Get("WWW-Authenticate"), readBody(keyDenied))

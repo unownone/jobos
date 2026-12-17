@@ -1,0 +1,372 @@
+.agents-page {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 28px 24px 60px;
+  color: var(--ink);
+}
+.agents-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  align-items: end;
+  padding: 0 0 22px;
+  border-bottom: 1px dashed var(--accent);
+}
+.agents-heading h1 {
+  font:
+    800 clamp(2.4rem, 5vw, 3.5rem) / 0.95 "Big Shoulders Display",
+    sans-serif;
+  margin: 7px 0 12px;
+  color: var(--accent-hot);
+}
+.agents-heading p {
+  color: var(--muted);
+  max-width: 610px;
+  margin: 0;
+}
+.agent-eyebrow {
+  font:
+    600 11px "Red Hat Mono",
+    monospace;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+.agents-heading-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agents-heading-links a,
+.agent-section > a,
+.worker-refs a,
+.loop-line > a {
+  color: var(--accent-hot);
+  font-size: 13px;
+}
+.agents-layout {
+  display: grid;
+  grid-template-columns: minmax(230px, 290px) minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 20px;
+  align-items: start;
+}
+.controller-list {
+  display: grid;
+  gap: 8px;
+}
+.controller-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: 2px;
+  padding: 14px;
+  text-align: left;
+  color: var(--ink);
+  min-height: 88px;
+  cursor: pointer;
+}
+.controller-card:hover,
+.controller-card.selected {
+  border-color: var(--accent);
+  border-left-color: var(--accent);
+}
+.controller-card-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.controller-card strong {
+  font-size: 15px;
+}
+.controller-card > span:not(.controller-card-top) {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 8px;
+}
+.controller-card small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+}
+.status-live,
+.status-idle {
+  font:
+    600 10px "Red Hat Mono",
+    monospace;
+  font-style: normal;
+  border: 1px dashed currentColor;
+  padding: 3px 6px;
+  color: var(--good);
+}
+.status-idle {
+  color: var(--muted);
+}
+.controller-detail,
+.agents-empty {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 20px;
+}
+.detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 15px;
+  border-bottom: 1px dashed var(--line);
+}
+.detail-head h2 {
+  font:
+    700 26px "Big Shoulders Display",
+    sans-serif;
+  margin: 4px 0 0;
+}
+.agent-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.agent-stats div {
+  min-width: 0;
+}
+.agent-stats small,
+.agent-stats strong {
+  display: block;
+}
+.agent-stats small,
+.worker-row small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.agent-stats strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.agent-section {
+  padding: 16px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.agent-section:last-child {
+  border: 0;
+}
+.agent-section h3 {
+  font:
+    600 15px "Red Hat Text",
+    sans-serif;
+  margin: 0 0 12px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.agent-section h3 span {
+  font:
+    12px "Red Hat Mono",
+    monospace;
+  color: var(--accent);
+}
+.agent-muted {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.worker-list {
+  display: grid;
+}
+.worker-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(100px, 0.5fr);
+  gap: 14px;
+  align-items: center;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+.worker-row strong {
+  font-size: 14px;
+}
+.worker-row p {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 3px 0 0;
+}
+.worker-row > div:nth-child(2) {
+  display: grid;
+  gap: 5px;
+}
+.worker-refs {
+  display: grid;
+  gap: 4px;
+  font:
+    11px "Red Hat Mono",
+    monospace;
+  color: var(--muted);
+}
+.agent-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.agent-line {
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  font-size: 13px;
+}
+.loop-line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+}
+.loop-line p {
+  grid-column: 1/-1;
+  color: var(--muted);
+  margin: 0;
+}
+.loop-line > a {
+  grid-column: 1/-1;
+}
+.agent-section pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 12px;
+  color: var(--muted);
+  font:
+    12px/1.5 "Red Hat Mono",
+    monospace;
+  margin: 0;
+}
+.audit-list {
+  display: grid;
+}
+.audit-list > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.8fr) minmax(100px, 1fr) auto;
+  gap: 5px 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.audit-list time,
+.audit-list small {
+  color: var(--muted);
+}
+.audit-list small {
+  grid-column: 1/-1;
+}
+.agents-empty {
+  color: var(--muted);
+  margin-top: 18px;
+}
+.agents-prompt {
+  margin: 0;
+}
+.agents-error {
+  margin: 16px 0;
+  color: var(--bad);
+  border: 1px dashed var(--bad);
+  padding: 12px;
+}
+.agent-snapshot {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  flex-wrap: wrap;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  padding: 13px 16px;
+  color: var(--ink);
+}
+.agent-snapshot > div {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 8px;
+  align-items: center;
+}
+.agent-snapshot > div strong {
+  font:
+    700 20px "Red Hat Mono",
+    monospace;
+  color: var(--accent-hot);
+  grid-row: span 2;
+}
+.agent-snapshot > div span:last-child {
+  font-size: 11px;
+  color: var(--muted);
+}
+.agent-snapshot > a {
+  margin-left: auto;
+  color: var(--accent-hot);
+}
+.agent-snapshot small {
+  color: var(--bad);
+}
+@media (max-width: 760px) {
+  .agents-page {
+    padding: 20px 14px 50px;
+  }
+  .agents-heading {
+    display: block;
+  }
+  .agents-heading-links {
+    margin-top: 16px;
+  }
+  .agents-layout {
+    grid-template-columns: 1fr;
+  }
+  .controller-list {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  }
+  .agent-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .worker-row {
+    grid-template-columns: 1fr auto;
+  }
+  .worker-refs {
+    grid-column: 1/-1;
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .agent-columns {
+    grid-template-columns: 1fr;
+  }
+  .audit-list > div {
+    grid-template-columns: 1fr auto;
+  }
+  .audit-list time {
+    grid-column: 1/-1;
+  }
+}
+
+.agent-capabilities {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.agent-capabilities span {
+  padding: 0.5rem 0.75rem;
+  background: var(--panel);
+  font-size: 0.85rem;
+  text-transform: capitalize;
+}
+.audit-list small a {
+  color: var(--accent-hot);
+}
+.controller-detail,
+.controller-list,
+.controller-card {
+  min-width: 0;
+}
+.agent-snapshot {
+  margin-top: 1rem;
+}

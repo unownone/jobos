@@ -40,7 +40,7 @@ const JOB = {
 
 function setupBoard() {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={["/board?pipeline"]}>
       <Board me={{ actor: "ada", role: "admin" }} />
     </MemoryRouter>,
   );
@@ -271,51 +271,15 @@ describe("board pending", () => {
     expect(fetchApi.mock.calls.some((call) => call[0] === `/api/jobs/${JOB.id}/pause` && call[1]?.method === "POST")).toBe(true);
   });
 
-  it("lists working agents and omits the shared token blob", async () => {
-    fetchApi.mockImplementation((path, init) => {
-      if (path === "/api/candidate/status") return Promise.resolve(CANDIDATE_STATUS);
-      if (path === "/api/metrics") {
-        return Promise.resolve({
-          jobs: { total: 1, stopped: 0, by_status: { discovered: 1 } },
-          agents: {
-            connections: 1,
-            working: 1,
-            grants: [{
-              id: "g1",
-              name: "finder-one",
-              live: true,
-              shared: true,
-              agents: [{ name: "finder-one", track: "discovery", working: true }],
-              session: { track: "discovery", lanes: ["find"], loop: { id: "loop_1", lane: "find", status: "running", note: "searching Indeed", job_ids: ["j1"] } },
-            }],
-          },
-        });
-      }
-      if (path === "/api/dashboard") {
-        return Promise.resolve({
-          connections: 1,
-          working: 1,
-          grants: [{
-            id: "g1",
-            name: "finder-one",
-            live: true,
-            shared: true,
-            agents: [{ name: "finder-one", track: "discovery", working: true }],
-            session: { track: "discovery", lanes: ["find"], loop: { id: "loop_1", lane: "find", status: "running", note: "searching Indeed", job_ids: ["j1"] } },
-          }],
-        });
-      }
-      if (typeof path === "string" && (path === "/api/jobs" || path.startsWith("/api/jobs?")) && (!init || !init.method)) {
-        return Promise.resolve({ jobs: [JOB] });
-      }
-      return Promise.resolve({});
-    });
+  it("keeps pipeline controls for human users", async () => {
     setupBoard();
-    await screen.findByText("finder-one");
-    expect(screen.queryByText("Shared token")).toBeNull();
-    expect(screen.getByText("Working now")).toBeInTheDocument();
-    expect(screen.getByText("find · running")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Acme · Engineer" })).toBeInTheDocument();
+    await waitFor(() => expect(jobLoads).toHaveLength(1));
+    jobLoads[0].resolve({ jobs: [] });
+    expect(await screen.findByText("No jobs on the board yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Discovery & pipeline" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    expect(screen.queryByRole("heading", { name: "Working now" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Create MCP invite" })).toBeNull();
   });
 });
 
@@ -367,12 +331,12 @@ describe("loops page", () => {
   it("opens the loop editor as a Hub page", async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/admin/loops"]}>
         <Loops me={{ actor: "ada", role: "admin" }} />
       </MemoryRouter>,
     );
     expect(screen.getByTestId("loop-editor")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Knowledge base" })).toHaveAttribute("href", "/admin/skills");
+    expect(within(screen.getByRole("navigation", { name: "Agents workspace" })).getByRole("link", { name: "Skills" })).toHaveAttribute("href", "/admin/skills");
     expect(screen.getByRole("link", { name: "Loops" })).toHaveAttribute("href", "/admin/loops");
     expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
     await screen.findByTestId("loop-graph");
@@ -399,7 +363,7 @@ describe("loops page", () => {
 
   it("zooms the canvas when two pointers pinch apart", async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/admin/loops"]}>
         <Loops me={{ actor: "ada", role: "admin" }} />
       </MemoryRouter>,
     );
@@ -420,7 +384,7 @@ describe("loops page", () => {
   it("saves only the selected lane", async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/admin/loops"]}>
         <Loops me={{ actor: "ada", role: "admin" }} />
       </MemoryRouter>,
     );
@@ -451,7 +415,7 @@ describe("loops page", () => {
   it("keeps loop saves off for a non-admin", async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/admin/loops"]}>
         <Loops me={{ actor: "ada", role: "discovery" }} />
       </MemoryRouter>,
     );

@@ -16,8 +16,6 @@ type MCPClientSnippet struct {
 	Instruction string `json:"instruction"`
 }
 
-const mcpInvitePrompt = "Use the jobOS MCP at %s/mcp. Sign in if asked. Name yourself and pick your own track. When a skill is picked up, lock the brief from the profile and memory: how many, type, countries, time, counts, and values. Then do the work."
-
 // BuildMCPClientSnippets returns Cursor / Claude / Grok / Codex paste blocks for a Hub MCP URL.
 // Auth is OAuth; do not embed API keys.
 func BuildMCPClientSnippets(origin string) []MCPClientSnippet {
@@ -51,11 +49,6 @@ func BuildMCPClientSnippets(origin string) []MCPClientSnippet {
 			Instruction: "Codex CLI: merge into ~/.codex/config.toml. " + authNote,
 		},
 	}
-}
-
-func MCPInvitePrompt(origin string) string {
-	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
-	return fmt.Sprintf(mcpInvitePrompt, origin)
 }
 
 func mustPrettyJSON(v any) string {
