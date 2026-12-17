@@ -250,7 +250,7 @@ func (s *Server) toolGetResume(c *gin.Context, grant agentflow.Grant, args map[s
 	if err != nil {
 		return gin.H{"present": false}, nil
 	}
-	info := resumeMetadata(obj)
+	info := resumeMetadata(obj, s.publicURL(c))
 	if _, ok := info["prosume_url"]; ok {
 		info["review_url"] = strings.TrimRight(s.publicURL(c), "/") + "/onboarding#step4"
 	}

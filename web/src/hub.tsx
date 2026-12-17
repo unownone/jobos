@@ -1061,8 +1061,8 @@ export function Onboarding({ me }: { me: SessionMe }) {
               try { await openReview(url, resume.filename); }
               catch (err) { setError(errMessage(err)); }
             })}>{busy.pending("scan") ? "Opening Pro-sume…" : "✦ Scan in Pro-sume ↗"}</button>
-            <p>Get your JevScore, ATS feedback and suggestions.</p>
-            <small className="muted">Scanning shares this PDF with Pro-sume, which saves the extracted text for review.</small>
+            <p>Get your JevScore and see where to improve.</p>
+            <small className="muted">Pro-sume opens in a new tab and saves the text extracted from this PDF.</small>
           </div>}
         </section>
       );
@@ -1133,6 +1133,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
                   </PendingButton>
                 </div>
               ) : null}
+              {resumeBlock()}
               <div className="profile-sections">
                 {PROFILE_GROUPS.map((group) => (
                   <section key={group.title} className="profile-section" aria-label={group.title}>
@@ -1141,7 +1142,6 @@ export function Onboarding({ me }: { me: SessionMe }) {
                   </section>
                 ))}
               </div>
-              {resumeBlock()}
             </>
           ) : (
             <>

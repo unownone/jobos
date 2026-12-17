@@ -331,3 +331,11 @@ func submitConsent(t *testing.T, fix consentFix, decision, csrf string) *http.Re
 	}
 	return res
 }
+
+func TestConsentEscapesClient(t *testing.T) {
+	var page strings.Builder
+	err := consentPage.Execute(&page, gin.H{"Name": "<script>bad()</script>", "Host": "example.org", "Warn": true})
+	if err != nil || strings.Contains(page.String(), "<script>") || !strings.Contains(page.String(), "impersonate") {
+		t.Fatalf("unsafe consent page or missing warning: %v", err)
+	}
+}

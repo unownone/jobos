@@ -1001,10 +1001,14 @@ func resumeName(name string) string {
 	return name
 }
 
-func resumeMetadata(obj blob.Object) gin.H {
+func resumeMetadata(obj blob.Object, origin string) gin.H {
 	name, _ := url.PathUnescape(obj.Filename)
 	info := gin.H{"present": true, "filename": resumeName(name), "bytes": len(obj.Content), "uploaded_at": obj.UpdatedAt, "content_type": "application/pdf"}
-	u, err := url.Parse(strings.TrimSpace(os.Getenv("PROSUME_URL")))
+	site, configured := os.LookupEnv("PROSUME_URL")
+	if !configured && strings.TrimRight(origin, "/") == "https://jobs.ikr.one" {
+		site = "https://resume.ikr.one"
+	}
+	u, err := url.Parse(strings.TrimSpace(site))
 	if err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
 		info["prosume_url"] = u.Scheme + "://" + u.Host + "/review"
 	}
@@ -1027,7 +1031,7 @@ func (s *Server) getResume(c *gin.Context) {
 		fail(c, 404, "resume not found")
 		return
 	}
-	info := resumeMetadata(obj)
+	info := resumeMetadata(obj, s.publicURL(c))
 	if c.Query("metadata") == "1" {
 		c.JSON(200, info)
 		return

@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -110,6 +113,11 @@ func (s *Server) oauthRegister(c *gin.Context) {
 	c.JSON(http.StatusCreated, out)
 }
 
+//go:embed oauth_consent.html
+var consentHTML string
+
+var consentPage = template.Must(template.New("consent").Parse(consentHTML))
+
 func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 	p, err := s.authenticate(c)
 	if err != nil {
@@ -161,28 +169,18 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 	if src := cspFormSource(redirectURI); src != "" {
 		c.Header("Content-Security-Policy", s.contentSecurityPolicy(c, src))
 	}
-	host := redirectHost(redirectURI)
-	warn := ""
-	if agentflow.ImpersonatesClient(client.Name) {
-		warn = "<p><strong>This name is not verified and may be impersonating a known app.</strong></p>"
+	var page bytes.Buffer
+	err = consentPage.Execute(&page, gin.H{
+		"Name": client.Name, "Host": redirectHost(redirectURI), "Warn": agentflow.ImpersonatesClient(client.Name),
+		"CSRF": csrf, "ID": c.Query("client_id"), "Redirect": redirectURI,
+		"Challenge": c.Query("code_challenge"), "State": c.Query("state"), "Scope": scope,
+	})
+	if err != nil {
+		oauthFail(c, http.StatusInternalServerError, "server_error", "Unable to render consent")
+		return
 	}
-	page := "<!doctype html><title>Connect agent</title><h1>Connect an unverified app</h1>" +
-		"<p>jobOS has not verified this client.</p>" +
-		warn +
-		"<p>Name: " + htmlEscape(client.Name) + "</p>" +
-		"<p>Redirect host: <strong>" + htmlEscape(host) + "</strong></p>" +
-		"<p>Scope: <strong>" + htmlEscape(scope) + "</strong> — read and write this jobOS workspace.</p>" +
-		"<form method=\"post\" action=\"/oauth/authorize\">" +
-		"<input type=\"hidden\" name=\"_csrf\" value=\"" + htmlEscape(csrf) + "\">" +
-		"<input type=\"hidden\" name=\"client_id\" value=\"" + htmlEscape(c.Query("client_id")) + "\">" +
-		"<input type=\"hidden\" name=\"redirect_uri\" value=\"" + htmlEscape(redirectURI) + "\">" +
-		"<input type=\"hidden\" name=\"code_challenge\" value=\"" + htmlEscape(c.Query("code_challenge")) + "\">" +
-		"<input type=\"hidden\" name=\"code_challenge_method\" value=\"S256\">" +
-		"<input type=\"hidden\" name=\"state\" value=\"" + htmlEscape(c.Query("state")) + "\">" +
-		"<input type=\"hidden\" name=\"scope\" value=\"" + htmlEscape(scope) + "\">" +
-		"<button name=\"decision\" value=\"approve\">Approve</button>" +
-		"<button name=\"decision\" value=\"deny\">Deny</button></form>"
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(page))
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "text/html; charset=utf-8", page.Bytes())
 }
 
 func normalizeOAuthScope(raw string) (string, string) {

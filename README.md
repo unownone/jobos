@@ -278,7 +278,8 @@ License: [MIT](LICENSE). Made by [unownone](https://github.com/unownone). Source
 ### Resume review in Pro-sume
 
 In **User data**, view or download the saved PDF. Admins can replace it.
-To enable **Scan in Pro-sume**, first build Pro-sume with
+The hosted Hub at `https://jobs.ikr.one` defaults to `https://resume.ikr.one` when `PROSUME_URL` is unset. An explicitly empty setting disables it.
+For other deployments, to enable **Scan in Pro-sume**, first build Pro-sume with
 `VITE_JOBOS_ORIGINS=https://jobs.example.org` set to your exact JobOS browser origin.
 Then set `PROSUME_URL=https://review.example.org` on the Hub and restart it.
 Use the final HTTPS origins without redirects. HTTP is supported for localhost
