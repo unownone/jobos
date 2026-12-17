@@ -20,3 +20,12 @@ agent-transcripts
 .claude
 .agents
 *.db
+*.pem
+*.key
+*wif*.json
+*credentials*.json
+service-account*.json
+opencode.json
+.github
+web/node_modules
+web/dist
