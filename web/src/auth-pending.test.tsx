@@ -50,6 +50,7 @@ describe("auth pending", () => {
     const gate = deferred<unknown>();
     fetchApi.mockImplementation((path) => {
       if (path === "/api/auth/logout") return gate.promise;
+      if (path === "/api/focus") return Promise.resolve({ jobs: [], first: 10, next: 5 });
       if (path === "/api/candidate") return Promise.resolve({ yaml: "name: Ada Lovelace\n" });
       return Promise.resolve({});
     });
@@ -159,7 +160,7 @@ it("offers Google first and links an existing account only after explicit consen
   session.mockReturnValue({status:"out",me:null});
   render(<MemoryRouter><Routes>
     <Route path="/" element={<Login />} />
-    <Route path="/board" element={<p>My board</p>} />
+    <Route path="/home" element={<p>My focus</p>} />
   </Routes></MemoryRouter>);
   const button = await screen.findByRole("button",{name:"Continue with Google"});
   await waitFor(() => expect(button).toBeEnabled());
@@ -170,7 +171,7 @@ it("offers Google first and links an existing account only after explicit consen
   await user.type(screen.getByLabelText("Username or email"),"ada");
   await user.type(screen.getByLabelText("Password"),"secret");
   await user.click(screen.getByText("Link with Google"));
-  await screen.findByText("My board");
+  await screen.findByText("My focus");
   expect(fetchApi).toHaveBeenCalledWith("/api/auth/firebase", {
     method:"POST",body:JSON.stringify({action:"link",idToken:"verified",username:"ada",password:"secret"}),
   });
@@ -223,7 +224,7 @@ it("routes a returning user with an incomplete profile to onboarding", async () 
 it("describes agent consent and only accepts local destinations", async () => {
   const {signInDestination} = await import("./SignIn");
   for (const path of ["//other.example", "/\\other.example","https://other.example","/..//other.example"]) {
-    expect(signInDestination(path)).toBe("/board");
+    expect(signInDestination(path)).toBe("/home");
   }
   const target = "/oauth/authorize?client_id=example&state=123";
   expect(signInDestination(target)).toBe(target);

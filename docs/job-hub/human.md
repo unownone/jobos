@@ -1,6 +1,6 @@
 # jobOS Hub — operator (human)
 
-You run the Hub. Agents do not clone this hunt repo. They join a **track**, fetch a skill pack, heartbeat, and pull work. Share the join URL plus: curl `$HUB_URL/llms.txt` and `$HUB_URL/agents.txt` (not a browser).
+You run the Hub. Agents do not clone this hunt repo. They connect through MCP, load skills, and pull work. Share the MCP server URL from `/admin` and have the agent read the protocol: curl `$HUB_URL/llms.txt` and `$HUB_URL/agents.txt` (not a browser).
 
 **Always use registry skills/MCPs.** Tell agents: if they use something outside, they must register it and add a memory fact. You (maintainer) still own `skill.record` proctor.
 
@@ -8,9 +8,9 @@ You run the Hub. Agents do not clone this hunt repo. They join a **track**, fetc
 
 Hub seeds GitHub `skills/` + `skills/starters/` into the **skill** registry and `skills/lists/` + `mcp/mcp.example.json` into the **MCP** registry on boot, first start, migrate, and pack rebuild. Agents use `GET /api/registry/skills` and `GET /api/registry/mcps`, not git. Admin/maintainer UI: `/admin/skills`. Do not paste API keys into skill bodies or recordings. Candidate `/onboarding` is still mandatory first.
 
-Companion: [agent.md](agent.md) (curl + join). Spec: [02-architecture.md](02-architecture.md). Live process: [`board/README.md`](../../board/README.md).
+Companion: [agent.md](agent.md) (MCP and HTTP reference). Spec: [02-architecture.md](02-architecture.md). Live process: [`board/README.md`](../../board/README.md).
 
-This workspace has **no** live `profiles/candidate.yaml` until you finish Hub **`/onboarding`**. Copying the example file as if it were real is rejected. **Do not invent a candidate.** Until `GET /health` shows `candidate_onboarded: true`, invites, jobs, queues, messages, and A2A sends return `409 candidate_required`.
+This workspace has **no** live `profiles/candidate.yaml` until you finish Hub **`/onboarding`**. Copying the example file as if it were real is rejected. **Do not invent a candidate.** Until `GET /health` shows `candidate_onboarded: true`, jobs, queues, messages, and A2A sends return `409 candidate_required`.
 
 Install and hosting: **[`docs/install.md`](../install.md)** (Docker, Compose plain/Traefik, `docker run`, uv, TLS, backups). A2A: [`a2a.md`](a2a.md).
 
@@ -33,9 +33,9 @@ docker compose up -d --build
 # SPA http://127.0.0.1:8080  API http://127.0.0.1:8081
 ```
 
-Full hosting: [`docs/install.md`](../install.md). **After signup, open `/onboarding` before minting invites.**
+Full hosting: [`docs/install.md`](../install.md). **After signup, open `/onboarding` before starting agent work.**
 
-`HUB_PUBLIC_HOST=12.234.244.34:343` becomes `http://12.234.244.34:343` on invite URLs. `:443` becomes `https://`. A full `HUB_PUBLIC_URL` still wins.
+`HUB_PUBLIC_HOST=12.234.244.34:343` becomes `http://12.234.244.34:343` in the MCP server URL. `:443` becomes `https://`. A full `HUB_PUBLIC_URL` still wins.
 
 `scripts/hub_deploy.sh` starts the Go API and serves the React SPA on `BOARD_HOST`/`BOARD_PORT` (default `0.0.0.0:8787`). Compose runs those as two containers.
 
@@ -74,43 +74,20 @@ This is the first operator action after admin signup. The Hub does not proceed w
 - Admin may `GET /api/candidate` for the YAML. 404 if still missing.
 - The example identity `Ada Example` / `ada@example.com` is rejected.
 
-`HUB_DATA_KEY` in `.env.example` is unused until encrypted connector blobs exist. Do not put Gmail/Indeed secrets in ledger YAML or in invite URLs.
+`HUB_DATA_KEY` in `.env.example` is unused until encrypted connector blobs exist. Do not put Gmail/Indeed secrets in ledger YAML or client configuration.
 
-## Mint an MCP invite
+## Connect an AI client
 
-Tracks (API names): `discovery` | `application` | `outreach` | `maintenance`.
+Open `/admin`, choose your client, and use the published `/mcp` URL. The client starts OAuth. Sign in to jobOS and approve access when prompted.
 
-Process aliases the Hub accepts on input: `apply` → `application`, `maintainer` → `maintenance`. Job YAML still uses `owners.apply`. **Maintenance is not discovery.**
+Use `/agents` to watch controllers, temporary workers, and loops. Use `/home` for a workspace overview.
 
-In the UI: `/admin/invites` (same admin HTML). Or:
-
-```bash
-export HUB_URL="${HUB_URL:-http://127.0.0.1:8080}"
-# Cookie session from the browser is easier. From curl, use an admin Bearer after you have one,
-# or stay on the Invites page so you never put the key in a committed file.
-
-curl -sS -X POST "$HUB_URL/api/invites" \
-  -H "Authorization: Bearer $HUB_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{}'
-```
-
-The Invites page copies a short prompt: use `{HUB_PUBLIC_URL}/mcp`, sign in if asked, name yourself, pick a track. Client snippets are URL-only (OAuth). One signed-in admin connects every agent; agents choose and switch tracks. The board shows live MCP connections, working agents, and a shared-token line when two names use one grant.
-
-Response:
-
-- `prompt` — paste this into the AI
-- `mcp_url` / `mcp_clients` — URL-only configs
-- `join_url` / `token` / `secret` — HTTP join fallback only (`jh_inv_{id}.{secret}` on `/api/auth/join`)
-
-`GET /api/invites` lists invites **without** secrets. `POST /api/invites/{id}/revoke` → later joins 403. Expired or exhausted invites → 410.
-
-Do not put invite secrets in git. Do not paste Hub API keys into MCP.
+Call `identify` once for the controller. Temporary workers use `report_worker` and never call `identify`. Start each worker with `status: running`, `name`, `task`, and optional `job_id` and `loop_id`. Save the returned `worker_id` and use it to report `running` again before 30 minutes elapse or to finish with `completed`, `failed`, or `cancelled`. Use `get_controllers` to inspect controllers, workers, and loops.
 
 ## Directory and presence
 
-- Board UI: `/` (Connect with a key, or admin cookie). Presence rail uses `GET /api/presence` when allowed.
-- Human directory: `/admin/users` and `GET /api/users` (admin). Columns include model, harness, bed, track, last active, current task. **API keys never appear.**
+- Workspace overview: `/home`. Job board: `/board`. Presence rail uses `GET /api/presence` when allowed.
+- Controller directory: `/agents`. Legacy HTTP directory: `GET /api/users` (admin). Columns include model, harness, bed, track, last active, current task. **API keys never appear.**
 - `GET /api/presence`: admin + maintenance see everyone; **track owners** see their own track; **agents cannot list the directory** (403). Anyone authenticated may `POST /api/presence/heartbeat`.
 
 Heartbeat: **any authenticated Hub action** refreshes presence. Agents may still `POST /api/presence/heartbeat` (optional). Server marks **stale after 5 minutes**. Directory shows **Last active** as a relative time. Each explicit heartbeat (and each queue claim) includes a compact **memory** card: that worker's private pod, the track's shared pod, and common. Inspector UI: `/admin/memory`. Protocol: [`memory.md`](memory.md). Do not treat memory as a second job list.
@@ -162,20 +139,20 @@ Candidate `/onboarding` is still mandatory first. Registry seed does not invent 
 
 ## Compat tokens
 
-`BOARD_TOKEN_*` + `X-Role` / `X-Token` still work for job APIs. `GET /api/whoami` sets `compat_deprecated: true` and tells agents to use Bearer owner/agent keys. Prefer Hub invites for new agents.
+`BOARD_TOKEN_*` + `X-Role` / `X-Token` still work for job APIs. `GET /api/whoami` sets `compat_deprecated: true` and tells agents to use Bearer owner/agent keys. Use MCP with OAuth for new controllers.
 
 ## UI map
 
 | Path | Who |
 | --- | --- |
-| `/` | Board (jobs) |
+| `/home` | Workspace overview |
+| `/board` | Job board |
 | `/login` | Admin login |
-| `/admin` `/admin/invites` | Admin home / invites |
+| `/admin` | MCP connection guide |
 | `/admin/skills` | Admin / maintenance: registry + proctor |
 | `/admin/memory` | Session: memory pods; solidify track/common facts |
 | `/admin/signup` | First admin |
-| `/admin/users` | Directory |
-| `/join/{invite_id}?s=` | Agent join page |
+| `/agents` | Controllers and workers |
 | `/health` `/ready` | Public |
 
 ## Shipped vs spec (do not “fix” in docs)
@@ -183,7 +160,6 @@ Candidate `/onboarding` is still mandatory first. Registry seed does not invent 
 Documented from live `board/` routes on the Hub API branch:
 
 - No `POST /api/auth/bootstrap/rotate`. Bootstrap is first-admin only, then wiped.
-- Join URL is `/join/{id}?s=` plus `GET /api/join/{id}?s=`. Invite compact token `jh_inv_{id}.{secret}` works on join only.
 - `GET /api/presence` is admin/maintenance/owners — **not agents**. Heartbeat is any authenticated user.
 Only human approval through POST /api/jobs/:id/authorize creates apply.ready or outreach.ready work. Claim the approved item and consume take_action_permit immediately before execution.
 - `skill.record`: any track may push; only maintenance/admin claim, proctor, and promote.
@@ -192,7 +168,7 @@ Only human approval through POST /api/jobs/:id/authorize creates apply.ready or 
 - `HUB_DATA_KEY` / connector blob APIs are not shipped. `connectors_needed` is names only.
 - Compat `X-Role` + `X-Token` still works; whoami sets `compat_deprecated`.
 - Cookie writes need `X-CSRF`. Bearer `$HUB_KEY` does not.
-- Extra vs spec table: `GET /api/agents`, `PUT /api/candidate` + resume, `GET /api/candidate` (admin YAML), `GET /admin/users`.
+- Extra vs spec table: `GET /api/agents`, `PUT /api/candidate` + resume, `GET /api/candidate` (admin YAML).
 
 ## If Hub is down
 

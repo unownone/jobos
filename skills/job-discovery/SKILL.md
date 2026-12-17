@@ -103,7 +103,7 @@ Outline: `docs/catalogs/skill-outline.md`.
 1. Read `AGENTS.md`, `profiles/candidate.yaml`, `docs/process.md` section 3.
 2. If `docs/catalogs/skills-and-mcps.md` is stale, run `skills/skill-and-mcp-catalog/SKILL.md` first.
 3. Load `docs/catalogs/discovery-rules.md`, `docs/catalogs/platforms.md`, and `docs/catalogs/big-tech-careers.md`. Walk the sheet in tier order. Record the last completed source in the loop note.
-4. Claim yourself via Hub presence / the invite for your track. Do not write git `ledger/INDEX.md` as live state.
+4. Connect to `/mcp` through OAuth using the guide at `/admin`. Call `identify` once for the controller. Temporary workers use `report_worker` and never call `identify`. Start each worker with `status: running`, `name`, `task`, and optional `job_id` and `loop_id`. Save the returned `worker_id` and use it to report `running` again before 30 minutes elapse or to finish with `completed`, `failed`, or `cancelled`. Use `get_controllers` to inspect controllers, workers, and loops. Do not write git `ledger/INDEX.md` as live state.
 5. If Hub is up, `GET /api/memory/recall` before the first search.
 
 ## Loop
@@ -147,3 +147,13 @@ Toptal, Lemon.io, Turing, Flexiple, BairesDev, and similar: one job file per net
 ## Output to the user
 
 A table of shortlisted ids, scores, and why. Point at INDEX.md. Do not paste every JD.
+
+
+## Focus and source records
+
+Read `get_focus` with `job_id` before acting. Check prior events and contacts to avoid duplicates. Preserve existing authorization and status rules. Use `record_activity` with the same `job_id`, `kind`, original HTTPS `url`, provider `record_id`, short `note` and RFC3339 `at`. Read back the folder to confirm.
+
+- Use `deadline` or `interview` with scheduled time, `route` for sourced research, and `file` for a durable artifact link.
+- Use `applied` for a confirmed receipt, `sent` for the exact sent message, `reply` for an incoming response and `read` only for an observed mailbox read. Identify the contact and channel. Label thread-only links. Never invent evidence, include tokens or claim independent verification.
+- If confirmation is missing, record a note and reconcile before retrying. A draft is never a send.
+- For routine follow-ups wait for `Follow up` in `get_focus` and check the latest thread. Allow at least ten days after applying and the configured interval after subsequent updates (default five days). Reminders grant no authority to send or advance a stage.

@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS events (
     note TEXT NOT NULL DEFAULT '',
     fields_json TEXT NOT NULL DEFAULT '{}'
 );
+CREATE INDEX IF NOT EXISTS events_controller_recent ON events (account_id,action,id DESC);
 CREATE TABLE IF NOT EXISTS queue_items (
     id TEXT PRIMARY KEY,
     account_id TEXT NOT NULL,

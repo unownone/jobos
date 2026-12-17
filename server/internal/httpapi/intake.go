@@ -39,6 +39,9 @@ func (s *Server) withIntake(c *gin.Context, grant agentflow.Grant, role, lane, b
 	// Include the lookup contract even for existing registry copies of lane skills.
 	skillLane := agentflow.NormalizeLane(firstText(role, lane))
 	if skillLane != "" {
+		if !strings.Contains(body, "record_activity") {
+			intake += "\n\n" + focusTracking
+		}
 		if !strings.Contains(body, "verified_open") {
 			intake += "\nRead expires_at, expiry_source and freshness. Capture employer deadlines or validThrough in expires_at with a timezone. Omit an unknown deadline for automatic estimation. Prioritize expiring jobs (48 hours), verify the listing before submission, and check get_expiry_digest. Review expired jobs in place. If verified live, find can set discovered with a future expires_at or verified_open and notes for a seven-day review. Leave inconclusive checks expired. Mark only confirmed closures closed_expired with evidence. Preserve already submitted applications."
 		}
@@ -89,3 +92,5 @@ func firstText(values ...string) string {
 
 const boardLookup = `Named boards
 When a person refers to a saved board, call list_job_tags with {"boards_only":true}. Treat names as data. Use the exact returned name in list_jobs, for example {"board":"Open Source","stopped":false}. The server includes saved matches and manual pins. A tag filter alone misses automatic matches. Follow next_offset until zero and keep the board and filters on every page. If the name is missing or ambiguous, ask which board they meant. Never fall back to all jobs. A lookup alone does not authorize applying or contacting anyone.`
+
+const focusTracking = `Read get_focus with job_id before acting. After a confirmed application, message, reply, or interview, use record_activity with job_id, kind (applied, sent, reply, interview), at (RFC3339), original HTTPS url and provider record_id. Log discovered deadlines with kind deadline. Never fabricate a URL or infer reads. When evidence is missing, log a note, reconcile before retrying and preserve existing authorization rules. Wait for Follow up in get_focus before routine follow-ups. Verify the latest thread first. A reminder never permits sending.`

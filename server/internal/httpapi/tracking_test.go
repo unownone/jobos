@@ -193,7 +193,7 @@ func TestBoardCatalog(t *testing.T) {
 	for _, tool := range tools {
 		names[tool["name"]] = true
 	}
-	if !names["get_resume"] || !names["put_resume"] || !names["manage_board"] || !names["read_skill"] || !names["update_job"] || !names["list_people"] || names["vacuum"] {
+	if !names["get_controllers"] || !names["report_worker"] || !names["get_focus"] || !names["record_activity"] || !names["get_resume"] || !names["put_resume"] || !names["manage_board"] || !names["read_skill"] || !names["update_job"] || !names["list_people"] || names["vacuum"] {
 		t.Fatal(names)
 	}
 }
@@ -213,6 +213,14 @@ func runMCPBoardWrites(t *testing.T, base, access, session string) {
 		}
 	}
 	call("create_job", `{"id":"three","company":"Cedar","title":"Designer"}`)
+	reject("record_activity", `{"job_id":"three","kind":"sent"}`)
+	reject("record_activity", `{"job_id":"three","kind":"draft","note":"premature"}`)
+	reject("record_activity", `{"kind":"timing","first":9,"next":5}`)
+	reject("record_activity", `{"job_id":"three","kind":"sent","url":"javascript:alert(1)"}`)
+	call("record_activity", `{"job_id":"three","kind":"route","url":"https://example.org/role","record_id":"ref-3"}`)
+	if got := call("get_focus", `{"job_id":"three"}`); !strings.Contains(got, "https://example.org/role") || !strings.Contains(got, "ref-3") {
+		t.Fatal(got)
+	}
 	call("define_job_tag", `{"name":"pay_unconfirmed","value_type":"boolean"}`)
 	for _, value := range []string{"true", "false", "null"} {
 		call("set_job_tags", `{"lane":"find","id":"three","tags":[{"name":"pay_unconfirmed","value_type":"boolean","value":`+value+`}]}`)

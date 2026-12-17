@@ -128,6 +128,10 @@ button.quiet { background: transparent; color: var(--ink); border: 1px solid var
 .accent { color: var(--accent); }
 nav { display: flex; gap: 0.85rem; flex-wrap: wrap; align-items: center; }
 nav a, .nav-login { text-decoration: none; color: var(--muted); min-height: 2.75rem; display: inline-flex; align-items: center; }
+.workspace-nav {
+  border-bottom: 1px solid var(--line);
+  gap: 0 1.25rem;
+}
 nav a:hover, .nav-login:hover { color: var(--ink); }
 nav a.nav-active {
   color: var(--ink);
@@ -273,7 +277,6 @@ td, th { text-align: left; padding: 0.45rem 0.3rem; border-bottom: 1px solid var
   color: var(--accent);
   font-weight: 600;
 }
-.invite-share { display: grid; gap: 0.65rem; }
 .mcp-client-blocks { display: grid; gap: 0.5rem; }
 .mcp-client-blocks .tabs { gap: 0.35rem; }
 textarea.mcp-config {
@@ -282,9 +285,6 @@ textarea.mcp-config {
   font-size: 0.82rem;
   line-height: 1.4;
 }
-.invite-fallback { margin-top: 0.35rem; color: var(--muted); font-size: 0.85rem; }
-.invite-fallback summary { cursor: pointer; font-weight: 600; }
-.invite-fallback .mono { word-break: break-all; }
 .board-head {
   display: flex;
   justify-content: space-between;

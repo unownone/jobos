@@ -15,7 +15,7 @@ func annotateTools(tools []gin.H) []gin.H {
 			name == "whoami" || name == "meta" || name == "evaluate_lane" || name == "ask_session_lanes" || name == "route_ask" ||
 			name == "candidate_status" || name == "onboarding" || name == "recall_memory" || name == "dashboard" || name == "hygiene" || name == "a2a_directory" ||
 			name == "normalize_hit" || name == "preview_board_assignment"
-		destructive := strings.HasPrefix(name, "delete_") || name == "revoke_invite" || name == "disable_agent" ||
+		destructive := strings.HasPrefix(name, "delete_") || name == "disable_agent" ||
 			name == "vacuum" || name == "decline_recording" || name == "stop_job"
 		tool["annotations"] = gin.H{
 			"readOnlyHint":    readOnly,

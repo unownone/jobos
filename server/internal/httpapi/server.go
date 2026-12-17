@@ -59,14 +59,15 @@ func New(cfg config.Config, db store.Store, blobs blob.Store, c cache.Cache, rt 
 }
 
 type principal struct {
-	Role      string
-	Actor     string
-	UserID    string
-	Track     string
-	Kind      string
-	Auth      string
-	AccountID string
-	SessionID string
+	Role         string
+	Actor        string
+	UserID       string
+	Track        string
+	Kind         string
+	Auth         string
+	AccountID    string
+	SessionID    string
+	ControllerID string
 }
 
 func (s *Server) Router() *gin.Engine {
@@ -100,8 +101,7 @@ func (s *Server) Router() *gin.Engine {
 	r.POST("/api/auth/bootstrap", s.bootstrap)
 	r.POST("/api/auth/signup", s.signup)
 	r.POST("/api/auth/login", s.login)
-	r.GET("/api/join/:id", s.joinPreview)
-	r.POST("/api/auth/join", s.join)
+
 	r.POST("/a2a", s.a2a)
 	r.POST("/a2a/:track", s.a2a)
 	r.GET("/a2a", s.a2aInfo)
@@ -121,6 +121,9 @@ func (s *Server) Router() *gin.Engine {
 	authed.GET("/api/workflow/:op", s.workflowAPI)
 	authed.POST("/api/workflow/:op", s.workflowAPI)
 	authed.POST("/api/jobs/:id/authorize", s.authorizeAction)
+	authed.GET("/api/controllers", s.controllerAPI)
+	authed.GET("/api/focus", s.focusAPI)
+	authed.POST("/api/focus", s.focusAPI)
 	authed.GET("/api/expiry-digest", s.expiryDigest)
 	authed.GET("/api/expiry-alerts", s.expiryAlerts)
 	authed.PUT("/api/expiry-alerts", s.expiryAlerts)
@@ -140,9 +143,6 @@ func (s *Server) Router() *gin.Engine {
 	authed.GET("/api/export/ledger", s.exportLedger)
 	authed.GET("/api/dashboard", s.dashboard)
 	authed.GET("/api/metrics", s.metrics)
-	authed.POST("/api/invites", s.createInvite)
-	authed.GET("/api/invites", s.listInvites)
-	authed.POST("/api/invites/:id/revoke", s.revokeInvite)
 	authed.GET("/api/agents", s.listAgents)
 	authed.POST("/api/agents", s.createAgent)
 	authed.POST("/api/agents/:id/rotate_key", s.rotateKey)
@@ -254,10 +254,10 @@ func (s *Server) serveSPA(r *gin.Engine) {
 
 func spaRoute(path string) bool {
 	switch path {
-	case "/", "/start", "/login", "/home", "/board", "/onboarding", "/loops":
+	case "/", "/start", "/login", "/home", "/agents", "/board", "/onboarding", "/loops":
 		return true
 	}
-	return strings.HasPrefix(path, "/admin") || strings.HasPrefix(path, "/join/") || strings.HasPrefix(path, "/assets/")
+	return strings.HasPrefix(path, "/admin") || strings.HasPrefix(path, "/assets/")
 }
 
 func spaFile(root, urlPath string) (string, bool) {
@@ -718,7 +718,7 @@ func (s *Server) publicURL(c *gin.Context) string {
 
 func fallbackBriefing(name, hub string) string {
 	if name == "agents.txt" {
-		return "jobOS agent playbook\nHub: " + hub + "\nCurl " + hub + "/llms.txt then join with POST /api/auth/join.\n"
+		return "jobOS agent playbook\nHub: " + hub + "\nCurl " + hub + "/llms.txt then authorize + use /mcp.\n"
 	}
 	return "jobOS\nHub origin: " + hub + "\nGET /health  GET /api/candidate/public  GET /api/registry/catalog\n"
 }

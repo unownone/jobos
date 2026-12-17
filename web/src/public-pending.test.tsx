@@ -40,12 +40,12 @@ describe("public session chrome", () => {
     expect(screen.getAllByText("Checking session…")).toHaveLength(1);
   });
 
-  it("links to the board once the session is in", () => {
+  it("links to Focus once the session is in", () => {
     session.mockReturnValue({ status: "in", me: { actor: "ada" } });
     show(<Landing />);
-    const links = screen.getAllByRole("link", { name: "Open board" });
+    const links = screen.getAllByRole("link", { name: "Open Focus" });
     expect(links).toHaveLength(2);
-    for (const link of links) expect(link).toHaveAttribute("href", "/board");
+    for (const link of links) expect(link).toHaveAttribute("href", "/home");
   });
 
   it("links signed-out visitors to login", () => {

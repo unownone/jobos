@@ -136,7 +136,7 @@ email: ada@example.com`,
       <MemoryRouter initialEntries={["/"]}>
         <Routes>
           <Route path="/" element={<Onboarding me={{ actor: "ada", role: "admin" }} />} />
-          <Route path="/board" element={<p>board page</p>} />
+          <Route path="/home" element={<p>board page</p>} />
         </Routes>
       </MemoryRouter>,
     );

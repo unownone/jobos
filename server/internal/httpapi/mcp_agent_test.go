@@ -124,6 +124,43 @@ func TestAgentMCPConnect(t *testing.T) {
 	if !strings.Contains(afterBody, `"lane":"find"`) && !strings.Contains(afterBody, `"lane": "find"`) {
 		t.Fatalf("status missing current loop %s", afterBody)
 	}
+	ident2Body := mcpToolText(t, ts.URL, access, session, 7, "identify", `{"name":"finder-one","track":"application"}`)
+	var identity struct {
+		Name   string
+		Shared bool
+		Agents []agentflow.AgentIdentity
+	}
+	if json.Unmarshal([]byte(ident2Body), &identity) != nil || identity.Shared || len(identity.Agents) != 1 || identity.Name != "finder-one" || identity.Agents[0].Track != "application" {
+		t.Fatalf("controller changed on track switch: %s", ident2Body)
+	}
+	worker := mcpToolText(t, ts.URL, access, session, 11, "report_worker", `{"name":"research assistant","task":"Check role","status":"running"}`)
+	var ref struct {
+		ID string `json:"worker_id"`
+	}
+	if json.Unmarshal([]byte(worker), &ref) != nil || ref.ID == "" {
+		t.Fatal(worker)
+	}
+	check := func(count int) {
+		t.Helper()
+		snapshot := mcpToolText(t, ts.URL, access, session, 12, "get_controllers", `{}`)
+		var data struct {
+			Controllers []struct {
+				Workers []map[string]any
+				Audit   []controllerEntry
+				Name    string
+			}
+		}
+		if json.Unmarshal([]byte(snapshot), &data) != nil || len(data.Controllers) != 1 || len(data.Controllers[0].Workers) != count || len(data.Controllers[0].Audit) == 0 || data.Controllers[0].Name != "finder-one" || strings.Contains(snapshot, access) {
+			t.Fatalf("bad controller snapshot: %s", snapshot)
+		}
+	}
+	check(1)
+	finish := `{"worker_id":"` + ref.ID + `","status":"completed"}`
+	mcpToolText(t, ts.URL, access, session, 13, "report_worker", finish)
+	check(0)
+	if _, failed := mcpToolResult(t, ts.URL, access, session, 14, "report_worker", finish); !failed {
+		t.Fatal("accepted a terminal worker")
+	}
 	second := mcpCall(t, ts.URL, access, "", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
 	other := second.Header.Get("Mcp-Session-Id")
 	readBody(second)
@@ -133,17 +170,17 @@ func TestAgentMCPConnect(t *testing.T) {
 	if _, bad := mcpToolResult(t, ts.URL, access, other, 8, "identify", `{"name":" "}`); !bad {
 		t.Fatal("blank claim accepted")
 	}
-	ident2Body := mcpToolText(t, ts.URL, access, other, 7, "identify", `{"name":"apply-two","parent":"finder-one","track":"application"}`)
+	childBody := mcpToolText(t, ts.URL, access, other, 7, "identify", `{"name":"apply-two","parent":"finder-one","track":"application"}`)
+	check(1) // A named child session is nested under the same grant.
 	activity := mcpToolText(t, ts.URL, access, other, 9, "list_agents", "{}")
 	for _, want := range []string{session, other, "finder-one", "apply-two", "parent", "start_loop"} {
 		if !strings.Contains(activity, want) {
 			t.Fatal(activity)
 		}
 	}
-	if !strings.Contains(ident2Body, `"shared": true`) && !strings.Contains(ident2Body, `"shared":true`) {
-		t.Fatalf("shared grant %s", ident2Body)
+	if !strings.Contains(childBody, "apply-two") {
+		t.Fatal(childBody)
 	}
-
 	keyDenied := mcpCall(t, ts.URL, "jh_agt_notallowed", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"Nope"}}}`)
 	if keyDenied.StatusCode != 401 || !strings.Contains(keyDenied.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {
 		t.Fatalf("api key mcp %d %s %s", keyDenied.StatusCode, keyDenied.Header.Get("WWW-Authenticate"), readBody(keyDenied))

@@ -1,3 +1,5 @@
+import { ConnectionGuide } from "./ConnectionGuide";
+import { Workspace } from "./Focus";
 import { ExpiryAlerts } from "./ExpiryAlerts";
 import { SignIn } from "./SignIn";
 import type { GoogleConfig } from "./google";
@@ -6,7 +8,7 @@ import {Discovery, ReviewHistory} from "./Discovery";
 import { Contacts, usePeople } from "./Outreach";
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api, peekCache } from "./api";
 import {
   HINTS,
@@ -285,102 +287,13 @@ type MemoryScope = keyof typeof KINDS;
 type MemoryItem = { id: string; pod: string; kind: string; title: string; body: string; company?: string; job_id?: string; person_id?: string };
 type GraphNode = { id: string; type: "memory" | "job" | "person"; label: string; company?: string; kind?: string; body?: string; status?: string; title?: string; pod?: string };
 type GraphEdge = { from: string; to: string; kind: string };
-type InviteRow = {
-  id: string;
-  track: string;
-  mode?: string;
-  revoked_at?: string | null;
-  redemptions?: number;
-  max_redemptions?: number;
-  allow_multiple_owners?: boolean;
-  expires_at?: string;
-};
-type McpClientSnippet = {
-  id: string;
-  label: string;
-  format?: string;
-  filename?: string;
-  config: string;
-  instruction?: string;
-};
-type FreshInvite = {
-  join_url: string;
-  token?: string;
-  prompt?: string;
-  mcp_url?: string;
-  mcp_clients?: McpClientSnippet[];
-  auth_hint?: string;
-};
 type AgentRow = { id: string; display_name?: string; track?: string; kind?: string };
-type AgentNamed = { session?: AgentSessionView; parent?: string; stale?: boolean; audit?: {action:string; outcome:string; at:string}[]; name?: string; track?: string; last_seen?: string; last_work_at?: string; working?: boolean };
-type AgentLoopView = { id?: string; lane?: string; status?: string; note?: string; job_ids?: string[] };
-type AgentSessionView = {
-  id?: string;
-  label?: string;
-  lanes?: string[];
-  status?: string;
-  track?: string;
-  agent_name?: string;
-  loop?: AgentLoopView;
-};
-type AgentGrant = {
-  id: string;
-  name?: string;
-  client_name?: string;
-  live?: boolean;
-  last_used_at?: string;
-  agents?: AgentNamed[];
-  session?: AgentSessionView;
-};
 type HubMetrics = {
   revision_epoch?: string;
   generated_at?: string;
   revision?: number;
   jobs?: { total?: number; stopped?: number; by_status?: Record<string, number> };
-  agents?: { connections?: number; working?: number; grants?: AgentGrant[] };
 };
-type AgentDeskRow = {
-  agent: AgentNamed;
-  key: string;
-  name: string;
-  track: string;
-  lanes: string;
-  live: boolean;
-  working: boolean;
-  loopLane: string;
-  loopStatus: string;
-  note: string;
-  jobIds: string[];
-};
-
-function agentDeskRows(grants: AgentGrant[]): AgentDeskRow[] {
-  const rows: AgentDeskRow[] = [];
-  for (const grant of grants) {
-
-    const named: AgentNamed[] = grant.agents && grant.agents.length
-      ? grant.agents
-      : [{ name: grant.name || grant.client_name || grant.id, track: grant.session?.track }];
-    for (const agent of named) {
-      const session = agent.session || grant.session;
-      const loop = session?.loop;
-      rows.push({
-        agent,
-        key: `${grant.id}:${session?.id || agent.name || "anon"}`,
-        name: agent.name || (agent.session ? "Awaiting identity" : "") || session?.agent_name || grant.name || grant.client_name || grant.id,
-        track: agent.track || session?.track || "—",
-        lanes: (session?.lanes || []).join(", ") || "—",
-        live: !!grant.live && !agent.stale,
-        working: !!agent.working,
-        loopLane: loop?.lane || "",
-        loopStatus: loop?.status || "",
-        note: (loop?.note || "").trim(),
-        jobIds: loop?.job_ids || [],
-      });
-    }
-  }
-  return rows;
-}
-
 function ListingExpiry({job}: {job: JobRow}) {
   if (!job.expires_at) return null;
   const date = new Date(job.expires_at);
@@ -390,23 +303,6 @@ function ListingExpiry({job}: {job: JobRow}) {
   return <small className="listing-expiry">
     <b data-state={state}>{state}</b> {source} · <time dateTime={job.expires_at}>{date.toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"})}</time>
   </small>;
-}
-
-function AgentAudit({row}: {row: AgentDeskRow}) {
-  const {audit, parent, last_seen, session} = row.agent;
-  if (!last_seen) return null;
-  return <details className="agent-audit">
-    <summary>{audit?.[0]?.action || "Activity"} · {new Date(last_seen).toLocaleTimeString()}</summary>
-    <small>Session {session?.id}{parent && <> · Parent {parent}</>}</small>
-    {audit?.map((entry,i) => <div key={i}>{new Date(entry.at).toLocaleTimeString()} · {entry.action} · {entry.outcome}</div>)}
-  </details>;
-}
-
-function loopWorkLabel(row: AgentDeskRow): string {
-  if (row.agent.stale) return "Stale";
-  if (!row.loopLane) return row.live ? "Idle" : "Offline";
-  const status = row.loopStatus || "running";
-  return `${row.loopLane} · ${status}`;
 }
 
 type SkillRow = {
@@ -452,7 +348,7 @@ type CandidateStatus = {
 };
 
 function loginPath(next: string | null | undefined) {
-  const path = next && next.startsWith("/") && !next.startsWith("//") ? next : "/board";
+  const path = next && next.startsWith("/") && !next.startsWith("//") ? next : "/home";
   return `/login?next=${encodeURIComponent(path)}`;
 }
 
@@ -599,36 +495,70 @@ function ProfileMenu({ me }: { me: SessionMe }) {
   );
 }
 
-function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?: boolean; wide?: boolean; children: ReactNode }) {
-  const location = useLocation();
-  const links = me
-    ? ([
-        { to: "/board", label: "Board" },
-        { to: "/admin/skills", label: "Knowledge base" },
-        { to: "/admin/loops", label: "Loops" },
-        { to: "/admin", label: "MCP", exact: true },
-      ] as const)
-    : ([] as const);
+const workspaceLinks = {
+  humans: [
+    { to: "/board", label: "Jobs" },
+    { to: "/board?pipeline", label: "Discovery & pipeline" },
+    { to: "/board?group=Interviews", label: "Interviews" },
+    { to: "/admin/data?tab=people", label: "People" },
+    { to: "/onboarding", label: "Profile & resume" },
+    { to: "/admin/data", label: "User data" },
+  ],
+  agents: [
+    { to: "/agents", label: "Activity" },
+    { to: "/admin", label: "Integrations" },
+    { to: "/admin/skills", label: "Skills" },
+    { to: "/admin/loops", label: "Loops" },
+    { to: "/admin/memory", label: "Memory" },
+  ],
+};
+
+export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?: boolean; wide?: boolean; children: ReactNode }) {
+  const { pathname, search } = useLocation();
+  const params = new URLSearchParams(search);
+  const pipeline = pathname === "/board" && ["pipeline", "expiry", "approve", "board"].some((key) => params.has(key));
+  const current = pipeline ? "/board?pipeline"
+    : pathname === "/board" && params.get("group") === "Interviews" ? "/board?group=Interviews"
+    : pathname === "/admin/data" && params.get("tab") === "people" ? "/admin/data?tab=people"
+    : pathname;
+  const workspace = workspaceLinks.humans.some(({ to }) => to === current)
+    ? "humans"
+    : workspaceLinks.agents.some(({ to }) => to === current) || pathname === "/admin/users"
+      ? "agents"
+      : null;
+  const primary = [
+    { to: "/home", label: "Home", active: pathname === "/home" },
+    { to: "/board", label: "Humans", active: workspace === "humans" },
+    { to: "/agents", label: "Agents", active: workspace === "agents" },
+  ];
   return (
     <div className={wide ? "shell shell-wide" : "shell"}>
       <header className="top">
-        <Link to={me ? "/board" : "/"} className="brand-lockup">
+        <Link to={me ? "/home" : "/"} className="brand-lockup">
           <h1>job<span className="accent">OS</span></h1>
         </Link>
-        <nav aria-label="Hub">
-          {links.map((link) => {
-            const active = "exact" in link && link.exact
-              ? location.pathname === link.to
-              : location.pathname === link.to || location.pathname.startsWith(`${link.to}/`);
-            return (
-              <Link key={link.to} to={link.to} className={active ? "nav-active" : undefined} aria-current={active ? "page" : undefined}>
-                {link.label}
+        {me && (
+          <nav aria-label="Hub">
+            {primary.map(({ to, label, active }) => (
+              <Link key={to} to={to} className={active ? "nav-active" : undefined}
+                aria-current={active ? (current === to ? "page" : "true") : undefined}>
+                {label}
               </Link>
-            );
-          })}
-        </nav>
+            ))}
+          </nav>
+        )}
         {me ? <ProfileMenu me={me} /> : <Link className="nav-login" to="/login">Log in</Link>}
       </header>
+      {me && workspace && (
+        <nav className="workspace-nav" aria-label={workspace === "humans" ? "Humans workspace" : "Agents workspace"}>
+          {workspaceLinks[workspace].map(({ to, label }) => (
+            <Link key={to} to={to} className={current === to ? "nav-active" : undefined}
+              aria-current={current === to ? "page" : undefined}>
+              {label}
+            </Link>
+          ))}
+        </nav>
+      )}
       <div className={narrow ? "stage stage-narrow" : "stage"}>
         {children}
       </div>
@@ -681,8 +611,8 @@ function PasswordLogin() {
       try {
         const path = signup ? "/api/auth/signup" : "/api/auth/login";
         await api(path, { method: "POST", body: JSON.stringify({ username, password }) });
-        const next = params.get("next") || "/board";
-        const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/board";
+        const next = params.get("next") || "/home";
+        const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/home";
         if (!signup && safe.startsWith("/oauth/")) {
           window.location.assign(safe);
           return;
@@ -983,7 +913,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
         const bytes = await file.arrayBuffer();
         await api("/api/candidate/resume", { method: "PUT", body: bytes, headers: { "Content-Type": "application/pdf", "X-Resume-Filename": encodeURIComponent(file.name) } });
         if (resume) await refreshResume();
-        else navigate("/board");
+        else navigate("/home");
       } catch (err) {
         setError(errMessage(err));
       }
@@ -1119,7 +1049,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
           >
             Upload resume
           </PendingButton>
-          <PendingButton id="skipResume" type="button" className="quiet" disabled={busy.any} onClick={() => navigate("/board")}>
+          <PendingButton id="skipResume" type="button" className="quiet" disabled={busy.any} onClick={() => navigate("/home")}>
             Skip for now
           </PendingButton>
         </div>
@@ -1273,21 +1203,10 @@ export function Onboarding({ me }: { me: SessionMe }) {
   );
 }
 
-export function Home({ me }: { me: SessionMe }) {
-  return (
-    <Shell me={me} narrow>
-      <div className="card-panel home-panel">
-        <div>
-          <h2>Home</h2>
-          <p className="muted">Open the board once the candidate profile is saved.</p>
-        </div>
-        <div className="home-links">
-          <Link className="button" to="/board">Open board</Link>
-          <Link className="button quiet" to="/admin/loops">Open loops</Link>
-        </div>
-      </div>
-    </Shell>
-  );
+export function Home({ me, board = false }: { me: SessionMe; board?: boolean }) {
+  const [params] = useSearchParams();
+  if (board && (params.has("pipeline") || params.has("expiry") || params.has("approve") || params.has("board"))) return <Board me={me} />;
+  return <Shell me={me} wide><Workspace board={board} /></Shell>;
 }
 
 export function Loops({ me }: { me: SessionMe }) {
@@ -1603,6 +1522,7 @@ function JobDetailDialog({
           )}
           </fieldset>
           {job && <ReviewHistory key={job.id} id={job.id} />}
+          {job && <Link className="text-link" to={"/board?folder="+encodeURIComponent(job.id)}>Open job folder →</Link>}
           {job && <JobTags job={job} definitions={definitions} onChanged={onTagsChanged} />}
         </div>
         <footer className="job-modal-foot">
@@ -1720,10 +1640,6 @@ export function Board({ me }: { me: SessionMe }) {
   selectedRef.current = selected;
   const cachedMetrics = peekCache<HubMetrics>("/api/metrics");
   const [metrics, setMetrics] = useState<HubMetrics | null>(cachedMetrics || null);
-  const [connections, setConnections] = useState(cachedMetrics?.agents?.connections || 0);
-  const [working, setWorking] = useState(cachedMetrics?.agents?.working || 0);
-  const [grants, setGrants] = useState<AgentGrant[]>(cachedMetrics?.agents?.grants || []);
-  const [showAgents, setShowAgents] = useState(true);
   const [booted, setBooted] = useState(false);
   const busy = useKeyedPending();
   const loadArgs = useRef({ q, statusFilter, pausedFilter, sortKey, sortDir, page, tagFilter, sortTag, board });
@@ -1733,7 +1649,6 @@ export function Board({ me }: { me: SessionMe }) {
 
   const statusCounts = useMemo(() => countByStatus(metrics?.jobs?.by_status), [metrics]);
   const stoppedCount = metrics?.jobs?.stopped || 0;
-  const deskRows = useMemo(() => agentDeskRows(grants), [grants]);
 
   const pageCount = Math.max(1, Math.ceil(matched / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -1754,9 +1669,6 @@ export function Board({ me }: { me: SessionMe }) {
     const prev = metrics?.revision || 0;
     if (metrics?.revision_epoch === dash.revision_epoch && typeof dash.revision === "number" && dash.revision < prev) return;
     setMetrics(dash);
-    setConnections(dash.agents?.connections || 0);
-    setWorking(dash.agents?.working || 0);
-    setGrants(dash.agents?.grants || []);
   }
 
   const metricsRequest = useRef(0);
@@ -1912,10 +1824,6 @@ export function Board({ me }: { me: SessionMe }) {
       if (document.hidden) return;
       scheduleReload();
     };
-    // Agent presence can change without a job event.
-    const presenceTimer = window.setInterval(() => {
-      if (!document.hidden && fallback === undefined) loadMetrics().catch(() => {});
-    }, 15000);
     // Reconcile across Hub replicas even when the optional listener is offline.
     const reconcile = window.setInterval(() => {
       if (!document.hidden && fallback === undefined) scheduleReload();
@@ -1927,7 +1835,6 @@ export function Board({ me }: { me: SessionMe }) {
       source.close();
       stopSignals();
       window.clearInterval(reconcile);
-      window.clearInterval(presenceTimer);
       window.clearTimeout(debounce);
       stopFallback();
       document.removeEventListener("visibilitychange", onVis);
@@ -2181,8 +2088,6 @@ export function Board({ me }: { me: SessionMe }) {
                 <span className="live-dot" aria-hidden="true" />
                 {live ? "Live" : "Connecting"}
               </span>
-              <Link className="button quiet" to="/admin/loops">Loops</Link>
-              <Link className="button" to="/admin">Open MCP</Link>
             </div>
           </header>
 
@@ -2195,27 +2100,12 @@ export function Board({ me }: { me: SessionMe }) {
               <span className="metric-value">{metrics?.jobs?.total ?? jobTotal}</span>
               <span className="metric-label">Jobs</span>
             </div>
-            <button type="button" className={`metric metric-btn ${showAgents ? "on" : ""}`} onClick={() => setShowAgents((open) => !open)} aria-expanded={showAgents} aria-controls="agent-desk">
-              <span className="metric-value">{connections}</span>
-              <span className="metric-label">MCP connections</span>
-            </button>
-            <button type="button" className={`metric metric-btn ${showAgents ? "on" : ""}`} onClick={() => setShowAgents((open) => !open)} aria-expanded={showAgents} aria-controls="agent-desk">
-              <span className="metric-value">{working}</span>
-              <span className="metric-label">Working agents</span>
-            </button>
-            {(metrics?.jobs?.total ?? jobTotal)
-              ? statusCounts.filter((item) => item.count > 0).map((item) => (
-                <div key={item.key} className="metric">
-                  <span className="metric-value">{item.count}</span>
-                  <span className="metric-label">{item.label}</span>
-                </div>
-              ))
-              : (
-                <div className="metric metric-soft metric-wide">
-                  <span className="metric-value">Start discovery</span>
-                  <span className="metric-label">Next step · mint an invite, then redeem from an agent</span>
-                </div>
-              )}
+            {statusCounts.filter((item) => item.count > 0).map((item) => (
+              <div key={item.key} className="metric">
+                <span className="metric-value">{item.count}</span>
+                <span className="metric-label">{item.label}</span>
+              </div>
+            ))}
             {stoppedCount ? (
               <div className="metric">
                 <span className="metric-value">{stoppedCount}</span>
@@ -2231,63 +2121,6 @@ export function Board({ me }: { me: SessionMe }) {
               <span className="metric-label">Agent-ready</span>
             </div>
           </section>
-          ) : null}
-
-          {booted && showAgents ? (
-            <section id="agent-desk" className="agent-desk" aria-label="Working agents">
-              <div className="agent-desk-head">
-                <h3>Working now</h3>
-                <p className="muted">Who is connected, which loop they are on, and which jobs they last touched.</p>
-              </div>
-              {deskRows.length ? (
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Agent</th>
-                      <th>Track</th>
-                      <th>Lanes</th>
-                      <th>On</th>
-                      <th>Jobs</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {deskRows.map((row) => (
-                      <tr key={row.key}>
-                        <td>
-                          <strong>{row.name}</strong>
-                          <span className={`agent-dot ${row.working ? "work" : row.live ? "live" : ""}`}>{row.agent.stale ? "stale" : row.working ? "working" : row.live ? "connected" : "idle"}</span><AgentAudit row={row} />
-                        </td>
-                        <td>{row.track}</td>
-                        <td>{row.lanes}</td>
-                        <td>
-                          {loopWorkLabel(row)}
-                          {row.note ? <span className="muted small"> · {row.note}</span> : null}
-                        </td>
-                        <td>
-                          {row.jobIds.length
-                            ? row.jobIds.map((id) => {
-                              const job = jobs.find((item) => item.id === id);
-                              return (
-                                <button
-                                  key={id}
-                                  type="button"
-                                  className="quiet job-chip"
-                                  onClick={() => setSelected(id)}
-                                >
-                                  {job ? `${job.company} · ${job.title}` : id}
-                                </button>
-                              );
-                            })
-                            : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <p className="muted">No agents connected. Mint an invite, then an agent names itself on MCP.</p>
-              )}
-            </section>
           ) : null}
 
           <section className="tracking card-panel" aria-label="Job views">
@@ -2370,31 +2203,7 @@ export function Board({ me }: { me: SessionMe }) {
             >
               <div className="board-empty-hero card-panel">
                 <h3>No jobs on the board yet</h3>
-                <p className="muted">Mint a discovery invite, redeem it from an agent with a browser, and shortlisted roles show up in this list automatically.</p>
-                <div className="row actions">
-                  <Link className="button" to="/admin">Create MCP invite</Link>
-                  <Link className="button quiet" to="/admin/skills">Open knowledge base</Link>
-                </div>
-              </div>
-              <div className="next-grid">
-                <article className="next-card">
-                  <p className="eyebrow">1 · Find</p>
-                  <h4>Discovery lane</h4>
-                  <p className="muted">Agents catalog openings. Never Easy Apply on this track.</p>
-                  <Link className="text-link" to="/admin">Open MCP</Link>
-                </article>
-                <article className="next-card">
-                  <p className="eyebrow">2 · Submit</p>
-                  <h4>Application lane</h4>
-                  <p className="muted">When a row is apply_ready, send a packet and log proof here.</p>
-                  <Link className="text-link" to="/onboarding">User data</Link>
-                </article>
-                <article className="next-card">
-                  <p className="eyebrow">3 · Reach out</p>
-                  <h4>Outreach lane</h4>
-                  <p className="muted">Email with the resume PDF; keep LinkedIn notes short.</p>
-                  <Link className="text-link" to="/admin/memory">Memories</Link>
-                </article>
+                <p className="muted">Discovered jobs appear here for review.</p>
               </div>
             </section>
           ) : (
@@ -2514,20 +2323,6 @@ export function Board({ me }: { me: SessionMe }) {
 }
 
 
-function inviteHostMismatch(joinURL: string): string {
-  try {
-    const created = new URL(joinURL);
-    const here = window.location.hostname;
-    if (created.hostname === here) return "";
-    if (created.hostname === "127.0.0.1" || created.hostname === "localhost") {
-      return `Join link points at ${created.hostname}. Set HUB_PUBLIC_URL=https://ikr.one (or HUB_PUBLIC_HOST=ikr.one) on the API before sharing.`;
-    }
-    return `Join link host is ${created.hostname}, but you are on ${here}. Prefer HUB_PUBLIC_URL matching the public Hub origin.`;
-  } catch {
-    return "Join link is not a valid URL.";
-  }
-}
-
 async function copyText(value: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(value);
@@ -2550,208 +2345,39 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
-export function Invites({ me }: { me: SessionMe }) {
-  const navigate = useNavigate();
-  const busy = useKeyedPending();
-  const [booted, setBooted] = useState(false);
-  const [revoking, setRevoking] = useState<string | null>(null);
-  const [invites, setInvites] = useState<InviteRow[]>([]);
-  const [fresh, setFresh] = useState<FreshInvite | null>(null);
-  const [grants, setGrants] = useState<AgentGrant[]>([]);
-  const [connections, setConnections] = useState(0);
-  const [working, setWorking] = useState(0);
+export function Integrations({ me }: { me: SessionMe }) {
+  const [status, setStatus] = useState<{
+    mcp_url?: string;
+    connections?: number;
+    working?: number;
+    candidate_onboarded?: boolean;
+  } | null>(null);
   const [error, setError] = useState("");
-  const [copyNote, setCopyNote] = useState("");
-  const [needsCandidate, setNeedsCandidate] = useState(false);
-  const [cand, setCand] = useState<CandidateStatus | null>(null);
-
-  async function load() {
-    const [inviteData, status] = await Promise.all([
-      api<{ invites?: InviteRow[] }>("/api/invites"),
-      api<{ connections?: number; working?: number; grants?: AgentGrant[] }>("/api/agent/status").catch(() => ({ connections: 0, working: 0, grants: [] })),
-    ]);
-    setInvites(inviteData.invites || []);
-    setConnections(status.connections || 0);
-    setWorking(status.working || 0);
-    setGrants(status.grants || []);
-    setNeedsCandidate(false);
-  }
 
   useEffect(() => {
-    let disposed = false;
-    const timer = window.setInterval(async () => {
-      if (document.hidden) return;
-      const status = await api<NonNullable<HubMetrics["agents"]>>("/api/agent/status").catch(() => null);
-      if (disposed || !status) return;
-      setGrants(status.grants || []);
-      setWorking(status.working || 0);
-      setConnections(status.connections || 0);
-    }, 15000);
-    return () => { disposed = true; window.clearInterval(timer); };
+    api<NonNullable<typeof status>>("/api/agent/status")
+      .then(setStatus)
+      .catch((err) => setError(errMessage(err)));
   }, []);
-
-  useEffect(() => {
-    api<CandidateStatus>("/api/candidate/status").then(setCand).catch(() => {});
-    busy
-      .run("load", () => load())
-      .catch((err) => {
-        if (isCandidateRequired(err)) {
-          setNeedsCandidate(true);
-          setError("Onboard the candidate before minting invites.");
-          return;
-        }
-        setError(errMessage(err));
-      })
-      .finally(() => setBooted(true));
-  }, []);
-
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    await busy.run("create", async () => {
-      try {
-        const data = await api<FreshInvite>("/api/invites", { method: "POST", body: "{}" });
-        setFresh(data);
-        setCopyNote("");
-        await load();
-      } catch (err) {
-        if (isCandidateRequired(err)) {
-          setNeedsCandidate(true);
-          setError("Onboard the candidate before minting invites.");
-          return;
-        }
-        setError(errMessage(err));
-      }
-    });
-  }
-
-  async function revoke(id: string) {
-    setRevoking(id);
-    try {
-      await busy.run(`revoke:${id}`, async () => {
-        try {
-          await api(`/api/invites/${id}/revoke`, { method: "POST", body: "{}" });
-          await load();
-        } catch (err) {
-          setError(errMessage(err));
-        }
-      });
-    } finally {
-      setRevoking(null);
-    }
-  }
-
-  const prompt = fresh?.prompt || "Create an invite, then paste the prompt into your AI.";
-  const hostWarn = fresh ? inviteHostMismatch(fresh.join_url) : "";
-
-  async function copyPrompt() {
-    await busy.run("copy", async () => {
-      const ok = await copyText(prompt);
-      setCopyNote(ok ? "Prompt copied." : "Copy failed — select the prompt manually.");
-    });
-  }
 
   return (
     <Shell me={me} narrow>
-      <CandidateGateBanner status={cand} />
-      <div className="card-panel mcp-page">
-        <div className="mcp-intro">
-          <h2>MCP</h2>
-          <p id="soon" className="muted">One MCP URL. Agents sign in, name themselves, and pick a track.</p>
-          <p className="muted">{connections} live MCP connections · {working} working agents</p>
-        </div>
-        {needsCandidate ? (
-          <div className="empty-state">
-            <p className="error">{error}</p>
-            <button type="button" onClick={() => navigate("/onboarding")}>Open user data</button>
-          </div>
-        ) : (
-          <>
-            <div className="mcp-create">
-            <form id="form" className="stack" onSubmit={create}>
-              <PendingButton
-                type="submit"
-                pending={busy.pending("create")}
-                disabled={!booted || revoking !== null || busy.pending("copy")}
-                pendingLabel="Creating…"
-              >
-                Create MCP invite
-              </PendingButton>
-            </form>
-            {booted && fresh ? (
-              <div id="created" className="banner info invite-share">
-                <p className="eyebrow">Paste this</p>
-                {hostWarn ? <p className="error">{hostWarn}</p> : null}
-                <textarea id="prompt" className="mono mcp-config" readOnly value={prompt} rows={4} />
-                <div className="row actions">
-                  <PendingButton
-                    pending={busy.pending("copy")}
-                    disabled={busy.pending("create")}
-                    pendingLabel="Copying…"
-                    onClick={() => { void copyPrompt(); }}
-                  >
-                    Copy prompt
-                  </PendingButton>
-                </div>
-                {copyNote ? <p className="muted small">{copyNote}</p> : null}
-              </div>
-            ) : booted ? <textarea id="prompt" readOnly value={prompt} /> : null}
-            {error ? <p className="error">{error}</p> : null}
-            </div>
-            <div className="mcp-live">
-            {!booted ? (
-              <div data-pending-region="invites" aria-busy="true">
-                <Scaffold rows={6} label="Loading invites…" />
-              </div>
-            ) : null}
-            {booted ? <>
-            <h3>Live connections</h3>
-            <table id="agents">
-              <thead>
-                <tr><th>Name</th><th>Track</th><th>On</th></tr>
-              </thead>
-              <tbody>
-                {agentDeskRows(grants).map((row) => (
-                  <tr key={row.key}>
-                    <td>{row.name}<AgentAudit row={row} /></td>
-                    <td>{row.track}</td>
-                    <td>{loopWorkLabel(row)}{row.note ? ` · ${row.note}` : ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!grants.length ? <p className="muted">No MCP connections yet.</p> : null}
-            <table id="rows">
-              <thead>
-                <tr><th>Invite</th><th>Uses</th><th /></tr>
-              </thead>
-              <tbody>
-                {invites.map((inv) => (
-                  <tr key={inv.id}>
-                    <td>{inv.id}</td>
-                    <td>{inv.revoked_at ? "revoked" : `${inv.redemptions ?? 0}/${inv.max_redemptions ?? 0}`}</td>
-                    <td>
-                      {inv.revoked_at ? null : (
-                        <PendingButton
-                          className="quiet"
-                          pending={revoking === inv.id}
-                          disabled={busy.pending("create") || (revoking !== null && revoking !== inv.id)}
-                          pendingLabel="Revoking…"
-                          onClick={() => { void revoke(inv.id); }}
-                        >
-                          Revoke
-                        </PendingButton>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!invites.length ? <p className="muted">No invites yet.</p> : null}
-            </> : null}
-            </div>
-          </>
-        )}
+      <div className="connection-page">
+        <header className="connection-intro">
+          <h1>Connect jobOS</h1>
+          <p className="muted">Connect your AI client to your jobOS workspace with MCP.</p>
+        </header>
+        {error ? <p className="error" role="alert">{error}</p> : null}
+        {!status && !error ? <Scaffold rows={4} label="Loading connection settings…" /> : null}
+        {status?.candidate_onboarded === false ? (
+          <p className="banner info"><Link to="/onboarding">Complete your profile</Link> before asking an agent to start work.</p>
+        ) : null}
+        {status?.mcp_url ? <ConnectionGuide url={status.mcp_url} copyText={copyText} /> : null}
+        {status && !status.mcp_url ? <p className="error" role="alert">The Hub did not provide an MCP server URL.</p> : null}
+        {status ? (
+          <p className="muted">{status.connections ?? 0} live MCP connections · <Link to="/agents">Inspect controllers →</Link></p>
+
+        ) : null}
       </div>
     </Shell>
   );
@@ -2770,7 +2396,7 @@ export function Users({ me }: { me: SessionMe }) {
   return (
     <Shell me={me} narrow>
       <div className="card-panel">
-        <h2>Agents</h2>
+        <h2>Legacy service accounts</h2>
         {error ? <p className="error">{error}</p> : null}
         <div data-pending-region="agents" aria-busy={!loaded ? true : undefined}>
           {!loaded ? (
@@ -3572,7 +3198,7 @@ export function Data({ me }: { me: SessionMe }) {
     <Shell me={me}>
       <div className="card-panel">
         <div className="row">
-          {["jobs", "people", "candidate", "skills", "mcps", "memory"].map((name) => (
+          {["jobs", "people", "candidate"].map((name) => (
             <PendingButton key={name} data-tab={name} className={tab === name ? undefined : "quiet"} disabled={loading} onClick={() => pick(name)}>
               {name}
             </PendingButton>
@@ -3586,101 +3212,6 @@ export function Data({ me }: { me: SessionMe }) {
           )}
         </div>
       </div>
-    </Shell>
-  );
-}
-
-export function Join() {
-  const { id } = useParams();
-  const busy = useKeyedPending();
-  const [name, setName] = useState("");
-  const [model, setModel] = useState("");
-  const [harness, setHarness] = useState("");
-  const [bed, setBed] = useState("");
-  const [provider, setProvider] = useState("");
-  const [capabilities, setCapabilities] = useState("");
-  const [key, setKey] = useState("");
-  const [mcpClients, setMcpClients] = useState<McpClientSnippet[]>([]);
-  const [mcpURL, setMcpURL] = useState("");
-  const [error, setError] = useState("");
-  const [copyNote, setCopyNote] = useState("");
-  const secret = new URLSearchParams(window.location.search).get("s") || "";
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!secret) {
-      setError("This join link is missing the secret (?s=…). Ask the operator to resend the full URL or paste an MCP config from MCP.");
-      return;
-    }
-    await busy.run("redeem", async () => {
-      try {
-        const data = await api<FreshInvite & { api_key: string }>("/api/auth/join", {
-          method: "POST",
-          body: JSON.stringify({
-            invite_id: id,
-            s: secret,
-            display_name: name,
-            metadata: { model, harness, bed, provider, capabilities },
-          }),
-        });
-        setKey(data.api_key);
-        setMcpClients(data.mcp_clients || []);
-        setMcpURL(data.mcp_url || "");
-      } catch (err) {
-        setError(errMessage(err));
-      }
-    });
-  }
-
-  async function copyConfig(config: string, label: string, itemId: string) {
-    await busy.run(`copy:${itemId}`, async () => {
-      const ok = await copyText(config);
-      setCopyNote(ok ? `${label} MCP config copied.` : "Copy failed.");
-    });
-  }
-
-  return (
-    <Shell narrow>
-      <form id="form" className="stack card-panel" onSubmit={submit}>
-        <h2>Join {id}</h2>
-        <p className="muted">Browser fallback. Prefer pasting an MCP client block from MCP. Your API key is shown once.</p>
-        {secret ? (
-          <p className="banner info">Invite secret detected in the URL.</p>
-        ) : (
-          <p className="banner warn">Missing ?s= secret in this URL. Sharing apps often strip query params — open the original full link, or use MCP paste from the MCP page.</p>
-        )}
-        <input id="name" placeholder="bot name" value={name} onChange={(e) => setName(e.target.value)} disabled={busy.pending("redeem")} />
-        <input id="model" placeholder="model" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy.pending("redeem")} />
-        <input id="harness" placeholder="harness" value={harness} onChange={(e) => setHarness(e.target.value)} disabled={busy.pending("redeem")} />
-        <input id="bed" placeholder="bed" value={bed} onChange={(e) => setBed(e.target.value)} disabled={busy.pending("redeem")} />
-        <input id="provider" placeholder="provider" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={busy.pending("redeem")} />
-        <input id="capabilities" placeholder="capabilities" value={capabilities} onChange={(e) => setCapabilities(e.target.value)} disabled={busy.pending("redeem")} />
-        <PendingButton type="submit" pending={busy.pending("redeem")} disabled={!secret} pendingLabel="Redeeming…">
-          Redeem invite
-        </PendingButton>
-        {key ? (
-          <div className="banner info invite-share">
-            <p id="key">API key, shown once: <span className="mono">{key}</span></p>
-            {mcpURL ? <p className="mono small">{mcpURL}</p> : null}
-            {mcpClients.map((item) => (
-              <div key={item.id} className="stack">
-                <p className="eyebrow">{item.label}</p>
-                <textarea className="mono mcp-config" readOnly value={item.config} rows={8} />
-                <PendingButton
-                  className="quiet"
-                  pending={busy.pending(`copy:${item.id}`)}
-                  pendingLabel="Copying…"
-                  onClick={() => { void copyConfig(item.config, item.label, item.id); }}
-                >
-                  Copy {item.label}
-                </PendingButton>
-              </div>
-            ))}
-            {copyNote ? <p className="muted small">{copyNote}</p> : null}
-          </div>
-        ) : null}
-        {error ? <p className="error">{error}</p> : null}
-      </form>
     </Shell>
   );
 }

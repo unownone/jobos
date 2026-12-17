@@ -3,6 +3,7 @@ package agentflow
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"time"
 )
@@ -88,8 +89,41 @@ func (f *Flow) Load(ctx context.Context) error {
 			f.spent[grantID][hash] = true
 		}
 	}
+	sort.SliceStable(agents, func(i, j int) bool {
+		if agents[i].LastSeen == agents[j].LastSeen {
+			return agents[i].Name < agents[j].Name
+		}
+		return agents[i].LastSeen > agents[j].LastSeen
+	})
 	for _, a := range agents {
-		key := a.GrantID + "\x00" + strings.ToLower(a.Name)
+		// Old versions stored one identity per caller-supplied name. Fold those
+		// rows into the grant's single controller identity in memory; keep the
+		// source rows untouched for compatibility and auditability.
+		key := controllerKey(a.GrantID)
+		prior := f.agents[key]
+		// Preserve the first meaningful legacy display name when collapsing
+		// old per-name rows. The canonical map key is independent of this label.
+		if prior.Name == "" || prior.Name == "controller" {
+			if a.Name == "" || a.Name == "controller" {
+				a.Name = prior.Name
+			}
+		} else {
+			a.Name = prior.Name
+		}
+		if a.LastSeen < prior.LastSeen {
+			a.Track = prior.Track
+			a.Meta = prior.Meta
+			a.LastSeen = prior.LastSeen
+		}
+		if a.LastWorkAt < prior.LastWorkAt {
+			a.LastWorkAt = prior.LastWorkAt
+		}
+		if a.Track == "" {
+			a.Track = prior.Track
+		}
+		if len(a.Meta) == 0 {
+			a.Meta = prior.Meta
+		}
 		f.agents[key] = a
 	}
 	return nil
@@ -143,10 +177,12 @@ func (f *Flow) Identify(grantID, name, track string, meta json.RawMessage) Agent
 	track = strings.TrimSpace(track)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	key := grantID + "\x00" + strings.ToLower(name)
+	key := controllerKey(grantID)
 	row := f.agents[key]
 	row.GrantID = grantID
-	row.Name = name
+	if row.Name == "" || row.Name == "controller" {
+		row.Name = name
+	}
 	if track != "" {
 		row.Track = track
 	}
@@ -166,9 +202,9 @@ func (f *Flow) TouchAgent(grantID, name string, work bool) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	key := grantID + "\x00" + strings.ToLower(name)
+	key := controllerKey(grantID)
 	row := f.agents[key]
-	if row.Name == "" {
+	if row.Name == "" || row.Name == "controller" {
 		row.GrantID = grantID
 		row.Name = name
 	}
@@ -179,6 +215,8 @@ func (f *Flow) TouchAgent(grantID, name string, work bool) {
 	f.agents[key] = row
 	f.persistAgent(row)
 }
+
+func controllerKey(grantID string) string { return grantID + "\x00controller" }
 
 func (f *Flow) Agents(grantID string) []AgentIdentity {
 	f.mu.Lock()
@@ -193,7 +231,7 @@ func (f *Flow) Agents(grantID string) []AgentIdentity {
 }
 
 func (f *Flow) Shared(grantID string) bool {
-	return len(f.Agents(grantID)) > 1
+	return false
 }
 
 func (f *Flow) LiveStatus(accountID string) map[string]any {
@@ -253,4 +291,77 @@ func (f *Flow) LiveStatus(accountID string) map[string]any {
 		grants = []map[string]any{}
 	}
 	return map[string]any{"connections": connections, "working": working, "grants": grants}
+}
+
+// Controllers returns one public controller summary for each active grant.
+// It deliberately omits OAuth hashes, tokens, user IDs, and client secrets.
+func (f *Flow) Controllers(accountID string) []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cutoff := time.Now().UTC().Add(-LiveWindow).Format(time.RFC3339)
+	out := []map[string]any{}
+	for _, grant := range f.grants {
+		if grant.AccountID != accountID || grant.RevokedAt != "" || grant.RefreshExpiresAt < now() {
+			continue
+		}
+		out = append(out, f.controllerLocked(grant, cutoff))
+	}
+	return out
+}
+
+func (f *Flow) controllerLocked(grant Grant, cutoff string) map[string]any {
+	agent := f.agents[controllerKey(grant.ID)]
+	name := agent.Name
+	if name == "" || name == "controller" {
+		name = grant.ClientName
+	}
+	// A grant can have multiple independent MCP sessions. Keep the session-level
+	// diagnostics in LiveStatus while counting each grant once on the dashboard.
+	var lead AgentSession
+	live, working := false, false
+	sessions := map[string]bool{}
+	children := []map[string]any{}
+	for _, session := range f.sessions {
+		if session.GrantID != grant.ID || session.AccountID != grant.AccountID || session.Status != "active" {
+			continue
+		}
+		sessions[session.ID] = true
+		recent := session.LastSeen > cutoff
+		live = live || recent
+		working = working || recent && session.LastWork > cutoff
+		if session.Parent != "" {
+			if recent {
+				task := "Connected"
+				if len(session.Audit) > 0 {
+					task = session.Audit[0].Action
+				}
+				children = append(children, map[string]any{"id": session.ID, "name": session.AgentName, "task": task, "status": session.Status, "at": session.LastSeen, "parent": session.Parent})
+			}
+			continue
+		}
+		if lead.ID == "" || session.LastSeen > lead.LastSeen || session.LastSeen == lead.LastSeen && session.ID < lead.ID {
+			lead = session
+		}
+	}
+	item := map[string]any{"id": grant.ID, "name": name, "client_name": grant.ClientName, "live": live, "working": working,
+		"last_used_at": grant.LastUsedAt, "track": lead.Track, "lanes": lead.Lanes, "capabilities": lead.Capabilities,
+		"loops": []Loop{}, "uses": []Use{}, "session_id": lead.ID, "sessions": sessions, "children": children}
+	for _, loop := range f.loops {
+		if sessions[loop.SessionID] {
+			item["loops"] = append(item["loops"].([]Loop), loop)
+		}
+	}
+	seen := map[string]bool{}
+	for i := len(f.uses) - 1; i >= 0; i-- {
+		use := f.uses[i]
+		key := use.Kind + "\x00" + use.Name
+		if sessions[use.SessionID] && !seen[key] {
+			seen[key] = true
+			item["uses"] = append(item["uses"].([]Use), use)
+		}
+	}
+	if agent.Track != "" && item["track"] == "" {
+		item["track"] = agent.Track
+	}
+	return item
 }

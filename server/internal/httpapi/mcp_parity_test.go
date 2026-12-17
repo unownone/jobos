@@ -43,7 +43,7 @@ func TestMCPParitySurfacesViaTools(t *testing.T) {
 	listed := mcpCall(t, ts.URL, access, session, `{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}`)
 	listBody := readBody(listed)
 	for _, name := range []string{
-		"create_invite", "create_agent", "rotate_agent_key", "create_message",
+		"create_agent", "rotate_agent_key", "create_message",
 		"create_skill", "fork_skill", "promote_recording", "skills_zip",
 		"hygiene", "import_jobs", "export_ledger", "add_token_burn",
 		"a2a_directory", "create_peer", "poll_events",
@@ -70,11 +70,6 @@ func TestMCPParitySurfacesViaTools(t *testing.T) {
 	seed := mcpToolText(t, ts.URL, access, session, 112, "seed_registry", `{}`)
 	if !strings.Contains(seed, `"seeded"`) {
 		t.Fatalf("seed_registry %s", seed)
-	}
-
-	inviteText := mcpToolText(t, ts.URL, access, session, 12, "create_invite", `{}`)
-	if !strings.Contains(inviteText, "/mcp") || !strings.Contains(inviteText, "Name yourself") {
-		t.Fatalf("create_invite missing prompt: %s", inviteText)
 	}
 
 	agentText := mcpToolText(t, ts.URL, access, session, 13, "create_agent", `{"display_name":"parity-bot","track":"discovery"}`)
@@ -247,29 +242,6 @@ func TestRealtimeRecentPollBuffer(t *testing.T) {
 	empty := hub.Recent("acc", all[1].Seq, 10)
 	if len(empty) != 0 {
 		t.Fatalf("expected empty %#v", empty)
-	}
-}
-
-func TestMCPCreateInviteRejectsInvalidMode(t *testing.T) {
-	ts, _ := parityTestServer(t)
-	defer ts.Close()
-
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
-	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"modeadmin","password":"long-enough"}`, "")
-	csrf := res.Header.Get("X-CSRF")
-	res.Body.Close()
-	res = putBody(t, client, ts.URL+"/api/candidate", "text/yaml", readyCandidateYAML, csrf)
-	res.Body.Close()
-
-	access, session := mcpOAuthSession(t, client, ts.URL, csrf)
-
-	okText, isErr := mcpToolResult(t, ts.URL, access, session, 2, "create_invite", `{}`)
-	if isErr {
-		t.Fatalf("create_invite %s", okText)
-	}
-	if !strings.Contains(okText, `"mode": "agent"`) && !strings.Contains(okText, `"mode":"agent"`) {
-		t.Fatalf("agent mode missing: %s", okText)
 	}
 }
 

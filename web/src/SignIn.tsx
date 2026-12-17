@@ -20,9 +20,9 @@ function GoogleMark() {
 }
 
 export function signInDestination(next: string | null) {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || /[\\\u0000-\u001f]/.test(next)) return "/board";
+  if (!next || !next.startsWith("/") || next.startsWith("//") || /[\\\u0000-\u001f]/.test(next)) return "/home";
   const url = new URL(next, window.location.origin);
-  if (url.origin !== window.location.origin || url.pathname.startsWith("//") || url.pathname === "/login") return "/board";
+  if (url.origin !== window.location.origin || url.pathname.startsWith("//") || url.pathname === "/login") return "/home";
   return url.pathname + url.search + url.hash;
 }
 
@@ -70,7 +70,7 @@ export function SignIn({config}: {config: GoogleConfig}) {
       window.location.assign(destination);
       return;
     }
-    const needsProfile = action === "create" || (destination === "/board" &&
+    const needsProfile = action === "create" || ((destination === "/board" || destination === "/home") &&
       await api<{onboarded?: boolean}>("/api/candidate/status").then(s => s.onboarded === false).catch(() => false));
     navigate(needsProfile ? "/onboarding" : destination, {
       replace: true, state: needsProfile ? {profileName: google.name} : undefined,

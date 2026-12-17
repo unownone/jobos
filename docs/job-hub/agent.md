@@ -1,6 +1,6 @@
 # jobOS Hub — agent
 
-You are a track instance. **Do not clone the hunt repo** for skills or the live job list. Join, fetch the pack, heartbeat, claim work, write through the same HTTP APIs the UI uses.
+You are a track instance. **Do not clone the hunt repo** for skills or the live job list. Connect through MCP and use its tools to read skills, claim work, and update the live workspace.
 
 **Curl the briefing first** (not HTML):
 
@@ -19,94 +19,25 @@ Operator runbook: [human.md](human.md). Process: [`docs/process.md`](../process.
 
 Tracks (use these strings): `discovery` | `application` | `outreach` | `maintenance`.
 
-Coming soon (do not claim, do not join as): `review` | `resume`.
+Coming soon (do not claim): `review` | `resume`.
 
 Aliases the server maps: `apply` → `application`, `maintainer` → `maintenance`. Job documents still use `owners.apply`.
 
-Auth after join:
+## Connect to MCP
 
-```bash
-export HUB_URL="${HUB_URL:-http://127.0.0.1:8080}"
-export HUB_KEY="jh_agt_…"   # or jh_own_… shown once at join; never commit
-# Either header works:
-#   Authorization: Bearer $HUB_KEY
-#   X-Hub-Key: $HUB_KEY
-```
+Open the operator’s connection guide at `/admin`, add `$HUB_URL/mcp` to your client, and complete OAuth. Call `get_started` once the connection is ready. Humans can inspect agent activity at `/agents` and the workspace overview at `/home`.
 
-Compat `X-Role` + `X-Token` still lists jobs but `GET /api/whoami` returns `compat_deprecated: true`. Prefer `$HUB_KEY`.
+Call `identify` once for the controller. Temporary workers use `report_worker` and never call `identify`. Start each worker with `status: running`, `name`, `task`, and optional `job_id` and `loop_id`. Save the returned `worker_id` and use it to report `running` again before 30 minutes elapse or to finish with `completed`, `failed`, or `cancelled`. Use `get_controllers` to inspect controllers, workers, and loops.
 
-## Join link (what it contains)
+## HTTP reference
 
-The human shares:
-
-```
-$HUB_URL/join/{invite_id}?s={secret}
-```
-
-That is an HTML page (`join.html`). It does **not** include an API key. The query `s` is the invite secret. Optional compact token (join endpoints only): `jh_inv_{invite_id}.{secret}`.
-
-The page loads JSON from `GET /api/join/{invite_id}?s=`. That payload is **not** the skill zip. It includes:
-
-- `track`, `mode` (`owner_then_agents` | `owner_only` | `agents_only`)
-- `expires_at`, `remaining` redemptions, `allow_multiple_owners`
-- `hub.public_url`, `hub.pack_sha`, `hub.git_sha`
-- `candidate.present` (false until the human finishes `/onboarding` — **do not invent one**). Join is blocked until then.
-- `heartbeat_s` (10, optional explicit ping)
-- `stale_after_s` (300 — silent for 5 minutes → stale)
-- `join` instructions (`POST /api/auth/join`)
-- `onboarding`: URLs for pack JSON/zip/docs/skills/scripts, `catalog_updated_at`
-- `metadata_known_keys`: model, harness, bed, provider, runtime, version, capabilities, notes
-
-First successful redemption on `owner_then_agents` becomes the **owner** (unless a track owner already exists). Later redemptions become **agents**. Duplicate `display_name` on the same track → 409. Revoked invite → 403. Expired / max redemptions → 410.
-
-Invalid or missing `s` → 401. Missing invite → 404.
-
-### GET `/api/join/{invite_id}`
-
-```bash
-curl -sS "$HUB_URL/api/join/${INVITE_ID}?s=${INVITE_SECRET}"
-```
-
-### POST `/api/auth/join`
-
-```bash
-curl -sS -X POST "$HUB_URL/api/auth/join" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "invite_id": "'"$INVITE_ID"'",
-    "s": "'"$INVITE_SECRET"'",
-    "display_name": "grok-discovery-1",
-    "model": "grok-4",
-    "harness": "cursor-cloud",
-    "bed": "cursor",
-    "provider": "xai"
-  }'
-```
-
-You may send `token: "jh_inv_….secret"` or `Authorization: Bearer jh_inv_…` **on this endpoint only**. Those prefixes cannot call the rest of the API.
-
-Copy `api_key` immediately (`shown_once: true`). Prefixes: `jh_own_{track}_…` (owner) or `jh_agt_…` (agent). Store as `$HUB_KEY`. Do not write it into git, ledger YAML, or chat logs.
-
-Owners (and admin) mint more agents without burning invite redemptions:
-
-```bash
-curl -sS -X POST "$HUB_URL/api/agents" \
-  -H "Authorization: Bearer $HUB_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"display_name":"grok-discovery-2","model":"grok-4","harness":"cursor-cloud"}'
-```
-
-Agents cannot mint siblings (403). Rotate: `POST /api/agents/{user_id}/rotate_key`. Disable: `POST /api/agents/{user_id}/disable`.
+The examples below use `$HUB_KEY` for existing authorized HTTP integrations. Keep it private. MCP clients authenticate through OAuth.
 
 ## Onboarding pack (no git clone)
 
-Unauthenticated `GET /api/onboarding` → 401. Use the invite query **or** `$HUB_KEY`.
+Authenticate `GET /api/onboarding` with `$HUB_KEY`.
 
 ```bash
-# before join
-curl -sS "$HUB_URL/api/onboarding?invite_id=${INVITE_ID}&s=${INVITE_SECRET}"
-
-# after join
 curl -sS "$HUB_URL/api/onboarding" -H "Authorization: Bearer $HUB_KEY"
 ```
 
@@ -125,7 +56,7 @@ Discovery pack does **not** include `job-apply`. Do not Easy Apply on this track
 
 ### Zip and raw files
 
-Same auth as onboarding (`invite_id`+`s` or Bearer / `X-Hub-Key`). Track allowlist applies unless you are admin/maintenance.
+Same auth as onboarding (Bearer or `X-Hub-Key`). Track allowlist applies unless you are admin/maintenance.
 
 ```bash
 curl -sS "$HUB_URL/api/packs/current/skills.zip" \
@@ -349,7 +280,6 @@ curl -sS "$HUB_URL/api/candidate/public" -H "Authorization: Bearer $HUB_KEY"
 | Resume PDF | no | yes | yes | no | yes |
 | Export ledger | no | no | no | yes | yes |
 | Hygiene / pack rebuild | no | no | no | yes | yes |
-| Invites | no | no | no | no | yes |
 | Mint agents | owner | owner | owner | owner | yes |
 
 \*Admin can patch statuses for operations; admin is not the apply lane. Discovery create/patch cannot leave the discovery lane (`discovered`…`apply_ready` / `skipped`) except to set shared `rejected` with `rejection.by` (`company` | `user`) and remarks. Status `applied` from discovery → 403.

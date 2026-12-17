@@ -147,7 +147,7 @@ describe("data pending", () => {
     });
   });
 
-  const tabNames = ["jobs", "people", "candidate", "skills", "mcps", "memory"] as const;
+  const tabNames = ["jobs", "people", "candidate"] as const;
 
   it("scaffolds jobs on first paint and disables all tabs", () => {
     setupData();

@@ -29,3 +29,13 @@ Replace example IDs and tokens with returned values. Read-only steps can run ind
  {"tool":"list_jobs","args":{"board_id":"Remote","limit":10,"offset":0}}
 ]
 ```
+
+
+## Focus and source records
+
+Read `get_focus` with `job_id` before acting. Check prior events and contacts to avoid duplicates. Preserve existing authorization and status rules. Use `record_activity` with the same `job_id`, `kind`, original HTTPS `url`, provider `record_id`, short `note` and RFC3339 `at`. Read back the folder to confirm.
+
+- Use `deadline` or `interview` with scheduled time, `route` for sourced research, and `file` for a durable artifact link.
+- Use `applied` for a confirmed receipt, `sent` for the exact sent message, `reply` for an incoming response and `read` only for an observed mailbox read. Identify the contact and channel. Label thread-only links. Never invent evidence, include tokens or claim independent verification.
+- If confirmation is missing, record a note and reconcile before retrying. A draft is never a send.
+- For routine follow-ups wait for `Follow up` in `get_focus` and check the latest thread. Allow at least ten days after applying and the configured interval after subsequent updates (default five days). Reminders grant no authority to send or advance a stage.

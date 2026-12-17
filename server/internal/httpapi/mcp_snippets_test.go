@@ -52,7 +52,6 @@ func TestToolCatalogCoversParitySurface(t *testing.T) {
 		"list_skills", "get_skill", "create_skill", "patch_skill", "fork_skill",
 		"list_mcps", "get_mcp",
 		"list_recordings", "get_recording", "create_recording", "proctor_recording", "promote_recording", "decline_recording",
-		"list_invites", "create_invite", "revoke_invite",
 		"list_agents", "create_agent", "rotate_agent_key", "disable_agent",
 		"list_people", "create_person", "list_events", "heartbeat",
 		"list_presence", "get_presence",

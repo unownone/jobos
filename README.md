@@ -38,7 +38,7 @@ The live coordination plane is **jobOS Hub**: the Go API and the React SPA. Main
 
 ## Start here
 
-**Onboard the candidate before anything else.** The Hub will not let you hunt, invite agents, or send A2A messages until a truthful profile exists. Do not invent one. Do not ship `candidate.example.yaml` as live data.
+**Onboard the candidate before anything else.** The Hub will not let you hunt or send A2A messages until a truthful profile exists. Do not invent one. Do not ship `candidate.example.yaml` as live data.
 
 1. **Install the Hub** — [`docs/install.md`](docs/install.md) / [`INSTALL.md`](INSTALL.md).
    - Default Compose (SPA on **8080**, API on **8081**): `docker compose up -d --build`
@@ -49,11 +49,13 @@ The live coordination plane is **jobOS Hub**: the Go API and the React SPA. Main
    - Production on this repo is Cloud Run (Cloud Build + Secret Manager). Details: [`docs/deploy.md`](docs/deploy.md). Feature walkthrough: [`docs/demo/README.md`](docs/demo/README.md).
 2. **Create the admin** at the printed `/admin/signup` URL (one-time).
 3. **Fill `/onboarding`** (identity, titles, locations, resume PDF). This is mandatory.
-4. Read [`docs/process.md`](docs/process.md). Pick a role in [`AGENTS.md`](AGENTS.md) / [`docs/roles.md`](docs/roles.md).
+4. Open `/admin` to connect your AI client to `/mcp` through OAuth. Watch controllers and workers at `/agents` and the workspace overview at `/home`. Read [`docs/process.md`](docs/process.md). Pick a role in [`AGENTS.md`](AGENTS.md) / [`docs/roles.md`](docs/roles.md).
 5. Discovery runs catalog → research → shortlist. **No Easy Apply.**
 6. Apply and outreach consume packets. Cross-agent talk is **A2A** ([`docs/job-hub/a2a.md`](docs/job-hub/a2a.md)) plus the Hub inbox.
 
-**Always use Hub registry skills and MCPs** when the Hub is up (`GET /api/registry/skills`, after join). If you use a tool outside the registry, record it and add a memory fact. Maintainer still owns `skill.record` proctor.
+Call `identify` once for the controller. Temporary workers use `report_worker` and never call `identify`. Start each worker with `status: running`, `name`, `task`, and optional `job_id` and `loop_id`. Save the returned `worker_id` and use it to report `running` again before 30 minutes elapse or to finish with `completed`, `failed`, or `cancelled`. Use `get_controllers` to inspect controllers, workers, and loops.
+
+**Always use Hub registry skills and MCPs** when the Hub is up (`GET /api/registry/skills`, after authentication). If you use a tool outside the registry, record it and add a memory fact. Maintainer still owns `skill.record` proctor.
 
 Airgapped bots without a Hub still copy [`profiles/candidate.example.yaml`](profiles/candidate.example.yaml) to `profiles/candidate.yaml` locally, put PDFs in [`assets/resume/`](assets/resume/), and write [`ledger/`](ledger/README.md). Git remains the airgap protocol.
 
@@ -72,7 +74,7 @@ Combined “search and Easy Apply” agents optimize for volume. This harness op
 
 ## Coming soon
 
-These are **not shipped**. Do not claim them. Do not mint Hub invites for them.
+These are **not shipped**. Do not claim them.
 
 - **Deployed agents** — use advanced jobOS agents who have a better handling of the browser and are cheaper. Future capability only.
 - **Review** — feedback on the candidate profile/resume and shortlisted jobs. Stub.
@@ -132,11 +134,11 @@ Full writeup: [`docs/architecture.md`](docs/architecture.md). Domain names: [`CO
 
 ## Shared list: Hub is canonical
 
-Canonical jobs, events, people, skills, memory, and queue traffic live in **jobOS Hub** (Postgres when `DATABASE_URL` is set, otherwise the in-memory store; blobs via the memory, filesystem, or S3 driver), namespaced by account id. Queue leases are `queue_items` rows. Sign up at `/login`. The SPA is `/`. Board is `/board`.
+Canonical jobs, events, people, skills, memory, and queue traffic live in **jobOS Hub** (Postgres when `DATABASE_URL` is set, otherwise the in-memory store; blobs via the memory, filesystem, or S3 driver), namespaced by account id. Queue leases are `queue_items` rows. Sign up at `/login`. The workspace overview is `/home`. The job board is `/board`.
 
 `GET /api/export/ledger` writes a YAML snapshot when you need files. Git `ledger/` is **not** the live list.
 
-When `HUB_URL` is set, that is the live list — see [`docs/job-hub/human.md`](docs/job-hub/human.md) (operator) and [`docs/job-hub/agent.md`](docs/job-hub/agent.md) (join, pack, queue). **Maintainer ≠ discovery.** Multi-tenant design: [`docs/job-hub/multi-tenant.md`](docs/job-hub/multi-tenant.md).
+When `HUB_URL` is set, that is the live list — see [`docs/job-hub/human.md`](docs/job-hub/human.md) (operator) and [`docs/job-hub/agent.md`](docs/job-hub/agent.md) (MCP, pack, queue). **Maintainer ≠ discovery.** Multi-tenant design: [`docs/job-hub/multi-tenant.md`](docs/job-hub/multi-tenant.md).
 
 | Layer | What it is | When to use |
 | --- | --- | --- |
@@ -148,7 +150,7 @@ When `HUB_URL` is set, that is the live list — see [`docs/job-hub/human.md`](d
 
 ## Skills in this repo
 
-GitHub `skills/` (role playbooks) and `skills/starters/` (tagged platform YAML) are the **defaults**. Hub writes them into the registry DB on boot / pack rebuild. Live agents prefer `GET /api/registry/skills` (Bearer after join). Contract: [`docs/catalogs/skill-outline.md`](docs/catalogs/skill-outline.md).
+GitHub `skills/` (role playbooks) and `skills/starters/` (tagged platform YAML) are the **defaults**. Hub writes them into the registry DB on boot / pack rebuild. Live agents prefer `GET /api/registry/skills` (Bearer after authentication). Contract: [`docs/catalogs/skill-outline.md`](docs/catalogs/skill-outline.md).
 
 | Skill | Owner | Job |
 | --- | --- | --- |
