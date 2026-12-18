@@ -74,6 +74,48 @@ func assignStub(dest, src any) error {
 		}
 		*d = &n
 		return nil
+	case *int64:
+		if src == nil {
+			return fmt.Errorf("cannot scan NULL into *int64")
+		}
+		n, ok := src.(int64)
+		if !ok {
+			return fmt.Errorf("want int64, got %T", src)
+		}
+		*d = n
+		return nil
+	case **float64:
+		if src == nil {
+			*d = nil
+			return nil
+		}
+		f, ok := src.(float64)
+		if !ok {
+			return fmt.Errorf("want float64, got %T", src)
+		}
+		*d = &f
+		return nil
+	case *bool:
+		if src == nil {
+			return fmt.Errorf("cannot scan NULL into *bool")
+		}
+		b, ok := src.(bool)
+		if !ok {
+			return fmt.Errorf("want bool, got %T", src)
+		}
+		*d = b
+		return nil
+	case *[]byte:
+		if src == nil {
+			*d = nil
+			return nil
+		}
+		b, ok := src.([]byte)
+		if !ok {
+			return fmt.Errorf("want []byte, got %T", src)
+		}
+		*d = b
+		return nil
 	default:
 		return fmt.Errorf("unsupported dest %T", dest)
 	}
