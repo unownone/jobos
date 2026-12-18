@@ -862,25 +862,34 @@ func saveJob(ctx context.Context, db interface {
 	return err
 }
 
-const jobSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats, req_id,
-	sources_json, status, score, owners_json, apply_packet_json, outreach_packet_json, research_json, proof_json,
-	notes, description, expectations, pay, posted_at, expires_at, expiry_source, rejection_json, conflicts_json, stopped, stop_reason,
-	created_at, updated_at, created_by_role, ` + jobTagsSelect + ` FROM jobs`
+const jobSelect = `SELECT account_id, id, COALESCE(company, ''), COALESCE(title, ''), COALESCE(location, ''), COALESCE(remote, ''), COALESCE(url, ''), COALESCE(apply_url, ''), COALESCE(apply_kind, ''), COALESCE(ats, ''), COALESCE(req_id, ''),
+	COALESCE(sources_json, '[]'), status, score, COALESCE(owners_json, '{}'), COALESCE(apply_packet_json, '{}'), COALESCE(outreach_packet_json, '{}'), COALESCE(research_json, '{}'), COALESCE(proof_json, '{}'),
+	COALESCE(notes, ''), COALESCE(description, ''), COALESCE(expectations, ''), COALESCE(pay, ''), COALESCE(posted_at, ''), COALESCE(expires_at, ''), COALESCE(expiry_source, ''), COALESCE(rejection_json, '{}'), COALESCE(conflicts_json, '[]'), COALESCE(stopped, FALSE), COALESCE(stop_reason, ''),
+	COALESCE(created_at, ''), COALESCE(updated_at, ''), COALESCE(created_by_role, ''), ` + jobTagsSelect + ` FROM jobs`
 
-const jobCardSelect = `SELECT account_id, id, company, title, location, remote, url, apply_url, apply_kind, ats,
-	status, score, pay, posted_at, expires_at, expiry_source, notes, rejection_json, stopped, stop_reason, updated_at, ` + jobTagsSelect + ` FROM jobs`
+const jobCardSelect = `SELECT account_id, id, COALESCE(company, ''), COALESCE(title, ''), COALESCE(location, ''), COALESCE(remote, ''), COALESCE(url, ''), COALESCE(apply_url, ''), COALESCE(apply_kind, ''), COALESCE(ats, ''),
+	status, score, COALESCE(pay, ''), COALESCE(posted_at, ''), COALESCE(expires_at, ''), COALESCE(expiry_source, ''), COALESCE(notes, ''), COALESCE(rejection_json, '{}'), COALESCE(stopped, FALSE), COALESCE(stop_reason, ''), COALESCE(updated_at, ''), ` + jobTagsSelect + ` FROM jobs`
 
 const jobTagsSelect = `(SELECT COALESCE(json_agg(json_build_object('name', t.name, 'value_type', t.value_type, 'value', CASE t.value_type WHEN 'int' THEN to_json(t.int_value) WHEN 'string' THEN to_json(t.string_value) WHEN 'boolean' THEN to_json(t.boolean_value) END) ORDER BY t.name), '[]'::json) FROM job_tags t WHERE t.account_id=jobs.account_id AND t.job_id=jobs.id)`
 
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
 func scanJob(row pgx.Row) (Job, error) {
 	var j Job
-	var sources, owners, apply, outreach, research, proof, rejection, conflicts string
+	var company, title, location, remote, jobURL, applyURL, applyKind, ats, reqID *string
+	var sources, owners, apply, outreach, research, proof *string
+	var notes, desc, exp, pay, posted, expires, expSrc, rejection, conflicts, stopReason, created, updated, createdBy *string
 	var tags []byte
 	err := row.Scan(
-		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL, &j.ApplyKind, &j.ATS, &j.ReqID,
+		&j.AccountID, &j.ID, &company, &title, &location, &remote, &jobURL, &applyURL, &applyKind, &ats, &reqID,
 		&sources, &j.Status, &j.Score, &owners, &apply, &outreach, &research, &proof,
-		&j.Notes, &j.Description, &j.Expectations, &j.Pay, &j.PostedAt, &j.ExpiresAt, &j.ExpirySource, &rejection, &conflicts, &j.Stopped, &j.StopReason,
-		&j.CreatedAt, &j.UpdatedAt, &j.CreatedByRole, &tags,
+		&notes, &desc, &exp, &pay, &posted, &expires, &expSrc, &rejection, &conflicts, &j.Stopped, &stopReason,
+		&created, &updated, &createdBy, &tags,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
@@ -888,21 +897,27 @@ func scanJob(row pgx.Row) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	j.Company, j.Title, j.Location, j.Remote = derefStr(company), derefStr(title), derefStr(location), derefStr(remote)
+	j.URL, j.ApplyURL, j.ApplyKind, j.ATS, j.ReqID = derefStr(jobURL), derefStr(applyURL), derefStr(applyKind), derefStr(ats), derefStr(reqID)
+	j.Notes, j.Description, j.Expectations, j.Pay = derefStr(notes), derefStr(desc), derefStr(exp), derefStr(pay)
+	j.PostedAt, j.ExpiresAt, j.ExpirySource, j.StopReason = derefStr(posted), derefStr(expires), derefStr(expSrc), derefStr(stopReason)
+	j.CreatedAt, j.UpdatedAt, j.CreatedByRole = derefStr(created), derefStr(updated), derefStr(createdBy)
 	j.Refresh(time.Now())
 	j.Tags = decodeTags(tags)
-	j.Sources, j.Owners, j.ApplyPacket, j.OutreachPacket = []byte(sources), []byte(owners), []byte(apply), []byte(outreach)
-	j.Research, j.Proof, j.Rejection, j.Conflicts = []byte(research), []byte(proof), []byte(rejection), []byte(conflicts)
+	j.Sources, j.Owners, j.ApplyPacket, j.OutreachPacket = []byte(derefStr(sources)), []byte(derefStr(owners)), []byte(derefStr(apply)), []byte(derefStr(outreach))
+	j.Research, j.Proof, j.Rejection, j.Conflicts = []byte(derefStr(research)), []byte(derefStr(proof)), []byte(derefStr(rejection)), []byte(derefStr(conflicts))
 	return j, nil
 }
 
 func scanJobCard(row pgx.Row) (Job, error) {
 	var j Job
-	var rejection string
+	var company, title, location, remote, jobURL, applyURL, applyKind, ats *string
+	var pay, posted, expires, expSrc, notes, rejection, stopReason, updated *string
 	var tags []byte
 	err := row.Scan(
-		&j.AccountID, &j.ID, &j.Company, &j.Title, &j.Location, &j.Remote, &j.URL, &j.ApplyURL,
-		&j.ApplyKind, &j.ATS, &j.Status, &j.Score, &j.Pay, &j.PostedAt, &j.ExpiresAt, &j.ExpirySource,
-		&j.Notes, &rejection, &j.Stopped, &j.StopReason, &j.UpdatedAt, &tags,
+		&j.AccountID, &j.ID, &company, &title, &location, &remote, &jobURL, &applyURL,
+		&applyKind, &ats, &j.Status, &j.Score, &pay, &posted, &expires, &expSrc,
+		&notes, &rejection, &j.Stopped, &stopReason, &updated, &tags,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
@@ -910,9 +925,13 @@ func scanJobCard(row pgx.Row) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	j.Company, j.Title, j.Location, j.Remote = derefStr(company), derefStr(title), derefStr(location), derefStr(remote)
+	j.URL, j.ApplyURL, j.ApplyKind, j.ATS = derefStr(jobURL), derefStr(applyURL), derefStr(applyKind), derefStr(ats)
+	j.Pay, j.PostedAt, j.ExpiresAt, j.ExpirySource = derefStr(pay), derefStr(posted), derefStr(expires), derefStr(expSrc)
+	j.Notes, j.StopReason, j.UpdatedAt = derefStr(notes), derefStr(stopReason), derefStr(updated)
 	j.Refresh(time.Now())
 	j.Tags = decodeTags(tags)
-	j.Rejection = []byte(rejection)
+	j.Rejection = []byte(derefStr(rejection))
 	return j, nil
 }
 
@@ -1254,7 +1273,7 @@ func (p *Postgres) events(ctx context.Context, accountID, jobID string, limit in
 	if focus { // Keep large job patches and application packets out of the overview.
 		fields = `CASE WHEN action LIKE 'focus.%' THEN fields_json::text WHEN action IN ('patch','create') THEN json_build_object('status',fields_json::jsonb->>'status','controller_id',fields_json::jsonb->>'controller_id')::text ELSE '{}' END`
 	}
-	q := `SELECT id, account_id, ts, job_id, actor_role, actor, action, from_status, to_status, note, ` + fields + ` FROM events WHERE account_id=$1`
+	q := `SELECT id, account_id, ts, COALESCE(job_id, ''), COALESCE(actor_role, ''), COALESCE(actor, ''), action, COALESCE(from_status, ''), COALESCE(to_status, ''), COALESCE(note, ''), COALESCE((` + fields + `), '{}') FROM events WHERE account_id=$1`
 	if focus {
 		q += " AND (action LIKE 'focus.%' OR action IN ('create','patch') OR to_status <> '')"
 	}
@@ -1292,15 +1311,29 @@ func (p *Postgres) events(ctx context.Context, accountID, jobID string, limit in
 	defer rows.Close()
 	var out []Event
 	for rows.Next() {
-		var e Event
-		var fields string
-		if err := rows.Scan(&e.ID, &e.AccountID, &e.TS, &e.JobID, &e.ActorRole, &e.Actor, &e.Action, &e.FromStatus, &e.ToStatus, &e.Note, &fields); err != nil {
+		e, err := scanEvent(rows)
+		if err != nil {
 			return nil, err
 		}
-		e.Fields = []byte(fields)
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+func scanEvent(row pgx.Row) (Event, error) {
+	var e Event
+	var jobID, actorRole, actor, fromStatus, toStatus, note, fields *string
+	if err := row.Scan(&e.ID, &e.AccountID, &e.TS, &jobID, &actorRole, &actor, &e.Action, &fromStatus, &toStatus, &note, &fields); err != nil {
+		return Event{}, err
+	}
+	e.JobID = derefStr(jobID)
+	e.ActorRole = derefStr(actorRole)
+	e.Actor = derefStr(actor)
+	e.FromStatus = derefStr(fromStatus)
+	e.ToStatus = derefStr(toStatus)
+	e.Note = derefStr(note)
+	e.Fields = []byte(derefStr(fields))
+	return e, nil
 }
 
 func (p *Postgres) SaveQueue(ctx context.Context, q QueueItem) error {
