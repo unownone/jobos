@@ -1,0 +1,49 @@
+version: 1
+
+services:
+  backend:
+    build:
+      type: dockerfile
+      path: server/Dockerfile
+
+    port: 8080
+
+    domains:
+      - jobs.ikr.one
+
+    replicas: 1
+    strategy: blue-green
+
+    resources:
+      memory: 2Gi
+      cpu: 2
+
+    health:
+      readiness:
+        path: /health
+        interval: 5s
+        timeout: 3s
+
+      liveness:
+        path: /health
+        interval: 30s
+        failures: 3
+
+    env:
+      DATABASE_URL:
+        secret: true
+        required: true
+
+      HUB_ADDR: ":8080"
+      HUB_PUBLIC_URL: "https://jobs.ikr.one"
+      HUB_FRONTEND_URL: "https://jobos.ikr.one"
+      HUB_CORS_ORIGINS: "https://jobos.ikr.one"
+
+      FIREBASE_AUTH_ENABLED: "true"
+      FIREBASE_PROJECT_ID: "jobos-509314"
+
+      FIREBASE_API_KEY:
+        secret: true
+        required: true
+
+      FIRESTORE_BOARD_SYNC: "false"

@@ -3,8 +3,15 @@ package httpapi
 import (
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/unownone/jobos/server/internal/blob"
+	"github.com/unownone/jobos/server/internal/cache"
+	"github.com/unownone/jobos/server/internal/config"
+	"github.com/unownone/jobos/server/internal/realtime"
+	"github.com/unownone/jobos/server/internal/store"
 )
 
 func TestR2CORSCookiesAndHeaders(t *testing.T) {
@@ -150,5 +157,37 @@ func TestR2ResumeAndProfileAndConnect(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusFound || !strings.Contains(res.Header.Get("Location"), "/login?next=") {
 		t.Fatalf("connect %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+}
+
+func TestCORSAllowsIfNoneMatchAndExposesETag(t *testing.T) {
+	srv := New(config.Config{
+		PublicURL:   "https://jobs.ikr.one",
+		FrontendURL: "https://jobos.ikr.one",
+		CORSOrigins: []string{"https://jobos.ikr.one"},
+	}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+
+	pre, _ := http.NewRequest(http.MethodOptions, ts.URL+"/api/jobs", nil)
+	pre.Header.Set("Origin", "https://jobos.ikr.one")
+	pre.Header.Set("Access-Control-Request-Method", "GET")
+	pre.Header.Set("Access-Control-Request-Headers", "If-None-Match")
+	res, err := http.DefaultClient.Do(pre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("preflight status=%d", res.StatusCode)
+	}
+	if got := res.Header.Get("Access-Control-Allow-Origin"); got != "https://jobos.ikr.one" {
+		t.Fatalf("allow-origin=%q", got)
+	}
+	if got := res.Header.Get("Access-Control-Allow-Headers"); !strings.Contains(got, "If-None-Match") {
+		t.Fatalf("allow-headers=%q missing If-None-Match", got)
+	}
+	if got := res.Header.Get("Access-Control-Expose-Headers"); !strings.Contains(got, "ETag") {
+		t.Fatalf("expose-headers=%q missing ETag", got)
 	}
 }

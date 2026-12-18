@@ -1,9 +1,20 @@
 // Push contains no applicant or job data. Only display counts on the lock screen.
+const apiOrigin = (() => {
+  try {
+    return (new URL(self.location.href).searchParams.get("api") || "").replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+})();
+
 self.addEventListener("push", event => {
   event.waitUntil((async () => {
     let body = "Open the board to check listing deadlines.";
     try {
-      const response = await fetch("/api/expiry-digest?push=1", { credentials: "same-origin", cache: "no-store" });
+      const response = await fetch(`${apiOrigin}/api/expiry-digest?push=1`, {
+        credentials: apiOrigin ? "include" : "same-origin",
+        cache: "no-store",
+      });
       if (response.ok) {
         const { expiring, expired } = await response.json();
         const parts = [];

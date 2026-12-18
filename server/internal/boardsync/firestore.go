@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/unownone/jobos/server/internal/gcp"
+	"golang.org/x/oauth2"
 )
 
 var uidPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -21,28 +22,48 @@ var uidPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 type Publisher struct {
 	projectID   string
 	client      *http.Client
-	tokenURL    string
 	mu          sync.Mutex
-	token       string
-	tokenExpiry time.Time
+	tokenSource oauth2.TokenSource
 }
 
 func NewPublisher(projectID string) *Publisher {
-	return &Publisher{projectID: projectID, client: &http.Client{Timeout: 10 * time.Second}, tokenURL: gcp.TokenURL}
+	return &Publisher{projectID: projectID, client: &http.Client{Timeout: 10 * time.Second}}
 }
-func (p *Publisher) accessToken(ctx context.Context) (string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.token != "" && time.Now().Add(time.Minute).Before(p.tokenExpiry) {
-		return p.token, nil
+
+func NewPublisherWithTokenSource(projectID string, ts oauth2.TokenSource) *Publisher {
+	if ts != nil {
+		ts = oauth2.ReuseTokenSource(nil, ts)
 	}
-	token, expiry, err := gcp.Token(ctx, p.client, p.tokenURL)
+	return &Publisher{
+		projectID:   projectID,
+		client:      &http.Client{Timeout: 10 * time.Second},
+		tokenSource: ts,
+	}
+}
+
+func (p *Publisher) accessToken() (string, error) {
+	p.mu.Lock()
+	ts := p.tokenSource
+	if ts == nil {
+		var err error
+		ts, _, err = gcp.DefaultTokenSource(context.Background())
+		if err != nil {
+			p.mu.Unlock()
+			return "", err
+		}
+		p.tokenSource = ts
+	}
+	p.mu.Unlock()
+	tok, err := ts.Token()
 	if err != nil {
 		return "", err
 	}
-	p.token, p.tokenExpiry = token, expiry
-	return p.token, nil
+	if tok.AccessToken == "" {
+		return "", errors.New("empty access token")
+	}
+	return tok.AccessToken, nil
 }
+
 func (p *Publisher) Publish(ctx context.Context, uid string, revision int64) error {
 	if p.projectID == "" {
 		return errors.New("Firestore project ID is required")
@@ -53,7 +74,7 @@ func (p *Publisher) Publish(ctx context.Context, uid string, revision int64) err
 	if revision < 0 {
 		return errors.New("revision must be nonnegative")
 	}
-	token, err := p.accessToken(ctx)
+	token, err := p.accessToken()
 	if err != nil {
 		return err
 	}

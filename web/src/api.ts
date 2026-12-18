@@ -66,6 +66,12 @@ function isAuthTransition(path: string, method: string): boolean {
   return method === "POST" && /^\/api\/auth\/(?:login|signup|firebase|bootstrap|logout)$/.test(path);
 }
 
+export const API_ORIGIN = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
+export function apiURL(path: string): string {
+  return `${API_ORIGIN}${path}`;
+}
+
 export async function api<T = unknown>(path: string, options: ApiOptions = {}): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (options.body && !headers.has("Content-Type") && typeof options.body === "string") {
@@ -81,7 +87,7 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
     const tag = etags.get(path);
     if (tag && !headers.has("If-None-Match")) headers.set("If-None-Match", tag);
   }
-  const res = await fetch(path, { credentials: "include", ...options, headers });
+  const res = await fetch(apiURL(path), { credentials: "include", ...options, headers });
   // Public sign-in discovery can race an anonymous /me response. It is
   // independent of the previous account and carries no session state.
   if (path === "/api/auth/firebase" && method === "GET" && res.ok) return res.json();

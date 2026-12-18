@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, ApiError } from "./api";
+import { api, ApiError, apiURL } from "./api";
 import type { GoogleConfig } from "./google";
 import { PendingButton, useKeyedPending } from "./pending";
 import mascot from "./assets/brand/mascot.png";
@@ -67,7 +67,7 @@ export function SignIn({config}: {config: GoogleConfig}) {
   async function finish(action: string, google: Identity) {
     if (config.boardSync) await import("./google").then(m => m.persistBoardAuth()).catch(() => {});
     if (consent) {
-      window.location.assign(destination);
+      window.location.assign(apiURL(destination));
       return;
     }
     const needsProfile = action === "create" || ((destination === "/board" || destination === "/home") &&

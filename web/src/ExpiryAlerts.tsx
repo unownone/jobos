@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, API_ORIGIN } from "./api";
 
 type Settings = { enabled: boolean; public_key: string };
 type Notice = { id: string; title: string; company: string; expires_at: string; expiry_source: string };
@@ -45,7 +45,8 @@ export function ExpiryAlerts({ expanded, onReview }: { expanded: boolean; onRevi
           setError("Allow notifications in your browser settings to receive expiry alerts.");
           return;
         }
-        await navigator.serviceWorker.register("/expiry-worker.js");
+        const workerURL = API_ORIGIN ? `/expiry-worker.js?api=${encodeURIComponent(API_ORIGIN)}` : "/expiry-worker.js";
+        await navigator.serviceWorker.register(workerURL);
         const worker = await navigator.serviceWorker.ready;
         const old = await worker.pushManager.getSubscription();
         if (old) await old.unsubscribe();

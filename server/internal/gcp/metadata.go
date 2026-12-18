@@ -1,42 +1,24 @@
-// Package gcp provides the metadata operations used by the Hub on Cloud Run.
+// Package gcp provides portable Google Cloud authentication via Application
+// Default Credentials (supporting both Cloud Run metadata and external WIF)
+// and metadata helpers used by the Hub.
 package gcp
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"time"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
 )
 
 const Metadata = "http://metadata.google.internal/computeMetadata/v1/"
-const TokenURL = Metadata + "instance/service-accounts/default/token"
+const CloudPlatformScope = "https://www.googleapis.com/auth/cloud-platform"
 
-func Token(ctx context.Context, client *http.Client, endpoint string) (string, time.Time, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+// DefaultTokenSource returns a reusable, auto-refreshing OAuth2 TokenSource
+// backed by Application Default Credentials (GCE metadata or external WIF).
+func DefaultTokenSource(ctx context.Context) (oauth2.TokenSource, string, error) {
+	creds, err := google.FindDefaultCredentials(ctx, CloudPlatformScope)
 	if err != nil {
-		return "", time.Time{}, err
+		return nil, "", err
 	}
-	req.Header.Set("Metadata-Flavor", "Google")
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", time.Time{}, fmt.Errorf("metadata token endpoint: %s", resp.Status)
-	}
-	var data struct {
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int64  `json:"expires_in"`
-	}
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data); err != nil {
-		return "", time.Time{}, err
-	}
-	if data.AccessToken == "" || data.ExpiresIn <= 0 {
-		return "", time.Time{}, errors.New("metadata returned invalid access token")
-	}
-	return data.AccessToken, time.Now().Add(time.Duration(data.ExpiresIn) * time.Second), nil
+	return oauth2.ReuseTokenSource(nil, creds.TokenSource), creds.ProjectID, nil
 }

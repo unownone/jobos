@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"golang.org/x/oauth2"
 )
 
 type discoveryTransport func(*http.Request) (*http.Response, error)
@@ -41,8 +43,6 @@ func TestFirebaseDiscovery(t *testing.T) {
 					switch r.URL.Path {
 					case "/computeMetadata/v1/project/project-id":
 						body = "demo-project"
-					case "/computeMetadata/v1/instance/service-accounts/default/token":
-						body = `{"access_token":"private","expires_in":3600}`
 					default:
 						t.Fatal(r.URL)
 					}
@@ -73,7 +73,7 @@ func TestFirebaseDiscovery(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
-			err := cfg.discoverFirebase(context.Background(), client)
+			err := cfg.discoverFirebase(context.Background(), client, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "private"}))
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("unexpected result %v", err)
 			}

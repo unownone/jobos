@@ -12,6 +12,7 @@ import (
 type Config struct {
 	Addr        string
 	PublicURL   string
+	FrontendURL string
 	RepoRoot    string
 	WebRoot     string
 	DatabaseURL string
@@ -42,9 +43,11 @@ type Config struct {
 }
 
 func Load() Config {
+	publicURL := publicURLFromEnv()
 	cfg := Config{
 		Addr:                listenAddr(),
-		PublicURL:           publicURLFromEnv(),
+		PublicURL:           publicURL,
+		FrontendURL:         frontendURLFromEnv(publicURL),
 		RepoRoot:            env("HUB_REPO_ROOT", "/opt/jobos"),
 		WebRoot:             webRoot(),
 		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
@@ -153,6 +156,13 @@ func blobDriver() string {
 		return v
 	}
 	return "memory"
+}
+
+func frontendURLFromEnv(publicURL string) string {
+	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("HUB_FRONTEND_URL")), "/"); v != "" {
+		return v
+	}
+	return publicURL
 }
 
 // publicURLFromEnv prefers HUB_PUBLIC_URL. Coolify / compose often set only

@@ -18,17 +18,19 @@ RUN CGO_ENABLED=0 go build -o /hub ./cmd/hub
 
 FROM debian:bookworm-slim
 RUN for i in 1 2 3; do apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && break; [ "$i" -eq 3 ] && exit 1; sleep 5; done \
-  && rm -rf /var/lib/apt/lists/*
+  && rm -rf /var/lib/apt/lists/* \
+  && useradd --system --no-create-home --uid 10001 jobos
 COPY --from=build /hub /usr/local/bin/hub
-COPY --from=web /src/dist /opt/jobos/web
-COPY AGENTS.md llms.txt agents.txt /opt/jobos/
-COPY docs /opt/jobos/docs
-COPY skills /opt/jobos/skills
-COPY mcp /opt/jobos/mcp
-COPY scripts /opt/jobos/scripts
-COPY handoffs /opt/jobos/handoffs
+COPY --from=web --chown=jobos:jobos /src/dist /opt/jobos/web
+COPY --chown=jobos:jobos AGENTS.md llms.txt agents.txt /opt/jobos/
+COPY --chown=jobos:jobos docs /opt/jobos/docs
+COPY --chown=jobos:jobos skills /opt/jobos/skills
+COPY --chown=jobos:jobos mcp /opt/jobos/mcp
+COPY --chown=jobos:jobos scripts /opt/jobos/scripts
+COPY --chown=jobos:jobos handoffs /opt/jobos/handoffs
 COPY scripts/hub_healthcheck.sh /usr/local/bin/hub-healthcheck
 RUN chmod +x /usr/local/bin/hub-healthcheck
+USER jobos
 # Legacy Coolify/host compose publishes 8787. Railway/Render inject PORT and win.
 ENV HUB_REPO_ROOT=/opt/jobos \
     HUB_WEB_ROOT=/opt/jobos/web \
