@@ -1,4 +1,3 @@
-import {useSession} from "./session";
 import { Navigate, Route, Routes } from "react-router-dom";
 import {
   AdminSignup,
@@ -15,18 +14,13 @@ import {
   Users,
 } from "./hub";
 import { Agents } from "./Agents";
-import { Landing, NotFound, Start } from "./public";
-
-function Entry() {
-  const session = useSession();
-  return session.status === "in" ? <Navigate replace to="/home" /> : <Landing />;
-}
+import { NotFound } from "./public";
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Entry />} />
-      <Route path="/start" element={<Start />} />
+      <Route path="/" element={<Navigate replace to="/home" />} />
+      <Route path="/start" element={<Navigate to="/home" replace />} />
       <Route path="/login" element={<Login />} />
       <Route path="/admin/signup" element={<AdminSignup />} />
       <Route path="/home" element={<Gate>{(me) => <Home me={me} />}</Gate>} />

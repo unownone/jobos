@@ -82,7 +82,7 @@ These are **not shipped**. Do not claim them.
 - **Review** — feedback on the candidate profile/resume and shortlisted jobs. Stub.
 - **Resume** — ATS-friendly tailoring from the truthful profile. Stub.
 
-Public get-started (same Hub origin): `/start`.
+[Learn about jobOS](https://ikr.one/jobos) or [open your workspace](https://jobs.ikr.one/). The Hub opens Home and asks you to sign in if needed.
 
 Roles can be subdivided:
 

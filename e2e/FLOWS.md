@@ -8,8 +8,8 @@ plus the `web` CI build. Python Playwright suites were removed with the Python H
 
 | Page | Flow |
 | --- | --- |
-| `/` | Public landing; session CTA becomes Open board |
-| `/start` | Public get-started |
+| `/` | Open Home directly or sign in and return to Home |
+| `/start` | Legacy link opens the same flow as `/` |
 | `/login` | Login, signup, bad password, next=/board, existing admin |
 | `/admin/signup` | Leaves once any admin exists |
 | `/onboarding` | Identity → targets → proof → resume; validation; prefill |
