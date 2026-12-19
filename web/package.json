@@ -8,10 +8,12 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:destiny": "node scripts/check-destiny.mjs"
+    "test:destiny": "node scripts/check-destiny.mjs",
+    "audit:destiny": "node node_modules/@unownone/destiny/audit-ui.mjs src index.html",
+    "prebuild": "npm run audit:destiny"
   },
   "dependencies": {
-    "@unownone/destiny": "file:vendor/unownone-destiny-1.3.0.tgz",
+    "@unownone/destiny": "file:vendor/unownone-destiny-1.3.1.tgz",
     "firebase": "12.10.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

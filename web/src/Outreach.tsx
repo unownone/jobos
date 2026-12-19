@@ -1,4 +1,4 @@
-import { Button, Input, NativeSelect } from "@unownone/destiny";
+import { Label, Button, Input, NativeSelect } from "@unownone/destiny";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -92,7 +92,7 @@ export function Contacts({job, people, reload}: {
         <Input key={field} aria-label={field} placeholder={field === "linkedin_url" ? "Profile URL" : field}
           required={field === "name"} type={field === "email" ? "email" : field === "linkedin_url" ? "url" : "text"}
           value={draft[field] || ""} onChange={e => edit({...draft, [field]: e.target.value})}/>)}
-      <label><Input type="checkbox" checked={!!draft.do_not_contact} onChange={e => edit({...draft, do_not_contact: e.target.checked})}/> Do not contact</label>
+      <Label><Input type="checkbox" checked={!!draft.do_not_contact} onChange={e => edit({...draft, do_not_contact: e.target.checked})}/> Do not contact</Label>
       <div><Button disabled={pending || !draft.name.trim()}>Save contact</Button>{" "}
         <Button type="button" disabled={pending} onClick={() => edit(undefined)}>Cancel</Button></div>
     </form>}

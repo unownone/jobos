@@ -11,7 +11,7 @@ body.destiny {
   --good: var(--primary);
   --bad: var(--destructive);
   --font-display: var(--display-face);
-  --font-sans: Arial, sans-serif;
+  --font-sans: var(--ui-face);
   --wrap: min(72rem, calc(100% - 2.5rem));
   margin: 0;
 }
@@ -185,7 +185,7 @@ label, .field { display: grid; gap: 0.3rem; }
 label.check { display: flex; gap: 0.55rem; align-items: center; }
 label.check input { width: auto; }
 textarea, input, select { width: 100%; min-height: 2.75rem; }
-textarea { min-height: 8rem; }
+
 table { width: 100%; border-collapse: collapse; }
 td, th { text-align: left; padding: 0.45rem 0.3rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 
@@ -395,13 +395,7 @@ button.metric-btn.on {
   padding: 0.5rem 0.8rem;
 }
 .board-filter { display: grid; margin: 0; }
-.board-filter select {
-  min-width: 0;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  color: var(--fg);
-  padding: 0.55rem 0.7rem;
-}
+.board-filter select { min-width: 0; }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -646,34 +640,8 @@ button.metric-btn.on {
   grid-template-columns: 1fr 1fr;
   gap: 0.75rem;
 }
-.job-modal input,
-.job-modal textarea,
-.job-modal select {
-  width: 100%;
-  margin: 0;
-  background: var(--background);
-  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
-  padding: 0.72rem 0.95rem;
-}
-.job-modal textarea {
-  min-height: 7.25rem;
-  resize: vertical;
-  line-height: 1.45;
-}
-.job-modal textarea.url-input {
-  min-height: 4.6rem;
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.job-modal input:focus,
-.job-modal textarea:focus,
-.job-modal select:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-color: var(--primary);
-}
+.job-modal :is(input, textarea, select) { width: 100%; margin: 0; }
+.job-modal textarea.url-input { --field-rows: 2; }
 .url-edit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 2.75rem;
@@ -1093,7 +1061,7 @@ a.icon-btn:focus-visible {
   align-items: center;
   margin: 0 0.2rem;
   border: 1px solid var(--line);
-  border-radius: 0.25rem;
+  border-radius: var(--radius);
   padding: 0.1rem 0.45rem;
   font-family: var(--font-mono);
   font-size: 0.75rem;
@@ -1762,13 +1730,13 @@ button.is-pending,
   gap: 1rem;
   padding: 1.25rem;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius);
   margin-block: 1rem;
   min-width: 0;
 }
 .saved-resume .row { flex-wrap: wrap; gap: 1rem; }
 .resume-name { min-width: 0; overflow-wrap: anywhere; }
-.resume-scan { padding: 1rem; border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.resume-scan { padding: 1rem; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .resume-scan p { margin: .75rem 0 .25rem; }
 
 .job-tags { min-width: 0; container-type: inline-size; }
@@ -1811,12 +1779,12 @@ button.is-pending,
 .saved-resume .row > .accent {
   padding: .6rem .45rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   font-size: .8rem;
 }
 .saved-resume .resume-name { flex: 1; }
 .saved-resume button { min-height: 44px; }
-.resume-scan button { border-radius: 8px; padding-inline: 1rem; }
+.resume-scan button { border-radius: var(--radius); padding-inline: 1rem; }
 @media (min-width: 900px) {
   .saved-resume:has(.resume-scan) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
@@ -1829,7 +1797,7 @@ button.is-pending,
 }
 
 .listing-expiry, .agent-audit { display: block; margin-top: .35rem; font-size: .78rem; line-height: 1.6; white-space: normal; }
-.listing-expiry b { display: inline-block; padding: 0 .45rem; border-radius: 1rem; color: var(--primary); background: var(--highlight); }
+.listing-expiry b { display: inline-block; padding: 0 .45rem; border-radius: var(--radius); color: var(--primary); background: var(--highlight); }
 .listing-expiry b[data-state="Expiring"] { color: var(--signal); background: color-mix(in srgb, var(--signal) 12%, var(--background)); }
 .listing-expiry b[data-state="Stale"] { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 12%, var(--background)); }
 .agent-audit summary { cursor: pointer; }

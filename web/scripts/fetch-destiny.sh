@@ -3,9 +3,9 @@
 # Both a pre-existing archive and a fresh build must match the npm lockfile.
 set -eu
 cd "$(dirname "$0")/.."
-archive=vendor/unownone-destiny-1.3.0.tgz
-commit=74c51b9a658e104671765032e8ec1187c2d1781704d4ed0bea6a2434757719ad
-source_sha256=8c730101184fd11b3c128a7bca92e040eea730cdf21aada44cb81e597eee161e
+archive=vendor/unownone-destiny-1.3.1.tgz
+commit=a8fa68b027f66ce34a8cf9679ac73a6fb56a04ac8c3a9f577e67081f78348130
+source_sha256=4b0f59b7f7c833b31dc8fff1a785a4262ad66601c75a6bbf1b0205effb962597
 
 verify() {
   node - "$archive" "$1" <<'JS'
@@ -61,10 +61,10 @@ tar -xzf "$tmp/source.tgz" -C "$tmp/source" --strip-components=1
   npm ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
   npm run lib
   # Match the upstream publish job's package file modes across build contexts.
-  chmod 644 README.md NOTICE package.json
+  chmod 644 README.md NOTICE package.json audit-ui.mjs
   find dist -type f -exec chmod 644 {} +
   npm pack --ignore-scripts --pack-destination "$tmp"
 )
-verify "$tmp/unownone-destiny-1.3.0.tgz"
+verify "$tmp/unownone-destiny-1.3.1.tgz"
 mkdir -p vendor
-cp "$tmp/unownone-destiny-1.3.0.tgz" "$archive"
+cp "$tmp/unownone-destiny-1.3.1.tgz" "$archive"

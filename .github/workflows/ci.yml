@@ -59,9 +59,13 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Audit Destiny components
+        working-directory: web
+        run: npm ci && npm run audit:destiny
+
       - name: Build SPA
         working-directory: web
-        run: npm ci && npm run build
+        run: npm run build
 
       - name: Verify workspace components and responsive layouts
         working-directory: web

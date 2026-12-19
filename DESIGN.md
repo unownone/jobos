@@ -1,6 +1,6 @@
 # jobOS and Destiny
 
-The React client uses [Destiny](https://github.com/unownone/destiny) 1.3.0. Grove light is the default. The Appearance menu saves scheme, mode and density locally. The theme lives on the body so dialogs and portals inherit the same tokens. Import the package stylesheet once in `web/src/main.tsx`. Keep layout and domain-specific styles in the client.
+The React client uses [Destiny](https://github.com/unownone/destiny) 1.3.1. Grove light is the default. The Appearance menu saves scheme, mode and density locally. The theme lives on the body so dialogs and portals inherit the same tokens. Import the package stylesheet once in `web/src/main.tsx`. Keep layout and domain-specific styles in the client.
 
 ## Components and identity
 
@@ -28,7 +28,7 @@ The fetch script checks the public source archive against its pinned SHA-256 and
 
 Release audit: the old 1.2.0 lockfile mismatch was caused by npm archive file modes, not different content. The published package and the reviewed archive had identical paths, sizes and SHA-256 digests across all 137 files. Version 1.3.0 is an intentional upgrade, built from its immutable tag and checked against the official GitHub Packages artifact before updating the lockfile.
 
-For a source build, check out the tagged Destiny release (v1.3.0 at 74c51b9a658e104671765032e8ec1187c2d1781704d4ed0bea6a2434757719ad). With Node 24 and npm 11, run `npm ci` and `npm pack` there, then compare the file manifest with the published package before changing the pin. When upgrading, update the source and payload pins with the lockfile and test the application against that release; never repin from a registry mismatch alone.
+For a source build, use web/scripts/fetch-destiny.sh with Node 24.24.0 and npm 11.21.3. Destiny 1.3.1 is pinned at a8fa68b027f66ce34a8cf9679ac73a6fb56a04ac8c3a9f577e67081f78348130. The script verifies the source digest and the resulting package against the lockfile. Update both pins together on upgrade.
 
 ## Verification
 

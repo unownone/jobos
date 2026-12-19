@@ -1,4 +1,4 @@
-import { Button, Input, NativeSelect, Textarea } from "@unownone/destiny";
+import { Label, NativeDialog, Table, Button, Input, NativeSelect, Textarea } from "@unownone/destiny";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AgentSnapshot } from "./Agents";
@@ -138,12 +138,12 @@ function Modal({
     return () => d.close();
   }, []);
   return (
-    <dialog className="fx-box" ref={ref} onCancel={close}>
+    <NativeDialog className="fx-box" ref={ref} onCancel={close}>
       <Button variant="outline" className="fx-close" onClick={close}>
         Close
       </Button>
       {children}
-    </dialog>
+    </NativeDialog>
   );
 }
 
@@ -285,7 +285,7 @@ export function Workspace({ board }: { board: boolean }) {
               }
             }}
           >
-            <label>
+            <Label>
               Days after applying
               <Input
                 name="first"
@@ -295,8 +295,8 @@ export function Workspace({ board }: { board: boolean }) {
                 max={365}
                 defaultValue={data.first}
               />
-            </label>
-            <label>
+            </Label>
+            <Label>
               Days after a subsequent update
               <Input
                 name="next"
@@ -306,7 +306,7 @@ export function Workspace({ board }: { board: boolean }) {
                 max={365}
                 defaultValue={data.next}
               />
-            </label>
+            </Label>
             {issue && <p role="alert">{issue}</p>}
             <Button disabled={busy}>Save timing</Button>
           </form>
@@ -612,7 +612,7 @@ function Bulk({
         </p>
       )}
       <div className="fx-scroll">
-        <table>
+        <Table>
           <thead>
             <tr>
               <th aria-label="Selection" />
@@ -666,7 +666,7 @@ function Bulk({
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
       {!visible.length && (
         <div className="fx-line">
@@ -853,7 +853,7 @@ function Folder({
                   }
                 }}
               >
-                <label>
+                <Label>
                   Activity
                   <NativeSelect
                     value={kind}
@@ -863,16 +863,16 @@ function Folder({
                       <option key={k}>{k}</option>
                     ))}
                   </NativeSelect>
-                </label>
-                <label>
+                </Label>
+                <Label>
                   Details
                   <Textarea
                     name="note"
                     required={kind === "note"}
                     maxLength={6000}
                   />
-                </label>
-                <label>
+                </Label>
+                <Label>
                   Source link
                   <Input
                     name="url"
@@ -880,19 +880,19 @@ function Folder({
                     placeholder="https://"
                     required={["file", "route"].includes(kind)}
                   />
-                </label>
-                <label>
+                </Label>
+                <Label>
                   Provider record ID (optional)
                   <Input name="record_id" maxLength={512} />
-                </label>
-                <label>
+                </Label>
+                <Label>
                   When · local time
                   <Input
                     type="datetime-local"
                     name="at"
                     required={["deadline", "interview"].includes(kind)}
                   />
-                </label>
+                </Label>
                 <Button disabled={busy}>Save activity</Button>
               </form>
             </details>

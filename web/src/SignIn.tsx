@@ -1,5 +1,5 @@
 import { AppearanceMenu } from "./Appearance";
-import { Button, Input } from "@unownone/destiny";
+import { Label, Button, Input } from "@unownone/destiny";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "./api";
@@ -137,8 +137,8 @@ export function SignIn({config}: {config: GoogleConfig}) {
           <Button variant="ghost" size="sm" type="button" disabled={busy.any} onClick={() => move("welcome")}>Switch</Button>
         </div>}
         {linking && <div className="signin-fields">
-          <label>Username or email<Input name="username" required autoComplete="username" disabled={busy.any}/></label>
-          <div><label htmlFor="jobos-password">Password</label><span className="signin-password">
+          <Label>Username or email<Input name="username" required autoComplete="username" disabled={busy.any}/></Label>
+          <div><Label htmlFor="jobos-password">Password</Label><span className="signin-password">
             <Input id="jobos-password" name="password" required type={visible ? "text" : "password"} autoComplete="current-password" disabled={busy.any}/>
             <Button type="button" onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show"}</Button>
           </span></div>

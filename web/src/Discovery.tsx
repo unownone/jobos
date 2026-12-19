@@ -1,4 +1,4 @@
-import { Button, Input } from "@unownone/destiny";
+import { Label, Progress, Button, Input } from "@unownone/destiny";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -95,7 +95,7 @@ export function Discovery({
             {r.review_complete ? "Review complete" : r.state} · {r.counts.apply_ready}/{r.target} Apply Ready
             · {r.target_met ? "target met" : "target not met"}
           </h3>
-          <progress value={r.counts.reviewed} max={r.counts.unique_saved || 1} aria-label="Review progress" />
+          <Progress value={Math.min(r.counts.reviewed, r.counts.unique_saved || 1)} max={r.counts.unique_saved || 1} aria-label="Review progress" />
           <p>
             {r.counts.reviewed} reviewed · {r.counts.pending} pending · {r.counts.conditional} conditional ·{" "}
             {r.counts.skipped} skipped
@@ -133,10 +133,10 @@ export function Discovery({
             value={ids}
             onChange={(e) => setIDs(e.target.value)}
           />
-          <label>
+          <Label>
             <Input type="checkbox" checked={remove} onChange={(e) => setRemove(e.target.checked)} />
             Remove
-          </label>
+          </Label>
           <Button
             type="button"
             disabled={!ids.trim()}

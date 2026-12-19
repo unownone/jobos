@@ -30,7 +30,7 @@ import { LoopEditor } from "./loops/LoopEditor";
 import { PendingButton, Scaffold, useKeyedPending } from "./pending";
 import { useSession, type SessionMe } from "./session";
 import { watchBoardSignals, closeBoardAuth } from "./boardSignals";
-import { Alert, AlertDescription, Badge, Button, Input, Label as DestinyLabel, NativeSelect, Textarea } from "@unownone/destiny";
+import { Table, Alert, AlertDescription, Badge, Button, Input, Label as DestinyLabel, NativeSelect, Textarea } from "@unownone/destiny";
 
 /** Writable statuses offered in the job editor (common lane transitions). */
 const STATUSES = ["discovered", "shortlisted", "apply_ready", "applied", "outreach_ready", "rejected", "closed_withdrawn", "closed_expired"];
@@ -2220,7 +2220,7 @@ export function Board({ me }: { me: SessionMe }) {
                   <p className="muted board-filter-empty">No jobs match these filters.</p>
                 ) : (
                   <>
-                    <table id="list" className="job-table">
+                    <Table id="list" className="job-table">
                       <thead>
                         <tr>
                           <th><Button type="button" className="th-sort" onClick={() => toggleSort("company")}>Company{sortKey === "company" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</Button></th>
@@ -2274,7 +2274,7 @@ export function Board({ me }: { me: SessionMe }) {
                           );
                         })}
                       </tbody>
-                    </table>
+                    </Table>
                     <div className="board-pager" aria-label="Pagination">
                       <span className="muted">
                         {matched} match{(matched === 1 ? "" : "es")} · page {currentPage} / {pageCount}
@@ -2338,6 +2338,7 @@ async function copyText(value: string): Promise<boolean> {
     return true;
   } catch {
     try {
+      // destiny-audit: offscreen clipboard fallback
       const area = document.createElement("textarea");
       area.value = value;
       area.setAttribute("readonly", "");
@@ -2411,13 +2412,13 @@ export function Users({ me }: { me: SessionMe }) {
           {!loaded ? (
             <Scaffold rows={4} label="Loading agents…" />
           ) : (
-            <table id="rows">
+            <Table id="rows">
               <tbody>
                 {users.map((user) => (
                   <tr key={user.id}><td>{user.display_name}</td><td>{user.track}</td><td>{user.kind}</td></tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           )}
         </div>
       </div>
@@ -3217,7 +3218,7 @@ export function Data({ me }: { me: SessionMe }) {
         {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         <div data-pending-region="data" aria-busy={loading ? true : undefined}>
           {loading ? <Scaffold rows={4} label={`Loading ${tab}…`} /> : (
-            <table id="table"><tbody>{rows.map((row, index) => <tr key={index}><td>{row}</td></tr>)}</tbody></table>
+            <Table id="table"><tbody>{rows.map((row, index) => <tr key={index}><td>{row}</td></tr>)}</tbody></Table>
           )}
         </div>
       </div>

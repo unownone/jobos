@@ -1,4 +1,4 @@
-import { Button, Input, NativeSelect, Textarea } from "@unownone/destiny";
+import { Label, Button, Input, NativeSelect, Textarea } from "@unownone/destiny";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -646,7 +646,7 @@ function LoopStudio({
           <section className="loop-dock-section">
             <h3>Add a step</h3>
             <div className="registry-edit">
-              <label>
+              <Label>
                 Kind
                 <NativeSelect value={addKind} onChange={(e) => setAddKind(asKind(e.target.value))}>
                   <option value="task">Task</option>
@@ -655,9 +655,9 @@ function LoopStudio({
                   <option value="if">If</option>
                   <option value="end">End</option>
                 </NativeSelect>
-              </label>
+              </Label>
               {addKind === "skill" ? (
-                <label>
+                <Label>
                   Skill
                   <NativeSelect value={addSkill} onChange={(e) => setAddSkill(e.target.value)}>
                     <option value="">registry skill</option>
@@ -665,7 +665,7 @@ function LoopStudio({
                       <option key={skill.id || skill.slug} value={skill.slug}>{skill.slug}</option>
                     ))}
                   </NativeSelect>
-                </label>
+                </Label>
               ) : null}
               <Button type="button" onClick={onAdd}>Add step</Button>
               {!skills.length ? (
@@ -676,19 +676,19 @@ function LoopStudio({
           <section className="loop-dock-section">
             <h3>Lane</h3>
             <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
-              <label>
+              <Label>
                 Goal
                 <Textarea rows={3} value={loop.goal} onChange={(e) => onPatchLoop({ ...loop, goal: e.target.value })} />
-              </label>
+              </Label>
               {Object.keys(loop.caps).map((key) => (
-                <label key={key}>
+                <Label key={key}>
                   {key}
                   <Input
                     type="number"
                     value={loop.caps[key]}
                     onChange={(e) => onPatchLoop({ ...loop, caps: { ...loop.caps, [key]: Number(e.target.value) || 0 } })}
                   />
-                </label>
+                </Label>
               ))}
               <div>
                 <span className="field-label">Rules</span>
@@ -746,39 +746,39 @@ function LoopStudio({
             <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
               <h3>{selected.title}</h3>
               <p className="muted">{kindLabel(selected.kind)} · {selected.id}</p>
-              <label>
+              <Label>
                 Title
                 <Input value={selected.title} onChange={(e) => onPatchSelected({ title: e.target.value })} />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Instruction
                 <Textarea rows={5} value={selected.instruction} onChange={(e) => onPatchSelected({ instruction: e.target.value })} />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Override (wins over instruction)
                 <Textarea rows={3} value={selected.override} onChange={(e) => onPatchSelected({ override: e.target.value })} />
-              </label>
+              </Label>
               {selected.kind === "skill" ? (
                 <>
-                  <label>
+                  <Label>
                     Skill slug
                     <Input
                       value={selected.skill?.slug || ""}
                       onChange={(e) => onPatchSelected({ skill: { slug: e.target.value, tag: selected.skill?.tag || LANE_TAG[lane] } })}
                     />
-                  </label>
-                  <label>
+                  </Label>
+                  <Label>
                     Tag
                     <Input
                       value={selected.skill?.tag || ""}
                       onChange={(e) => onPatchSelected({ skill: { slug: selected.skill?.slug || "", tag: e.target.value } })}
                     />
-                  </label>
+                  </Label>
                 </>
               ) : null}
               {selected.kind === "ui" ? (
                 <>
-                  <label>
+                  <Label>
                     Tool
                     <NativeSelect
                       value={selected.ui?.tool || ""}
@@ -791,30 +791,30 @@ function LoopStudio({
                         <option key={tool} value={tool}>{tool}</option>
                       ))}
                     </NativeSelect>
-                  </label>
-                  <label>
+                  </Label>
+                  <Label>
                     Args
                     <Input value={selected.ui?.args || ""} onChange={(e) => onPatchSelected({ ui: { tool: selected.ui?.tool || "", args: e.target.value } })} />
-                  </label>
+                  </Label>
                 </>
               ) : null}
               {selected.kind === "if" ? (
-                <label>
+                <Label>
                   YES when
                   <Input value={selected.condition} onChange={(e) => onPatchSelected({ condition: e.target.value })} />
-                </label>
+                </Label>
               ) : null}
               {selected.kind === "end" ? (
-                <label>
+                <Label>
                   Outcome
                   <NativeSelect value={selected.outcome || "done"} onChange={(e) => onPatchSelected({ outcome: e.target.value })}>
                     <option value="done">done</option>
                     <option value="blocked">blocked</option>
                   </NativeSelect>
-                </label>
+                </Label>
               ) : null}
               {portsFor(selected.kind).map((port) => (
-                <label key={port}>
+                <Label key={port}>
                   {port === "out" ? "Then" : port.toUpperCase()}
                   <NativeSelect
                     value={findEdge(loop, selected.id, port)?.to || ""}
@@ -825,16 +825,16 @@ function LoopStudio({
                       <option key={node.id} value={node.id}>{node.title}</option>
                     ))}
                   </NativeSelect>
-                </label>
+                </Label>
               ))}
-              <label className="check">
+              <Label className="check">
                 <Input type="checkbox" checked={selected.optional} onChange={(e) => onPatchSelected({ optional: e.target.checked })} />
                 Optional
-              </label>
-              <label className="check">
+              </Label>
+              <Label className="check">
                 <Input type="checkbox" checked={selected.disabled} onChange={(e) => onPatchSelected({ disabled: e.target.checked })} />
                 Off
-              </label>
+              </Label>
               {selected.kind !== "start" ? (
                 <Button type="button" variant="outline" onClick={onDelete}>Delete step</Button>
               ) : null}
