@@ -77,3 +77,28 @@ it("drops cached session and jobs on logout and rejects late results from the pr
     store.dispatch(workspaceApi.util.resetApiState());
   }
 });
+
+it("reads the saved opportunities after an older poll finishes", async () => {
+  const store = makeStore();
+  const poll = deferred<Response>();
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ jobs: [], first: 10 }))
+    .mockReturnValueOnce(poll.promise)
+    .mockResolvedValueOnce(Response.json({ jobs: [], first: 20 }));
+  vi.stubGlobal("fetch", fetcher);
+  const query = workspaceApi.endpoints.opportunities;
+  const subscription = store.dispatch(query.initiate("ada"));
+  try {
+    await subscription;
+    const pending = subscription.refetch();
+    store.dispatch(workspaceApi.util.invalidateTags([{ type: "Opportunities", id: "ada" }]));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    poll.resolve(Response.json({ jobs: [], first: 10 }));
+    await pending;
+    await waitFor(() => expect(query.select("ada")(store.getState()).data?.first).toBe(20));
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  } finally {
+    subscription.unsubscribe();
+    store.dispatch(workspaceApi.util.resetApiState());
+  }
+});

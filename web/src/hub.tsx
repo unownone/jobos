@@ -513,6 +513,7 @@ export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?:
     : workspaceLinks.agents.some(({ to }) => to === current) || pathname === "/admin/users"
       ? "agents"
       : null;
+  const brand = <h1><img src="/jobos.svg" width="36" height="36" alt="" />job<span className="accent">OS</span></h1>;
   const primary = [
     { to: "/home", label: "Home", active: pathname === "/home" },
     { to: "/board", label: "Humans", active: workspace === "humans" },
@@ -521,9 +522,8 @@ export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?:
   return (
     <div className={wide ? "shell shell-wide" : "shell"}>
       <header className="top">
-        <Link to={me ? "/home" : "/"} className="brand-lockup">
-          <h1><img src="/jobos.svg" width="36" height="36" alt="" />job<span className="accent">OS</span></h1>
-        </Link>
+        {me ? <Link to="/home" className="brand-lockup">{brand}</Link>
+          : <div className="brand-lockup">{brand}</div>}
         {me && (
           <nav aria-label="Hub">
             {primary.map(({ to, label, active }) => (

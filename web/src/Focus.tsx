@@ -3,6 +3,7 @@ import { useEffect, useState, useRef, type ReactNode, type KeyboardEvent, type M
 import { Link, useSearchParams } from "react-router-dom";
 import { AgentSnapshot } from "./Agents";
 import { api } from "./api";
+import { useDispatch } from "react-redux";
 import { workspaceApi } from "./store";
 import { Contacts, usePeople } from "./Outreach";
 import "./focus.css";
@@ -158,7 +159,9 @@ function Modal({
 export function Workspace({ board, owner = "" }: { board: boolean; owner?: string }) {
   const [params, setParams] = useSearchParams();
   const folder = params.get("folder") || "";
-  const { currentData: data, error: failure, refetch: refresh } =
+  const dispatch = useDispatch();
+  const refresh = () => dispatch(workspaceApi.util.invalidateTags([{ type: "Opportunities", id: owner }]));
+  const { currentData: data, error: failure, refetch } =
     workspaceApi.useOpportunitiesQuery(owner, {
       pollingInterval: 60_000,
       skipPollingIfUnfocused: true,
@@ -172,7 +175,7 @@ export function Workspace({ board, owner = "" }: { board: boolean; owner?: strin
     return error ? (
       <p role="alert">
         {error} <Link to="/onboarding">Profile</Link> ·{" "}
-        <Button onClick={refresh}>Retry</Button>
+        <Button onClick={refetch}>Retry</Button>
       </p>
     ) : (
       <p role="status">Loading opportunities…</p>

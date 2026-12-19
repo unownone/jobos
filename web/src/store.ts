@@ -9,6 +9,9 @@ export const workspaceApi = createApi({
   reducerPath: "workspace",
   baseQuery: fakeBaseQuery<string>(),
   refetchOnFocus: true,
+  tagTypes: ["Opportunities"],
+  // If a pre-save poll is still running, refresh again once it settles.
+  invalidationBehavior: "delayed",
   endpoints: build => ({
     session: build.query<SessionMe | null, void>({
       async queryFn(_, { signal }) {
@@ -25,6 +28,7 @@ export const workspaceApi = createApi({
     }),
     // Home and Jobs are different views of the same account's opportunities.
     opportunities: build.query<Overview, string>({
+      providesTags: (_, __, owner) => [{ type: "Opportunities", id: owner }],
       async queryFn(_, { signal }) {
         try {
           const data = await api<Overview>("/api/focus", { signal });

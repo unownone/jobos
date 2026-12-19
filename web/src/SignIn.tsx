@@ -1,7 +1,7 @@
 import { AppearanceMenu } from "./Appearance";
 import { Label, Button, Input } from "@unownone/destiny";
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "./api";
 import type { GoogleConfig } from "./google";
 import { PendingButton, useKeyedPending } from "./pending";
@@ -121,7 +121,7 @@ export function SignIn({config}: {config: GoogleConfig}) {
     "Sign in to pick up your job search.";
   return <main className="signin">
     <section className="signin-wrap" aria-labelledby="signin-title">
-      <Link className="signin-brand" to="/" aria-label="jobOS home"><img src="/jobos.svg" alt=""/>job<span>OS</span></Link>
+      <div className="signin-brand"><img src="/jobos.svg" alt=""/>job<span>OS</span></div>
       <AppearanceMenu />
       <form className="signin-card" onSubmit={submit}>
         <div className="signin-art" aria-hidden="true">
