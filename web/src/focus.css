@@ -21,8 +21,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.fx a,
-.fx .fx-link {
+.fx a {
   color: var(--primary);
   text-decoration: none;
   font-weight: 600;
@@ -33,11 +32,6 @@
   font: 500 0.77rem var(--font-mono);
   text-transform: uppercase;
   letter-spacing: 0.03em;
-}
-.fx .fx-link {
-  padding: 0;
-  background: none;
-  text-align: left;
 }
 .fx :is(button, input, select) {
   min-height: 2.75rem;
@@ -255,6 +249,22 @@
 }
 .fx td a {
   text-transform: capitalize;
+}
+.fx .fx-openable {
+  cursor: pointer;
+}
+.fx .fx-openable:hover,
+.fx .fx-openable:focus-visible {
+  background: var(--panel);
+}
+.fx .fx-openable:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.fx-open-hint {
+  color: var(--primary);
+  font-weight: 600;
+  white-space: nowrap;
 }
 .fx-box dd {
   margin-left: 1rem;

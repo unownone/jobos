@@ -1,8 +1,9 @@
 import { Label, NativeDialog, Table, Button, Input, NativeSelect, Textarea } from "@unownone/destiny";
-import { useEffect, useState, useRef, type ReactNode } from "react";
+import { useEffect, useState, useRef, type ReactNode, type KeyboardEvent, type MouseEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AgentSnapshot } from "./Agents";
 import { api } from "./api";
+import { workspaceApi } from "./store";
 import { Contacts, usePeople } from "./Outreach";
 import "./focus.css";
 
@@ -39,7 +40,7 @@ type EventRow = {
   to_status?: string;
   fields?: Activity;
 };
-type Overview = {
+export type Overview = {
   jobs: Row[];
   first: number;
   next: number;
@@ -134,8 +135,15 @@ function Modal({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current!;
+    const trigger = document.activeElement;
     d.showModal();
-    return () => d.close();
+    return () => {
+      d.close();
+      // React may remove the dialog before the browser restores focus.
+      if (trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus({ preventScroll: true });
+      }
+    };
   }, []);
   return (
     <NativeDialog className="fx-box" ref={ref} onCancel={close}>
@@ -147,42 +155,19 @@ function Modal({
   );
 }
 
-export function Workspace({ board }: { board: boolean }) {
+export function Workspace({ board, owner = "" }: { board: boolean; owner?: string }) {
   const [params, setParams] = useSearchParams();
   const folder = params.get("folder") || "";
-  const [data, setData] = useState<Overview>();
-  const [error, setError] = useState("");
-  const [revision, reload] = useState(0);
+  const { currentData: data, error: failure, refetch: refresh } =
+    workspaceApi.useOpportunitiesQuery(owner, {
+      pollingInterval: 60_000,
+      skipPollingIfUnfocused: true,
+      refetchOnMountOrArgChange: 15,
+    });
+  const error = failure ? (typeof failure === "string" ? failure : failure.message) : "";
   const [timing, setTiming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const result = await api<Overview>("/api/focus");
-        if (!Array.isArray(result.jobs))
-          throw new Error("Could not read opportunities");
-        if (active) {
-          setData(result);
-          setError("");
-        }
-      } catch (e) {
-        if (active) setError(errorText(e));
-      }
-    }
-    void load();
-    const tick = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 60000);
-    window.addEventListener("focus", load);
-    return () => {
-      active = false;
-      clearInterval(tick);
-      window.removeEventListener("focus", load);
-    };
-  }, [revision, board]);
-  const refresh = () => reload((v) => v + 1);
   if (!data)
     return error ? (
       <p role="alert">
@@ -316,6 +301,24 @@ export function Workspace({ board }: { board: boolean }) {
   );
 }
 
+function openJobProps(job: Row, open: (id: string) => void) {
+  return {
+    tabIndex: 0,
+    "aria-label": `Open ${job.company || job.id}, ${job.title}`,
+    "aria-haspopup": "dialog" as const,
+    onClick(event: MouseEvent<HTMLElement>) {
+      if ((event.target as Element).closest("input, a, button, select, textarea, label")) return;
+      event.currentTarget.focus({ preventScroll: true });
+      open(job.id);
+    },
+    onKeyDown(event: KeyboardEvent<HTMLElement>) {
+      if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
+      event.preventDefault();
+      open(job.id);
+    },
+  };
+}
+
 function Dashboard({
   data,
   queue,
@@ -362,7 +365,12 @@ function Dashboard({
             <Link to={boardLink("Needs attention")}>View on board →</Link>
           </div>
           {queue.slice(0, 10).map((j) => (
-            <div key={j.id} className="fx-item">
+            <div
+              key={j.id}
+              className="fx-item fx-openable"
+              role="button"
+              {...openJobProps(j, open)}
+            >
               <span className="fx-mark">{j.company[0]}</span>
               <div>
                 <b>{j.company}</b>
@@ -372,9 +380,7 @@ function Dashboard({
                 <small>{j.action}</small>
                 <p>{date(j.due)}</p>
               </div>
-              <Button variant="outline" onClick={() => open(j.id)}>
-                Review
-              </Button>
+              <span className="fx-open-hint" aria-hidden="true">Open details →</span>
             </div>
           ))}
           {!queue.length && (
@@ -625,7 +631,11 @@ function Bulk({
           </thead>
           <tbody>
             {visible.slice(0, limit).map((j) => (
-              <tr key={j.id}>
+              <tr
+                key={j.id}
+                className="fx-openable"
+                {...openJobProps(j, open)}
+              >
                 <td>
                   {data.writable && (
                     <Input
@@ -641,11 +651,7 @@ function Bulk({
                     />
                   )}
                 </td>
-                <td>
-                  <Button className="fx-link" onClick={() => open(j.id)}>
-                    {j.company || j.id}
-                  </Button>
-                </td>
+                <td>{j.company || j.id}</td>
                 <td>{j.title}</td>
                 <td>
                   <small>

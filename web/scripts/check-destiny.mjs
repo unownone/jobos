@@ -3,10 +3,10 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import AxeBuilder from "@axe-core/playwright";
 
-const job = { id: "j1", company: "Acme", title: "Senior Engineer", status: "discovered", url: "", apply_url: "" };
+const job = { id: "j1", company: "Acme", title: "Senior Engineer", status: "discovered", url: "https://example.org/job", apply_url: "" };
 const agents = { connections: 0, working: 0, grants: [] };
 const fixtures = {
-  "auth/me": { actor: "ada", role: "admin" },
+  "auth/me": { actor: "ada", user: { id: "a", display_name: "Ada Lovelace" }, role: "admin" },
   "candidate/status": { onboarded: true },
   metrics: { jobs: { total: 1, by_status: { discovered: 1 } }, agents },
   dashboard: agents,
@@ -78,6 +78,21 @@ try {
         await choose("Reset to defaults");
         await page.locator('body:not(.dark)[data-scheme="grove"][data-density="comfortable"]').waitFor();
         await page.keyboard.press("Escape");
+      }
+      if (route === "/board") {
+        const row = page.getByRole("row", { name: "Open Acme, Senior Engineer" });
+        assert.equal(await row.getByRole("button").count(), 0);
+        await row.getByRole("checkbox").check();
+        assert.equal(await page.getByRole("dialog").count(), 0);
+        await row.getByText("Senior Engineer").click();
+        await page.getByRole("dialog").waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog").waitFor({ state: "hidden" });
+        await page.locator(".fx-openable:focus").waitFor();
+        await page.keyboard.press("Space");
+        await page.getByRole("dialog").waitFor();
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+        assert.ok(await row.getByRole("checkbox").isChecked());
       }
       if (route === "/board?pipeline") {
         const row = page.locator(".job-table tbody tr").first();

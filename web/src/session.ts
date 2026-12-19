@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { api } from "./api";
+import { workspaceApi } from "./store";
 
 export type SessionUser = {
   id?: string;
@@ -11,6 +10,8 @@ export type SessionUser = {
 
 export type SessionMe = {
   boardSignal?: import("./boardSignals").BoardSignal;
+  account_id?: string;
+  user_id?: string;
   actor?: string;
   role?: string;
   kind?: string;
@@ -23,11 +24,9 @@ export type SessionState =
   | { status: "out"; me: null };
 
 export function useSession(): SessionState {
-  const [state, setState] = useState<SessionState>({ status: "loading", me: null });
-  useEffect(() => {
-    api<SessionMe>("/api/auth/me")
-      .then((me) => setState({ status: "in", me }))
-      .catch(() => setState({ status: "out", me: null }));
-  }, []);
-  return state;
+  const { data, isLoading } = workspaceApi.useSessionQuery(undefined, {
+    refetchOnMountOrArgChange: 30,
+  });
+  if (isLoading) return { status: "loading", me: null };
+  return data ? { status: "in", me: data } : { status: "out", me: null };
 }
