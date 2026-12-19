@@ -1,11 +1,11 @@
 #!/bin/sh
-# Rebuild the reviewed package from its public, pinned source if absent.
+# Rebuild the pinned package from its public, pinned source if absent.
 # Both a pre-existing archive and a fresh build must match the npm lockfile.
 set -eu
 cd "$(dirname "$0")/.."
-archive=vendor/unownone-destiny-1.2.0.tgz
-commit=fbd2bcac8b0f782fff1ff019690a8bc1c6d96280c2d5216cd3ace351e2d0ae6e
-source_sha256=daf4c14ac4b27e66ccb401522da620961c17e8847fbd9e8b87f622063c60965d
+archive=vendor/unownone-destiny-1.3.0.tgz
+commit=74c51b9a658e104671765032e8ec1187c2d1781704d4ed0bea6a2434757719ad
+source_sha256=8c730101184fd11b3c128a7bca92e040eea730cdf21aada44cb81e597eee161e
 
 verify() {
   node - "$archive" "$1" <<'JS'
@@ -23,7 +23,7 @@ if (manifest.dependencies[dependency] !== expected ||
 }
 const actual = "sha512-" + createHash("sha512").update(fs.readFileSync(process.argv[3])).digest("base64");
 if (actual !== entry.integrity) throw new Error("Built Destiny archive does not match package-lock.json: " + actual);
-console.log("Verified reviewed Destiny archive against package-lock.json");
+console.log("Verified Destiny archive against package-lock.json");
 JS
 }
 
@@ -57,15 +57,14 @@ JS
 tar -xzf "$tmp/source.tgz" -C "$tmp/source" --strip-components=1
 (
   cd "$tmp/source"
-  umask 077
+  umask 022
   npm ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
   npm run lib
-  # The reviewed npm archive used 0600 regular members. Git checkouts and
-  # source exports can give the static files different modes, so normalize them.
-  chmod 600 README.md NOTICE package.json
-  find dist -type f -exec chmod 600 {} +
+  # Match the upstream publish job's package file modes across build contexts.
+  chmod 644 README.md NOTICE package.json
+  find dist -type f -exec chmod 644 {} +
   npm pack --ignore-scripts --pack-destination "$tmp"
 )
-verify "$tmp/unownone-destiny-1.2.0.tgz"
+verify "$tmp/unownone-destiny-1.3.0.tgz"
 mkdir -p vendor
-cp "$tmp/unownone-destiny-1.2.0.tgz" "$archive"
+cp "$tmp/unownone-destiny-1.3.0.tgz" "$archive"

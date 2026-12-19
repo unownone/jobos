@@ -1,6 +1,6 @@
 # jobOS and Destiny
 
-The React client uses [Destiny](https://github.com/unownone/destiny) 1.2.0. Grove light is the default. The Appearance menu saves scheme, mode and density locally. The theme lives on the body so dialogs and portals inherit the same tokens. Import the package stylesheet once in `web/src/main.tsx`. Keep layout and domain-specific styles in the client.
+The React client uses [Destiny](https://github.com/unownone/destiny) 1.3.0. Grove light is the default. The Appearance menu saves scheme, mode and density locally. The theme lives on the body so dialogs and portals inherit the same tokens. Import the package stylesheet once in `web/src/main.tsx`. Keep layout and domain-specific styles in the client.
 
 ## Components and identity
 
@@ -12,7 +12,7 @@ The React client uses [Destiny](https://github.com/unownone/destiny) 1.2.0. Grov
 
 ## Building jobOS
 
-A clean checkout builds the SPA and both images using the pinned public Destiny source and checks the resulting package against the reviewed npm lockfile. No GitHub Packages login is needed by JobOS builders. The generated archive remains gitignored.
+A clean checkout builds the SPA and both images using the pinned public Destiny source and checks the resulting package against the pinned npm lockfile. No GitHub Packages login is needed by JobOS builders. The generated archive remains gitignored.
 
 ```sh
 sh web/scripts/fetch-destiny.sh
@@ -26,9 +26,9 @@ npm run test:destiny
 
 The fetch script checks the public source archive against its pinned SHA-256 and uses Node 24.24.0 and npm 11.21.3 to build a deterministic npm archive. It requires the SHA-512 in `web/package-lock.json` before installing it. Both Dockerfiles use the same source builder; their build contexts do not need a generated `web/vendor` directory or a Secret Manager binding for Destiny.
 
-Release audit: the official GitHub Packages 1.2.0 artifact and the reviewed 1.2.0 archive have different tarball digests. Comparing sorted archive member paths, byte lengths and SHA-256 digests showed identical contents across all 137 files. The reviewed archive still matches the existing SHA-512 pin; it was not repinned. The matching payload manifest SHA-256 is `4db8470d74b34bc4a48dd04f26fa6e72967a5c0589cd0b8d4821db2055da5c3f`.
+Release audit: the old 1.2.0 lockfile mismatch was caused by npm archive file modes, not different content. The published package and the reviewed archive had identical paths, sizes and SHA-256 digests across all 137 files. Version 1.3.0 is an intentional upgrade, built from its immutable tag and checked against the official GitHub Packages artifact before updating the lockfile.
 
-For a source build, check out the tagged Destiny release (v1.2.0 at fbd2bcac8b0f782fff1ff019690a8bc1c6d96280c2d5216cd3ace351e2d0ae6e). With Node 24 and npm 11, run `npm ci` and `npm pack` there, then compare the file manifest with the published package before changing the pin. When upgrading, update the source and payload pins with the lockfile and test the application against that release; never repin from a registry mismatch alone.
+For a source build, check out the tagged Destiny release (v1.3.0 at 74c51b9a658e104671765032e8ec1187c2d1781704d4ed0bea6a2434757719ad). With Node 24 and npm 11, run `npm ci` and `npm pack` there, then compare the file manifest with the published package before changing the pin. When upgrading, update the source and payload pins with the lockfile and test the application against that release; never repin from a registry mismatch alone.
 
 ## Verification
 
