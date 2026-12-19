@@ -83,7 +83,7 @@ try {
         const row = page.locator(".job-table tbody tr").first();
         await row.focus();
         await page.keyboard.press("Enter");
-        await page.getByRole("dialog").waitFor();
+        await page.locator('[role="dialog"]:focus-within').waitFor();
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({ state: "hidden" });
         await page.locator(".job-table tr:focus").waitFor();
