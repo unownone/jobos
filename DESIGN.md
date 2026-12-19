@@ -12,10 +12,9 @@ The React client uses [Destiny](https://github.com/unownone/destiny) 1.2.0. Grov
 
 ## Building jobOS
 
-The package is private. A fresh checkout needs read access to the unownone Destiny package before building the SPA or either Docker image. Authenticate with GitHub Packages using a read-only package token and npm login. Never commit the token or the archive.
+A clean checkout builds the SPA and both images using the pinned public Destiny source and checks the resulting package against the reviewed npm lockfile. No GitHub Packages login is needed by JobOS builders. The generated archive remains gitignored.
 
 ```sh
-npm login --scope=@unownone --auth-type=legacy --registry=https://npm.pkg.github.com
 sh web/scripts/fetch-destiny.sh
 cd web
 npm ci
@@ -25,9 +24,11 @@ npx playwright install chromium
 npm run test:destiny
 ```
 
-The fetch script verifies the archive against package-lock.json. Docker builds copy the verified archive into the build stage. Grant unownone/jobos read access under the package's Actions settings. Other builders need the same archive in web/vendor before invoking Docker. Cloud Build uses a read-only GitHub Packages token from Secret Manager named destiny-packages-read. Grant the build service account access to that secret alone for this step.
+The fetch script checks the public source archive against its pinned SHA-256 and uses Node 24.24.0 and npm 11.21.3 to build a deterministic npm archive. It requires the SHA-512 in `web/package-lock.json` before installing it. Both Dockerfiles use the same source builder; their build contexts do not need a generated `web/vendor` directory or a Secret Manager binding for Destiny.
 
-For a source build, check out the tagged Destiny release (v1.2.0 at fbd2bcac8b0f782fff1ff019690a8bc1c6d96280c2d5216cd3ace351e2d0ae6e). With Node 24 and npm 11, run `npm ci` and `npm pack` there, then place the tarball in web/vendor and run the fetch script to verify its integrity. When upgrading, update the package, lockfile, mark and this reference together.
+Release audit: the official GitHub Packages 1.2.0 artifact and the reviewed 1.2.0 archive have different tarball digests. Comparing sorted archive member paths, byte lengths and SHA-256 digests showed identical contents across all 137 files. The reviewed archive still matches the existing SHA-512 pin; it was not repinned. The matching payload manifest SHA-256 is `4db8470d74b34bc4a48dd04f26fa6e72967a5c0589cd0b8d4821db2055da5c3f`.
+
+For a source build, check out the tagged Destiny release (v1.2.0 at fbd2bcac8b0f782fff1ff019690a8bc1c6d96280c2d5216cd3ace351e2d0ae6e). With Node 24 and npm 11, run `npm ci` and `npm pack` there, then compare the file manifest with the published package before changing the pin. When upgrading, update the source and payload pins with the lockfile and test the application against that release; never repin from a registry mismatch alone.
 
 ## Verification
 

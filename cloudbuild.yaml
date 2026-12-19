@@ -27,22 +27,9 @@ options:
 
 timeout: 1200s
 
-availableSecrets:
-  secretManager:
-    - versionName: projects/$PROJECT_ID/secrets/destiny-packages-read/versions/latest
-      env: DESTINY_TOKEN
-
+# The root Dockerfile builds and verifies Destiny from pinned source. Neither build
+# trigger needs a GitHub Packages secret to construct the image.
 steps:
-  - id: destiny
-    name: node:24-slim
-    entrypoint: sh
-    secretEnv: [DESTINY_TOKEN]
-    args:
-      - -ec
-      - |
-        export NPM_CONFIG_USERCONFIG=/tmp/destiny.npmrc
-        printf '%s\n' '//npm.pkg.github.com/:_authToken=$${DESTINY_TOKEN}' > "$$NPM_CONFIG_USERCONFIG"
-        sh web/scripts/fetch-destiny.sh
   - id: build
     name: gcr.io/kaniko-project/executor:v1.23.2
     args:

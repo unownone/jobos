@@ -1,7 +1,13 @@
+FROM node:24.24.0-bookworm-slim AS destiny
+WORKDIR /destiny
+COPY package.json package-lock.json ./
+COPY scripts/fetch-destiny.sh ./scripts/fetch-destiny.sh
+RUN sh scripts/fetch-destiny.sh
+
 FROM node:22-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json* ./
-COPY vendor/ ./vendor/
+COPY --from=destiny /destiny/vendor/ ./vendor/
 RUN for i in 1 2 3; do npm ci && break; [ "$i" -eq 3 ] && exit 1; sleep 5; done
 COPY . .
 RUN npm run build

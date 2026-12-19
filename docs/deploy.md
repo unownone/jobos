@@ -2,6 +2,8 @@
 
 GitHub is the source of truth (`git@github.com:unownone/jobos.git`). Push to `main` builds the root [`Dockerfile`](../Dockerfile) in Cloud Build, runs `hub migrate` as a Cloud Run Job, then updates the production Cloud Run service to the same image digest.
 
+Both builds build the reviewed Destiny archive from the pinned public source and verify its `package-lock.json` integrity in Docker. They do not fetch it from GitHub Packages or require `destiny-packages-read`.
+
 The migrate job reads `DATABASE_URL` from Secret Manager (`database-url`). Cloud Build never sees that value. Pull-request CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) stays on GitHub-hosted Ubuntu with no database. There is no preview Cloud Run service and no PR deploy trigger.
 
 ```
