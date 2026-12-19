@@ -60,6 +60,10 @@ tar -xzf "$tmp/source.tgz" -C "$tmp/source" --strip-components=1
   umask 077
   npm ci --registry=https://registry.npmjs.org/ --no-audit --no-fund
   npm run lib
+  # The reviewed npm archive used 0600 regular members. Git checkouts and
+  # source exports can give the static files different modes, so normalize them.
+  chmod 600 README.md NOTICE package.json
+  find dist -type f -exec chmod 600 {} +
   npm pack --ignore-scripts --pack-destination "$tmp"
 )
 verify "$tmp/unownone-destiny-1.2.0.tgz"
