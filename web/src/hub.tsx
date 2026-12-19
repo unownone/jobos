@@ -1,3 +1,4 @@
+import { AppearanceMenu } from "./Appearance";
 import { ConnectionGuide } from "./ConnectionGuide";
 import { Workspace } from "./Focus";
 import { ExpiryAlerts } from "./ExpiryAlerts";
@@ -29,6 +30,7 @@ import { LoopEditor } from "./loops/LoopEditor";
 import { PendingButton, Scaffold, useKeyedPending } from "./pending";
 import { useSession, type SessionMe } from "./session";
 import { watchBoardSignals, closeBoardAuth } from "./boardSignals";
+import { Alert, AlertDescription, Badge, Button, Input, Label as DestinyLabel, NativeSelect, Textarea } from "@unownone/destiny";
 
 /** Writable statuses offered in the job editor (common lane transitions). */
 const STATUSES = ["discovered", "shortlisted", "apply_ready", "applied", "outreach_ready", "rejected", "closed_withdrawn", "closed_expired"];
@@ -461,7 +463,7 @@ function ProfileMenu({ me }: { me: SessionMe }) {
 
   return (
     <div className="profile-menu" ref={rootRef}>
-      <button
+      <Button
         type="button"
         className="profile-trigger"
         aria-haspopup="menu"
@@ -471,7 +473,7 @@ function ProfileMenu({ me }: { me: SessionMe }) {
       >
         <span className="profile-name">{label}</span>
         <span className="profile-caret" aria-hidden="true" />
-      </button>
+      </Button>
       {open ? (
         <div id="profile-menu" className="profile-dropdown" role="menu">
           {items.map((item) => {
@@ -535,7 +537,7 @@ export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?:
     <div className={wide ? "shell shell-wide" : "shell"}>
       <header className="top">
         <Link to={me ? "/home" : "/"} className="brand-lockup">
-          <h1>job<span className="accent">OS</span></h1>
+          <h1><img src="/jobos.svg" width="36" height="36" alt="" />job<span className="accent">OS</span></h1>
         </Link>
         {me && (
           <nav aria-label="Hub">
@@ -547,6 +549,7 @@ export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?:
             ))}
           </nav>
         )}
+        <AppearanceMenu />
         {me ? <ProfileMenu me={me} /> : <Link className="nav-login" to="/login">Log in</Link>}
       </header>
       {me && workspace && (
@@ -629,17 +632,17 @@ function PasswordLogin() {
       <form className="stack card-panel" onSubmit={submit}>
         <h2>Log in</h2>
         <p className="muted">Same account for the board, MCP, and agent keys.</p>
-        <label>
+        <DestinyLabel>
           Username or email
-          <input id="username" placeholder="you@company.com" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" disabled={busy.any} />
-        </label>
-        <label>
+          <Input id="username" placeholder="you@company.com" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" disabled={busy.any} />
+        </DestinyLabel>
+        <DestinyLabel>
           Password
-          <input id="password" placeholder="password" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={busy.any} />
-        </label>
-        <button type="button" className="quiet" onClick={() => setShowPassword((value) => !value)}>
+          <Input id="password" placeholder="password" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" disabled={busy.any} />
+        </DestinyLabel>
+        <Button type="button" variant="outline" onClick={() => setShowPassword((value) => !value)}>
           {showPassword ? "Hide password" : "Show password"}
-        </button>
+        </Button>
         <p className="muted">Password reset is not offered. The Hub operator resets passwords.</p>
         <p id="err" className="error">{error}</p>
         <div className="row">
@@ -701,11 +704,11 @@ function Field({
     onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(labelKey, e.target.value),
   };
   return (
-    <label className="field">
+    <DestinyLabel className="field">
       <span className="field-label">{label}</span>
-      {area ? <textarea {...common} /> : <input {...common} />}
+      {area ? <Textarea {...common} /> : <Input {...common} />}
       {hint ? <span className="field-hint">{hint}</span> : null}
-    </label>
+    </DestinyLabel>
   );
 }
 
@@ -720,9 +723,9 @@ function TimezoneField({ value, onChange, disabled }: { value: string; onChange:
   }, [zones, query]);
 
   return (
-    <label className="field">
+    <DestinyLabel className="field">
       <span className="field-label">Timezone</span>
-      <input
+      <Input
         type="search"
         value={query}
         placeholder="Search timezones…"
@@ -730,7 +733,7 @@ function TimezoneField({ value, onChange, disabled }: { value: string; onChange:
         aria-label="Search timezones"
         disabled={disabled}
       />
-      <select
+      <NativeSelect
         id="timezone"
         value={selected}
         onChange={(e) => onChange(e.target.value)}
@@ -744,9 +747,9 @@ function TimezoneField({ value, onChange, disabled }: { value: string; onChange:
             {zone === systemTimezone() ? `${zone} (system)` : zone}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       <span className="field-hint">{HINTS.timezone} Selected: {selected}.</span>
-    </label>
+    </DestinyLabel>
   );
 }
 
@@ -973,7 +976,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
               disabled={busy.any}
             />
           )}
-          <button type="button" className="quiet" disabled={busy.any} onClick={() => closeField(id)}>Close</button>
+          <Button type="button" variant="outline" disabled={busy.any} onClick={() => closeField(id)}>Close</Button>
         </div>
       );
     }
@@ -984,16 +987,16 @@ export function Onboarding({ me }: { me: SessionMe }) {
           <span className="field-label">{label}</span>
           <p className={shown ? undefined : "muted"}>{shown || "Not set"}</p>
         </div>
-        <button type="button" className="quiet" disabled={busy.any} onClick={() => openField(id)}>
+        <Button type="button" variant="outline" disabled={busy.any} onClick={() => openField(id)}>
           Update {label}
-        </button>
+        </Button>
       </div>
     );
   }
 
   function resumeBlock() {
     if (checking) return <p role="status">Checking saved resume…</p>;
-    if (resumeError) return <p role="alert">Could not load your resume. <button type="button" onClick={refreshResume}>Retry</button></p>;
+    if (resumeError) return <p role="alert">Could not load your resume. <Button type="button" onClick={refreshResume}>Retry</Button></p>;
     if (resume) {
       const url = resume.prosume_url;
       return (
@@ -1010,21 +1013,21 @@ export function Onboarding({ me }: { me: SessionMe }) {
           <div className="row">
             <a href="/api/candidate/resume?inline=1" target="_blank" rel="noopener">View PDF</a>
             <a href="/api/candidate/resume" download>Download</a>
-            <input hidden id="resume" type="file" accept="application/pdf" onChange={async e => {
+            <Input hidden id="resume" type="file" accept="application/pdf" onChange={async e => {
               const input = e.currentTarget;
               if (input.files?.length) await upload();
               input.value = "";
             }} />
-            {me.role === "admin" && <button type="button" className="quiet" disabled={busy.any} onClick={() => document.getElementById("resume")?.click()}>
+            {me.role === "admin" && <Button type="button" variant="outline" disabled={busy.any} onClick={() => document.getElementById("resume")?.click()}>
               {busy.pending("upload") ? "Replacing…" : "Replace"}
-            </button>}
+            </Button>}
           </div>
           {url && <div className="resume-scan">
-            <button type="button" disabled={busy.any} onClick={() => busy.run("scan", async () => {
+            <Button type="button" disabled={busy.any} onClick={() => busy.run("scan", async () => {
               setError("");
               try { await openReview(url, resume.filename); }
               catch (err) { setError(errMessage(err)); }
-            })}>{busy.pending("scan") ? "Opening Pro-sume…" : "✦ Scan in Pro-sume ↗"}</button>
+            })}>{busy.pending("scan") ? "Opening Pro-sume…" : "✦ Scan in Pro-sume ↗"}</Button>
             <p>Get your JevScore and see where to improve.</p>
             <small className="muted">Pro-sume opens in a new tab and saves the text extracted from this PDF.</small>
           </div>}
@@ -1034,10 +1037,10 @@ export function Onboarding({ me }: { me: SessionMe }) {
     return (
       <div id="step4" className="step-panel resume-panel">
         <p>Resume PDF lives in Hub object storage. Outreach emails attach it. LinkedIn DMs cannot.</p>
-        <label className="field">
+        <DestinyLabel className="field">
           <span className="field-label">Resume PDF</span>
-          <input id="resume" type="file" accept="application/pdf" disabled={busy.any} />
-        </label>
+          <Input id="resume" type="file" accept="application/pdf" disabled={busy.any} />
+        </DestinyLabel>
         <div className="row">
           <PendingButton
             id="uploadResume"
@@ -1049,7 +1052,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
           >
             Upload resume
           </PendingButton>
-          <PendingButton id="skipResume" type="button" className="quiet" disabled={busy.any} onClick={() => navigate("/home")}>
+          <PendingButton id="skipResume" type="button" variant="outline" disabled={busy.any} onClick={() => navigate("/home")}>
             Skip for now
           </PendingButton>
         </div>
@@ -1133,7 +1136,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
                 <p className="banner info">
                   This profile is still missing a required field. Fill the gaps, then save.
                   {" "}
-                  <PendingButton type="button" className="quiet" disabled={busy.any} onClick={() => { setEditAll(false); setStep(1); }}>
+                  <PendingButton type="button" variant="outline" disabled={busy.any} onClick={() => { setEditAll(false); setStep(1); }}>
                     Restart guided flow
                   </PendingButton>
                 </p>
@@ -1164,7 +1167,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
 
               <div className="row actions">
                 {!reviewing && step > 1 && !editAll ? (
-                  <PendingButton type="button" className="quiet" disabled={busy.any} id={`back${step - 1}`} onClick={() => setStep(step - 1)}>Back</PendingButton>
+                  <PendingButton type="button" variant="outline" disabled={busy.any} id={`back${step - 1}`} onClick={() => setStep(step - 1)}>Back</PendingButton>
                 ) : null}
                 {!reviewing && !editAll && step === 1 ? (
                   <PendingButton id="to2" type="button" disabled={busy.any} onClick={() => advance(1)}>Continue</PendingButton>
@@ -1294,31 +1297,31 @@ function JobTags({ job, definitions, onChanged }: { job: JobRow; definitions: Ta
         setError("");
       }
       return <div className="job-tag" key={d.name}>
-        <label>
-          <input type="checkbox" checked={!!tag} disabled={pending}
+        <DestinyLabel>
+          <Input type="checkbox" checked={!!tag} disabled={pending}
             onChange={e => update(e.target.checked ? null : undefined)} />
           <span>{d.name}</span>
           <small className="muted">{d.board ? "Pin to board" : d.value_type}</small>
-        </label>
+        </DestinyLabel>
         {tag && !d.board && (d.value_type === "boolean" ?
-          <select aria-label={`${d.name} value`} disabled={pending} value={String(tag.value ?? "")}
+          <NativeSelect aria-label={`${d.name} value`} disabled={pending} value={String(tag.value ?? "")}
             onChange={e => update(e.target.value === "" ? null : e.target.value === "true")}>
             <option value="">No value</option>
             <option value="true">True</option>
             <option value="false">False</option>
-          </select> :
-          <input aria-label={`${d.name} value`} disabled={pending} type={d.value_type === "int" ? "number" : "text"}
+          </NativeSelect> :
+          <Input aria-label={`${d.name} value`} disabled={pending} type={d.value_type === "int" ? "number" : "text"}
             step={d.value_type === "int" ? 1 : undefined} placeholder="No value" value={String(tag.value ?? "")}
             onChange={e => update(e.target.value === "" ? null : d.value_type === "int" ? Number(e.target.value) : e.target.value)} />
         )}
       </div>;
     })}
     {definitions.length > 0 && <div className="row">
-      <button type="button" disabled={pending || !edits.size} onClick={() => void saveTags()}>Save tags</button>
+      <Button type="button" disabled={pending || !edits.size} onClick={() => void saveTags()}>Save tags</Button>
       {saved && <span role="status">Tags saved</span>}
     </div>}
-    <div className="job-tag-create"><input aria-label="New tag name" placeholder="New tag name" value={name} onChange={(e) => setName(e.target.value)} /><select aria-label="New tag type" value={kind} onChange={(e) => setKind(e.target.value as TagDefinition["value_type"])}><option value="string">String</option><option value="int">Integer</option><option value="boolean">Boolean</option></select><button type="button" disabled={pending || !name.trim()} onClick={() => void createDefinition()}>Create tag</button></div>
-    {error && <p className="error" role="alert">{error}</p>}
+    <div className="job-tag-create"><Input aria-label="New tag name" placeholder="New tag name" value={name} onChange={(e) => setName(e.target.value)} /><NativeSelect aria-label="New tag type" value={kind} onChange={(e) => setKind(e.target.value as TagDefinition["value_type"])}><option value="string">String</option><option value="int">Integer</option><option value="boolean">Boolean</option></NativeSelect><Button type="button" disabled={pending || !name.trim()} onClick={() => void createDefinition()}>Create tag</Button></div>
+    {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
   </section>;
 }
 
@@ -1401,7 +1404,7 @@ function JobDetailDialog({
         <header className="job-modal-head">
           <div className="job-modal-heading">
             <div className="job-modal-pills">
-              <span className={`status-pill ${statusTone(displayStatus)}`}>{displayStatus.replaceAll("_", " ")}</span>
+              <Badge className={`status-pill ${statusTone(displayStatus)}`}>{displayStatus.replaceAll("_", " ")}</Badge>
             </div>
             <h3 id="jobDetailTitle">{editing ? "Edit job" : (draft.company || "Job details")}</h3>
             {job && <ListingExpiry job={job} />}
@@ -1409,78 +1412,78 @@ function JobDetailDialog({
           </div>
           <div className="job-modal-tools">
             {editing ? null : (
-              <button type="button" className="icon-btn" aria-label="Edit job" disabled={mutating} onClick={onEdit}>
+              <Button type="button" className="icon-btn" aria-label="Edit job" disabled={mutating} onClick={onEdit}>
                 <PencilIcon />
-              </button>
+              </Button>
             )}
-            <button type="button" className="icon-btn" aria-label="Close job details" onClick={onClose}>
+            <Button type="button" className="icon-btn" aria-label="Close job details" onClick={onClose}>
               <CloseIcon />
-            </button>
+            </Button>
           </div>
         </header>
         <div className="job-modal-body">
           <fieldset className="job-modal-fields" disabled={mutating}>
           {editing ? (
             <div className="job-fields">
-              <label htmlFor="f_company">
+              <DestinyLabel htmlFor="f_company">
                 <span className="field-name">Company</span>
-                <input id="f_company" value={draft.company} onChange={(e) => patch({ company: e.target.value })} />
-              </label>
-              <label htmlFor="f_title">
+                <Input id="f_company" value={draft.company} onChange={(e) => patch({ company: e.target.value })} />
+              </DestinyLabel>
+              <DestinyLabel htmlFor="f_title">
                 <span className="field-name">Title</span>
-                <input id="f_title" value={draft.title} onChange={(e) => patch({ title: e.target.value })} />
-              </label>
-              <label htmlFor="f_url">
+                <Input id="f_title" value={draft.title} onChange={(e) => patch({ title: e.target.value })} />
+              </DestinyLabel>
+              <DestinyLabel htmlFor="f_url">
                 <span className="field-name">Posting URL</span>
                 <span className="url-edit">
-                  <textarea id="f_url" className="url-input" rows={2} spellCheck={false} value={draft.url} placeholder="https://" onChange={(e) => patch({ url: e.target.value })} />
+                  <Textarea id="f_url" className="url-input" rows={2} spellCheck={false} value={draft.url} placeholder="https://" onChange={(e) => patch({ url: e.target.value })} />
                   <OpenUrlButton href={draft.url} label="posting URL" />
                 </span>
-              </label>
-              <label htmlFor="f_apply_url">
+              </DestinyLabel>
+              <DestinyLabel htmlFor="f_apply_url">
                 <span className="field-name">Apply URL</span>
                 <span className="url-edit">
-                  <textarea id="f_apply_url" className="url-input" rows={2} spellCheck={false} value={draft.apply_url} placeholder="https://" onChange={(e) => patch({ apply_url: e.target.value })} />
+                  <Textarea id="f_apply_url" className="url-input" rows={2} spellCheck={false} value={draft.apply_url} placeholder="https://" onChange={(e) => patch({ apply_url: e.target.value })} />
                   <OpenUrlButton href={draft.apply_url} label="apply URL" />
                 </span>
-              </label>
-              {job?.status === "expired" && draft.status === "discovered" && !draft.deadline && <label>
-                <input type="checkbox" checked={draft.verifiedOpen} onChange={e => patch({ verifiedOpen: e.target.checked })} />
+              </DestinyLabel>
+              {job?.status === "expired" && draft.status === "discovered" && !draft.deadline && <DestinyLabel>
+                <Input type="checkbox" checked={draft.verifiedOpen} onChange={e => patch({ verifiedOpen: e.target.checked })} />
                 I verified the listing is open. Record evidence in Notes to review again in 7 days.
-              </label>}
+              </DestinyLabel>}
               {job?.status !== "closed_expired" && draft.status === "closed_expired" && <p>Record the employer’s confirmation in Notes. This closes the listing permanently.</p>}
-              <label htmlFor="f_deadline">
+              <DestinyLabel htmlFor="f_deadline">
                 <span className="field-name">New employer deadline (local time)</span>
-                <input type="datetime-local" id="f_deadline" value={draft.deadline} onChange={(e) => patch({ deadline: e.target.value })} />
-              </label>
-              <label htmlFor="f_notes">
+                <Input type="datetime-local" id="f_deadline" value={draft.deadline} onChange={(e) => patch({ deadline: e.target.value })} />
+              </DestinyLabel>
+              <DestinyLabel htmlFor="f_notes">
                 <span className="field-name">Notes</span>
-                <textarea id="f_notes" value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} />
-              </label>
+                <Textarea id="f_notes" value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} />
+              </DestinyLabel>
               <div className="job-field-pair">
-                <label htmlFor="f_status">
+                <DestinyLabel htmlFor="f_status">
                   <span className="field-name">Status</span>
-                  <select id="f_status" value={draft.status} onChange={(e) => patch({ status: e.target.value })}>
+                  <NativeSelect id="f_status" value={draft.status} onChange={(e) => patch({ status: e.target.value })}>
                     {statusChoices(draft.status).map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
-                  </select>
-                </label>
-                <label htmlFor="f_rejection_by">
+                  </NativeSelect>
+                </DestinyLabel>
+                <DestinyLabel htmlFor="f_rejection_by">
                   <span className="field-name">Rejection by</span>
-                  <select id="f_rejection_by" value={draft.rejection_by} onChange={(e) => patch({ rejection_by: e.target.value })}>
+                  <NativeSelect id="f_rejection_by" value={draft.rejection_by} onChange={(e) => patch({ rejection_by: e.target.value })}>
                     <option value="">—</option>
                     <option value="company">company</option>
                     <option value="user">user</option>
-                  </select>
-                </label>
+                  </NativeSelect>
+                </DestinyLabel>
               </div>
-              <label htmlFor="f_company_remarks">
+              <DestinyLabel htmlFor="f_company_remarks">
                 <span className="field-name">Company remarks</span>
-                <textarea id="f_company_remarks" value={draft.company_remarks} onChange={(e) => patch({ company_remarks: e.target.value })} />
-              </label>
-              <label htmlFor="f_user_remarks">
+                <Textarea id="f_company_remarks" value={draft.company_remarks} onChange={(e) => patch({ company_remarks: e.target.value })} />
+              </DestinyLabel>
+              <DestinyLabel htmlFor="f_user_remarks">
                 <span className="field-name">Your remarks</span>
-                <textarea id="f_user_remarks" value={draft.user_remarks} onChange={(e) => patch({ user_remarks: e.target.value })} />
-              </label>
+                <Textarea id="f_user_remarks" value={draft.user_remarks} onChange={(e) => patch({ user_remarks: e.target.value })} />
+              </DestinyLabel>
             </div>
           ) : (
             <dl className="job-fields job-read">
@@ -1529,7 +1532,7 @@ function JobDetailDialog({
           {side ? <p id="sideErr" className={side === "Saved" ? "job-modal-note ok" : "job-modal-note error"}>{side}</p> : <p id="sideErr" className="job-modal-note sr-only" />}
           {pausing ? (
             <div className="job-pause-row">
-              <input
+              <Input
                 id="laneReason"
                 value={pauseReason}
                 placeholder="Why pause"
@@ -1543,18 +1546,18 @@ function JobDetailDialog({
                 }}
               />
               <PendingButton id="laneConfirm" type="button" pending={pendingPause} disabled={pendingSave || pendingResume} pendingLabel="Pausing…" onClick={onConfirmPause}>Confirm pause</PendingButton>
-              <button type="button" className="quiet" disabled={mutating} onClick={onCancelPause}>Cancel</button>
+              <Button type="button" variant="outline" disabled={mutating} onClick={onCancelPause}>Cancel</Button>
             </div>
           ) : null}
           <div className="row">
             {editing ? (
               <>
                 <PendingButton id="saveBtn" type="submit" pending={pendingSave} disabled={pendingPause || pendingResume} pendingLabel="Saving…">Save</PendingButton>
-                <button type="button" className="quiet" disabled={mutating} onClick={onCancelEdit}>Cancel</button>
+                <Button type="button" variant="outline" disabled={mutating} onClick={onCancelEdit}>Cancel</Button>
               </>
             ) : null}
-            <PendingButton id="pauseBtn" type="button" className="quiet" disabled={mutating} onClick={onPause}>Pause</PendingButton>
-            <PendingButton id="resumeBtn" type="button" className="quiet" pending={pendingResume} disabled={pendingSave || pendingPause} pendingLabel="Resuming…" onClick={onResume}>Resume</PendingButton>
+            <PendingButton id="pauseBtn" type="button" variant="outline" disabled={mutating} onClick={onPause}>Pause</PendingButton>
+            <PendingButton id="resumeBtn" type="button" variant="outline" pending={pendingResume} disabled={pendingSave || pendingPause} pendingLabel="Resuming…" onClick={onResume}>Resume</PendingButton>
           </div>
         </footer>
       </form>
@@ -1593,9 +1596,9 @@ function ApprovalReview({ id, action, revision }: { id: string; action: string; 
       <p>{job.id} · {job.status} · {job.updated_at}</p>
       <pre style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{JSON.stringify(action === "submit" ? job.apply_packet : job.outreach_packet, null, 2)}</pre>
       {approved ? <p role="status">Approval recorded. Check the queue for execution status.</p> :
-        <button type="button" disabled={busy || !!error || job.stopped} onClick={approve}>Approve one {label}</button>}
+        <Button type="button" disabled={busy || !!error || job.stopped} onClick={approve}>Approve one {label}</Button>}
     </>}
-    <Link className="button quiet" to="/board">{approved ? "Back to board" : "Cancel"}</Link>
+    <Button asChild variant="outline"><Link to="/board">{approved ? "Back to board" : "Cancel"}</Link></Button>
   </section>;
 }
 
@@ -2070,8 +2073,8 @@ export function Board({ me }: { me: SessionMe }) {
           <p className="eyebrow">Hunt board</p>
           <h2>Finish onboarding first</h2>
           <p className="muted">Jobs and live streams stay locked until the candidate has a name, email, title, and location.</p>
-          <button type="button" onClick={() => navigate("/onboarding")}>Open user data</button>
-          {error ? <p className="error">{error}</p> : null}
+          <Button type="button" onClick={() => navigate("/onboarding")}>Open user data</Button>
+          {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         </div>
       ) : (
         <>
@@ -2125,61 +2128,61 @@ export function Board({ me }: { me: SessionMe }) {
 
           <section className="tracking card-panel" aria-label="Job views">
             <div className="row">
-              <select aria-label="Board" value={board} onChange={e => switchBoard(e.target.value)}>
+              <NativeSelect aria-label="Board" value={board} onChange={e => switchBoard(e.target.value)}>
                 <option value="">All</option>
                 {boards.map(d => <option key={d.name}>{d.name}</option>)}
-              </select>
-              {["Jobs", "Status", "Outreach"].map(mode => <button key={mode} type="button"
-                aria-label={mode + " view"} aria-pressed={view === mode} className={view === mode ? "" : "quiet"} onClick={() => setView(mode)}>{mode}</button>)}
+              </NativeSelect>
+              {["Jobs", "Status", "Outreach"].map(mode => <Button key={mode} type="button"
+                aria-label={mode + " view"} aria-pressed={view === mode} variant={view === mode ? "default" : "outline"} onClick={() => setView(mode)}>{mode}</Button>)}
             </div>
             {activeRules && <small>{describe(activeRules) ? describe(activeRules) + " + pinned jobs" : "Pinned jobs only"}</small>}
             <details>
               <summary>Create board</summary>
               <p className="muted">Set filters below to include matching jobs automatically. Pin any job by checking the board in its tags and saving.</p>
               <div className="row">
-                <input aria-label="Board name" placeholder="A-List, Open Source…" maxLength={100} value={boardName} onChange={e => setBoardName(e.target.value)}/>
-                <button disabled={!boardName.trim() || busy.pending("board")} onClick={() => void saveBoard()}>Save board</button>
+                <Input aria-label="Board name" placeholder="A-List, Open Source…" maxLength={100} value={boardName} onChange={e => setBoardName(e.target.value)}/>
+                <Button disabled={!boardName.trim() || busy.pending("board")} onClick={() => void saveBoard()}>Save board</Button>
                 <small>{describe(rules) || "Pinned jobs only"}</small>
               </div>
             </details>
             {view === "Outreach" && contacts.error && <p role="alert">{contacts.error}</p>}
           </section>
           <div className="row toolbar board-toolbar">
-            <input id="q" value={q} placeholder="Search company, title, location or notes" onChange={(e) => setQ(e.target.value)} />
-            <label className="board-filter">
+            <Input id="q" value={q} placeholder="Search company, title, location or notes" onChange={(e) => setQ(e.target.value)} />
+            <DestinyLabel className="board-filter">
               <span className="sr-only">Status</span>
-              <select id="statusFilter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
+              <NativeSelect id="statusFilter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
                 <option value="all">All statuses</option>
                 {filterStatusOptions.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
                 <option value="stopped">paused</option>
-              </select>
-            </label>
-            <label className="board-filter">
+              </NativeSelect>
+            </DestinyLabel>
+            <DestinyLabel className="board-filter">
               <span className="sr-only">Paused</span>
-              <select id="pausedFilter" value={pausedFilter} onChange={(e) => setPausedFilter(e.target.value as "all" | "active" | "paused")} aria-label="Filter paused jobs">
+              <NativeSelect id="pausedFilter" value={pausedFilter} onChange={(e) => setPausedFilter(e.target.value as "all" | "active" | "paused")} aria-label="Filter paused jobs">
                 <option value="all">Active + paused</option>
                 <option value="active">Active only</option>
                 <option value="paused">Paused only</option>
-              </select>
-            </label>
-            <label className="board-filter"><span className="sr-only">Filter by tag</span><select aria-label="Filter by tag" value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}><option value="">All tags</option>{definitions.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}</select></label>
-            <label className="board-filter"><span className="sr-only">Sort by tag</span><select aria-label="Sort by tag value" value={sortTag} onChange={(e) => setSortTag(e.target.value)}><option value="">No tag sort</option>{definitions.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}</select></label>
-            <label className="board-filter">
+              </NativeSelect>
+            </DestinyLabel>
+            <DestinyLabel className="board-filter"><span className="sr-only">Filter by tag</span><NativeSelect aria-label="Filter by tag" value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}><option value="">All tags</option>{definitions.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}</NativeSelect></DestinyLabel>
+            <DestinyLabel className="board-filter"><span className="sr-only">Sort by tag</span><NativeSelect aria-label="Sort by tag value" value={sortTag} onChange={(e) => setSortTag(e.target.value)}><option value="">No tag sort</option>{definitions.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}</NativeSelect></DestinyLabel>
+            <DestinyLabel className="board-filter">
               <span className="sr-only">Sort</span>
-              <select id="sortKey" value={sortKey} onChange={(e) => { setSortTag(""); setSortKey(e.target.value as BoardSortKey); if (e.target.value === "expires_at") setSortDir("asc"); }} aria-label="Sort by">
+              <NativeSelect id="sortKey" value={sortKey} onChange={(e) => { setSortTag(""); setSortKey(e.target.value as BoardSortKey); if (e.target.value === "expires_at") setSortDir("asc"); }} aria-label="Sort by">
                 <option value="updated">Sort · updated</option>
                 <option value="expires_at">Sort · expiry</option>
                 <option value="company">Sort · company</option>
                 <option value="title">Sort · title</option>
                 <option value="status">Sort · status</option>
-              </select>
-            </label>
-            <button type="button" className="quiet" onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))} aria-label="Toggle sort direction">
+              </NativeSelect>
+            </DestinyLabel>
+            <Button type="button" variant="outline" onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))} aria-label="Toggle sort direction">
               {sortDir === "asc" ? "Asc" : "Desc"}
-            </button>
+            </Button>
             <PendingButton
               id="refresh"
-              className="quiet"
+              variant="outline"
               pending={busy.pending("jobs") && booted}
               disabled={!booted || busy.pending("save") || busy.pending("pause") || busy.pending("resume")}
               pendingLabel="Refreshing…"
@@ -2188,7 +2191,7 @@ export function Board({ me }: { me: SessionMe }) {
               Refresh
             </PendingButton>
           </div>
-          {error ? <p className="error">{error}</p> : null}
+          {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
 
           {!booted ? (
             <div data-pending-region="jobs" aria-busy="true">
@@ -2220,11 +2223,11 @@ export function Board({ me }: { me: SessionMe }) {
                     <table id="list" className="job-table">
                       <thead>
                         <tr>
-                          <th><button type="button" className="th-sort" onClick={() => toggleSort("company")}>Company{sortKey === "company" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
-                          <th><button type="button" className="th-sort" onClick={() => toggleSort("title")}>Title{sortKey === "title" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
+                          <th><Button type="button" className="th-sort" onClick={() => toggleSort("company")}>Company{sortKey === "company" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</Button></th>
+                          <th><Button type="button" className="th-sort" onClick={() => toggleSort("title")}>Title{sortKey === "title" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</Button></th>
                           <th>Source</th>
                           <th>{view === "Outreach" ? "Contacts" : "Tags"}</th>
-                          <th><button type="button" className="th-sort" onClick={() => toggleSort("status")}>Status{sortKey === "status" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</button></th>
+                          <th><Button type="button" className="th-sort" onClick={() => toggleSort("status")}>Status{sortKey === "status" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}</Button></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2234,7 +2237,13 @@ export function Board({ me }: { me: SessionMe }) {
                           return (
                             <tr
                               key={job.id}
-                              tabIndex={-1}
+                              tabIndex={0}
+                              onKeyDown={(event) => {
+                                if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                                  event.preventDefault();
+                                  event.currentTarget.click();
+                                }
+                              }}
                               className={selected === job.id ? "is-selected" : undefined}
                               onClick={(event) => {
                                 open(job);
@@ -2254,13 +2263,13 @@ export function Board({ me }: { me: SessionMe }) {
                                 <Contacts job={job} people={contacts.people} reload={contacts.reload}/>
                               </td> : <td>{job.tags?.map((tag) => `${tag.name}${tag.value === null ? "" : `: ${String(tag.value)}`}`).join(", ") || "—"}</td>}
                               {view === "Status" && !job.stopped && nextStatuses[status]?.length ? <td onClick={e => e.stopPropagation()}>
-                                <select aria-label={`Status for ${job.company} ${job.title}`} disabled={busy.pending("save")} value={status}
+                                <NativeSelect aria-label={`Status for ${job.company} ${job.title}`} disabled={busy.pending("save")} value={status}
                                   onChange={e => void changeStatus(job, e.target.value)}>
                                   <option value={status}>{status.replaceAll("_"," ")}</option>
                                   {nextStatuses[status].flatMap(st => st === "rejected" ? ["rejected/user","rejected/company"] : [st])
                                     .map(st => <option key={st} value={st}>{st.replaceAll("_"," ").replace("/", " by ")}</option>)}
-                                </select>
-                              </td> : <td><span className={`status-pill ${statusTone(status)}`}>{status.replaceAll("_", " ")}</span></td>}
+                                </NativeSelect>
+                              </td> : <td><Badge className={`status-pill ${statusTone(status)}`}>{status.replaceAll("_", " ")}</Badge></td>}
                             </tr>
                           );
                         })}
@@ -2271,8 +2280,8 @@ export function Board({ me }: { me: SessionMe }) {
                         {matched} match{(matched === 1 ? "" : "es")} · page {currentPage} / {pageCount}
                       </span>
                       <div className="row">
-                        <button type="button" className="quiet" disabled={currentPage <= 1} onClick={() => setPage(Math.max(1, currentPage - 1))}>Prev</button>
-                        <button type="button" className="quiet" disabled={currentPage >= pageCount} onClick={() => setPage(Math.min(pageCount, currentPage + 1))}>Next</button>
+                        <Button type="button" variant="outline" disabled={currentPage <= 1} onClick={() => setPage(Math.max(1, currentPage - 1))}>Prev</Button>
+                        <Button type="button" variant="outline" disabled={currentPage >= pageCount} onClick={() => setPage(Math.min(pageCount, currentPage + 1))}>Next</Button>
                       </div>
                     </div>
                   </>
@@ -2367,7 +2376,7 @@ export function Integrations({ me }: { me: SessionMe }) {
           <h1>Connect jobOS</h1>
           <p className="muted">Connect your AI client to your jobOS workspace with MCP.</p>
         </header>
-        {error ? <p className="error" role="alert">{error}</p> : null}
+        {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         {!status && !error ? <Scaffold rows={4} label="Loading connection settings…" /> : null}
         {status?.candidate_onboarded === false ? (
           <p className="banner info"><Link to="/onboarding">Complete your profile</Link> before asking an agent to start work.</p>
@@ -2397,7 +2406,7 @@ export function Users({ me }: { me: SessionMe }) {
     <Shell me={me} narrow>
       <div className="card-panel">
         <h2>Legacy service accounts</h2>
-        {error ? <p className="error">{error}</p> : null}
+        {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         <div data-pending-region="agents" aria-busy={!loaded ? true : undefined}>
           {!loaded ? (
             <Scaffold rows={4} label="Loading agents…" />
@@ -2665,15 +2674,15 @@ export function Skills({ me }: { me: SessionMe }) {
         <p className="muted">Inventory of skills and MCPs. Starter rows are a read-only catalog shared by every account. Saving a starter writes a private copy on this account. Another account cannot see or change it.</p>
         {needsCandidate ? (
           <div className="empty-state">
-            <p className="error">{error}</p>
-            <button type="button" onClick={() => navigate("/onboarding")}>Open user data</button>
+            <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
+            <Button type="button" onClick={() => navigate("/onboarding")}>Open user data</Button>
           </div>
         ) : (
           <>
             <div className="row board-toolbar">
-              <label className="board-filter">
+              <DestinyLabel className="board-filter">
                 <span className="sr-only">Search skills</span>
-                <input
+                <Input
                   id="skill-q"
                   type="search"
                   placeholder="Search skills by name"
@@ -2683,45 +2692,45 @@ export function Skills({ me }: { me: SessionMe }) {
                     if (e.key === "Enter") loadSkills({ page: 0 }).catch((err) => setError(errMessage(err)));
                   }}
                 />
-              </label>
-              <label className="board-filter">
+              </DestinyLabel>
+              <DestinyLabel className="board-filter">
                 <span className="sr-only">Tag</span>
-                <select id="tag" value={tag} onChange={(e) => setTag(e.target.value)}>
+                <NativeSelect id="tag" value={tag} onChange={(e) => setTag(e.target.value)}>
                   <option value="">all tags</option>
                   <option value="source">source</option>
                   <option value="apply">apply</option>
                   <option value="outreach">outreach</option>
                   <option value="research">research</option>
                   <option value="maintain">maintain</option>
-                </select>
-              </label>
-              <label className="board-filter">
+                </NativeSelect>
+              </DestinyLabel>
+              <DestinyLabel className="board-filter">
                 <span className="sr-only">Status</span>
-                <select id="skill-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <NativeSelect id="skill-status" value={status} onChange={(e) => setStatus(e.target.value)}>
                   <option value="">all states</option>
                   {SKILL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </label>
-              <label className="board-filter">
+                </NativeSelect>
+              </DestinyLabel>
+              <DestinyLabel className="board-filter">
                 <span className="sr-only">Usage</span>
-                <select id="skill-used" value={used} onChange={(e) => setUsed(e.target.value)}>
+                <NativeSelect id="skill-used" value={used} onChange={(e) => setUsed(e.target.value)}>
                   <option value="">used + unused</option>
                   <option value="used">used</option>
                   <option value="unused">unused</option>
-                </select>
-              </label>
-              <label className="board-filter">
+                </NativeSelect>
+              </DestinyLabel>
+              <DestinyLabel className="board-filter">
                 <span className="sr-only">Sort</span>
-                <select id="skill-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+                <NativeSelect id="skill-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
                   <option value="name">name</option>
                   <option value="updated">updated</option>
                   <option value="last_used">last used</option>
                   <option value="use_count">use count</option>
-                </select>
-              </label>
-              <label className="board-filter">
+                </NativeSelect>
+              </DestinyLabel>
+              <DestinyLabel className="board-filter">
                 <span className="sr-only">Page size</span>
-                <select value={pageSize} onChange={(e) => {
+                <NativeSelect value={pageSize} onChange={(e) => {
                   const next = Number(e.target.value);
                   setPageSize(next);
                   Promise.all([
@@ -2730,8 +2739,8 @@ export function Skills({ me }: { me: SessionMe }) {
                   ]).catch((err) => setError(errMessage(err)));
                 }}>
                   {REGISTRY_PAGE_SIZES.map((n) => <option key={n} value={n}>{n}/page</option>)}
-                </select>
-              </label>
+                </NativeSelect>
+              </DestinyLabel>
               <PendingButton
                 id="reload"
                 pending={booted && (busy.pending("skills") || busy.pending("mcps")) && !busy.pending("seed")}
@@ -2755,7 +2764,7 @@ export function Skills({ me }: { me: SessionMe }) {
               </PendingButton>
             </div>
             <p id="msg" className="live">{msg}</p>
-            {error ? <p className="error">{error}</p> : null}
+            {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
 
             <div className="registry-layout inventory">
               <div className="registry-list-pane">
@@ -2797,18 +2806,18 @@ export function Skills({ me }: { me: SessionMe }) {
                   </>
                 )}
                 <div className="row board-pager">
-                  <button type="button" disabled={currentSkillPage <= 0 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage - 1 }).catch((err) => setError(errMessage(err))); }}>Prev</button>
+                  <Button type="button" disabled={currentSkillPage <= 0 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage - 1 }).catch((err) => setError(errMessage(err))); }}>Prev</Button>
                   <span className="muted">Page {currentSkillPage + 1} / {skillPageCount}</span>
-                  <button type="button" disabled={currentSkillPage >= skillPageCount - 1 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</button>
+                  <Button type="button" disabled={currentSkillPage >= skillPageCount - 1 || busy.pending("skills")} onClick={() => { void loadSkills({ page: currentSkillPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</Button>
                 </div>
               </div>
 
               <div className="registry-list-pane">
                 <h3>MCPs <span className="muted mono small">{mcpTotal}</span></h3>
                 <div className="row board-toolbar">
-                  <label className="board-filter">
+                  <DestinyLabel className="board-filter">
                     <span className="sr-only">Search MCPs</span>
-                    <input
+                    <Input
                       type="search"
                       placeholder="Search MCPs"
                       value={mcpQ}
@@ -2817,7 +2826,7 @@ export function Skills({ me }: { me: SessionMe }) {
                         if (e.key === "Enter") loadMcps({ page: 0 }).catch((err) => setError(errMessage(err)));
                       }}
                     />
-                  </label>
+                  </DestinyLabel>
                   <PendingButton
                     pending={booted && busy.pending("mcps")}
                     pendingLabel="Searching…"
@@ -2858,9 +2867,9 @@ export function Skills({ me }: { me: SessionMe }) {
                   </>
                 )}
                 <div className="row board-pager">
-                  <button type="button" disabled={currentMcpPage <= 0 || busy.pending("mcps")} onClick={() => { void loadMcps({ page: currentMcpPage - 1 }).catch((err) => setError(errMessage(err))); }}>Prev</button>
+                  <Button type="button" disabled={currentMcpPage <= 0 || busy.pending("mcps")} onClick={() => { void loadMcps({ page: currentMcpPage - 1 }).catch((err) => setError(errMessage(err))); }}>Prev</Button>
                   <span className="muted">Page {currentMcpPage + 1} / {mcpPageCount}</span>
-                  <button type="button" disabled={currentMcpPage >= mcpPageCount - 1 || busy.pending("mcps")} onClick={() => { void loadMcps({ page: currentMcpPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</button>
+                  <Button type="button" disabled={currentMcpPage >= mcpPageCount - 1 || busy.pending("mcps")} onClick={() => { void loadMcps({ page: currentMcpPage + 1 }).catch((err) => setError(errMessage(err))); }}>Next</Button>
                 </div>
               </div>
 
@@ -2873,7 +2882,7 @@ export function Skills({ me }: { me: SessionMe }) {
                   <>
                     <div className="row" style={{ justifyContent: "space-between", gap: "0.5rem" }}>
                       <h3>{detail.slug || detail.name}</h3>
-                      <PendingButton type="button" className="button quiet" disabled={busy.pending("save-skill")} onClick={() => setEditing((v) => !v)}>
+                      <PendingButton type="button" variant="outline" disabled={busy.pending("save-skill")} onClick={() => setEditing((v) => !v)}>
                         {editing ? "Cancel edit" : "Edit"}
                       </PendingButton>
                     </div>
@@ -2886,24 +2895,24 @@ export function Skills({ me }: { me: SessionMe }) {
 
                     {editing ? (
                       <form className="registry-edit" onSubmit={(e) => { e.preventDefault(); void saveSkill(); }}>
-                        <label>
+                        <DestinyLabel>
                           Name
-                          <input value={editName} onChange={(e) => setEditName(e.target.value)} required />
-                        </label>
-                        <label>
+                          <Input value={editName} onChange={(e) => setEditName(e.target.value)} required />
+                        </DestinyLabel>
+                        <DestinyLabel>
                           Status
-                          <select value={editStatus} disabled={isStarterAccount(detail.account_id)} onChange={(e) => setEditStatus(e.target.value)}>
+                          <NativeSelect value={editStatus} disabled={isStarterAccount(detail.account_id)} onChange={(e) => setEditStatus(e.target.value)}>
                             {SKILL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                          </select>
-                        </label>
-                        <label>
+                          </NativeSelect>
+                        </DestinyLabel>
+                        <DestinyLabel>
                           Tags (comma-separated)
-                          <input value={editTags} onChange={(e) => setEditTags(e.target.value)} />
-                        </label>
-                        <label>
+                          <Input value={editTags} onChange={(e) => setEditTags(e.target.value)} />
+                        </DestinyLabel>
+                        <DestinyLabel>
                           Body
-                          <textarea rows={16} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
-                        </label>
+                          <Textarea rows={16} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
+                        </DestinyLabel>
                         {isStarterAccount(detail.account_id) ? (
                           <p className="muted small">This starter is read-only. Saving writes a private draft. Other accounts keep the original.</p>
                         ) : null}
@@ -3067,12 +3076,12 @@ export function Memory({ me }: { me: SessionMe }) {
       <div className="card-panel hunt-graph">
         <h2>Memory</h2>
         <p className="muted">Facts, jobs, and people. Click a node to read or add a linked fact.</p>
-        {error ? <p className="error">{error}</p> : null}
+        {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         <div className="row board-toolbar">
-          <input id="graph-search" value={q} placeholder="Search" disabled={!booted} onChange={(e) => setQ(e.target.value)} />
+          <Input id="graph-search" value={q} placeholder="Search" disabled={!booted} onChange={(e) => setQ(e.target.value)} />
           <div className="board-pager">
-            <button type="button" className="quiet" disabled={page <= 0} onClick={() => { void load(page - 1); }}>Prev</button>
-            <button type="button" className="quiet" disabled={(page + 1) * pageSize >= total} onClick={() => { void load(page + 1); }}>Next</button>
+            <Button type="button" variant="outline" disabled={page <= 0} onClick={() => { void load(page - 1); }}>Prev</Button>
+            <Button type="button" variant="outline" disabled={(page + 1) * pageSize >= total} onClick={() => { void load(page + 1); }}>Next</Button>
           </div>
         </div>
         <div className="memory-body">
@@ -3110,24 +3119,24 @@ export function Memory({ me }: { me: SessionMe }) {
             {neighbors.length ? (
               <ul>
                 {neighbors.map((node) => (
-                  <li key={node.id}><button type="button" className="text-link" onClick={() => setSelected(node)}>{node.label}</button></li>
+                  <li key={node.id}><Button type="button" className="text-link" onClick={() => setSelected(node)}>{node.label}</Button></li>
                 ))}
               </ul>
             ) : <p className="muted">No neighbors.</p>}
             <form className="stack" onSubmit={addFact}>
-              <label>Kind
-                <select id="write-kind" value={writeKind} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setKind(e.target.value)}>
+              <DestinyLabel>Kind
+                <NativeSelect id="write-kind" value={writeKind} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setKind(e.target.value)}>
                   {writeTarget.kinds.map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
-              </label>
-              <label>Title<input id="write-title" value={title} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setTitle(e.target.value)} /></label>
-              <label>Body<textarea id="write-body" value={body} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setBody(e.target.value)} /></label>
+                </NativeSelect>
+              </DestinyLabel>
+              <DestinyLabel>Title<Input id="write-title" value={title} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setTitle(e.target.value)} /></DestinyLabel>
+              <DestinyLabel>Body<Textarea id="write-body" value={body} disabled={busy.pending("add") || busy.pending("delete")} onChange={(e) => setBody(e.target.value)} /></DestinyLabel>
               <div className="row">
                 <PendingButton id="add-item" type="submit" pending={busy.pending("add")} disabled={busy.pending("delete")} pendingLabel="Adding…">
                   Add fact
                 </PendingButton>
                 {selected.type === "memory" ? (
-                  <PendingButton id="save-item" className="quiet" pending={busy.pending("delete")} disabled={busy.pending("add")} pendingLabel="Deleting…" onClick={() => { void remove(); }}>
+                  <PendingButton id="save-item" variant="outline" pending={busy.pending("delete")} disabled={busy.pending("add")} pendingLabel="Deleting…" onClick={() => { void remove(); }}>
                     Delete
                   </PendingButton>
                 ) : null}
@@ -3199,13 +3208,13 @@ export function Data({ me }: { me: SessionMe }) {
       <div className="card-panel">
         <div className="row">
           {["jobs", "people", "candidate"].map((name) => (
-            <PendingButton key={name} data-tab={name} className={tab === name ? undefined : "quiet"} disabled={loading} onClick={() => pick(name)}>
+            <PendingButton key={name} data-tab={name} variant={tab === name ? "default" : "outline"} disabled={loading} onClick={() => pick(name)}>
               {name}
             </PendingButton>
           ))}
         </div>
         <p id="stats">{stats}</p>
-        {error ? <p className="error">{error}</p> : null}
+        {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         <div data-pending-region="data" aria-busy={loading ? true : undefined}>
           {loading ? <Scaffold rows={4} label={`Loading ${tab}…`} /> : (
             <table id="table"><tbody>{rows.map((row, index) => <tr key={index}><td>{row}</td></tr>)}</tbody></table>

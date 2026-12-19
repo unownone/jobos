@@ -23,7 +23,7 @@
 }
 .fx a,
 .fx .fx-link {
-  color: var(--accent-hot);
+  color: var(--primary);
   text-decoration: none;
   font-weight: 600;
 }
@@ -106,7 +106,7 @@
   background: var(--panel);
 }
 .fx-metrics i {
-  background: var(--accent-hot);
+  background: var(--primary);
 }
 .fx-metrics a:nth-child(3) i,
 .fx-metrics a:nth-child(4) i {
@@ -133,11 +133,11 @@
   overflow-wrap: anywhere;
 }
 .fx-item small {
-  color: var(--accent-hot);
+  color: var(--primary);
 }
 .fx-mark {
   font: 700 1.4rem var(--font-display);
-  color: var(--accent-hot);
+  color: var(--primary);
   padding: 0.45rem 0.85rem;
 }
 .fx-plan {
@@ -157,7 +157,7 @@
   padding: 0.7rem 1rem;
 }
 .fx input[type="checkbox"] {
-  accent-color: var(--accent-hot);
+  accent-color: var(--primary);
   min-height: 1rem;
   width: 1.1rem;
 }
@@ -181,7 +181,7 @@
 }
 .fx-box summary {
   cursor: pointer;
-  color: var(--accent-hot);
+  color: var(--primary);
 }
 .fx-box form,
 .fx-box label {
@@ -193,7 +193,7 @@
 }
 .fx-note {
   background: var(--panel);
-  border-left: 3px solid var(--accent-hot);
+  border-left: 3px solid var(--signal);
 }
 @media (max-width: 850px) {
   .fx-grid {

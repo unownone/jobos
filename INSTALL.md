@@ -5,6 +5,7 @@ See **[`docs/install.md`](docs/install.md)** and **[`docs/runtime.md`](docs/runt
 Quick start (SPA on 8080, API on 8081):
 
 ```bash
+sh web/scripts/fetch-destiny.sh
 docker compose up -d --build
 # Open http://127.0.0.1:8080/login, then /onboarding. Do not skip it.
 curl -sS http://127.0.0.1:8080/llms.txt

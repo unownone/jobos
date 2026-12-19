@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, Card } from "@unownone/destiny";
 import "./connection-guide.css";
 
 const starter =
@@ -65,21 +66,22 @@ export function ConnectionGuide({
 
   function copyButton(label: string, value: string) {
     return (
-      <button
+      <Button
         type="button"
-        className="quiet"
+        variant="outline"
+        size="sm"
         disabled={Boolean(copying)}
         onClick={() => void copy(label, value)}
       >
         {copying === label ? "Copying…" : `Copy ${label}`}
-      </button>
+      </Button>
     );
   }
 
   return (
     <>
-      <section
-        className="card-panel connection-guide"
+      <Card
+        className="connection-guide"
         aria-labelledby="mcp-server-heading"
       >
         <h2 id="mcp-server-heading">MCP server URL</h2>
@@ -93,9 +95,9 @@ export function ConnectionGuide({
             HTTPS URL.
           </p>
         ) : null}
-      </section>
-      <section
-        className="card-panel connection-guide"
+      </Card>
+      <Card
+        className="connection-guide"
         aria-labelledby="mcp-client-heading"
       >
         <h2 id="mcp-client-heading">Set up your client</h2>
@@ -105,15 +107,16 @@ export function ConnectionGuide({
           aria-label="MCP clients"
         >
           {clients.map((item) => (
-            <button
+            <Button
               key={item.id}
               type="button"
-              className="quiet"
+              variant={item.id === client ? "secondary" : "outline"}
+              size="sm"
               aria-pressed={item.id === client}
               onClick={() => setClient(item.id)}
             >
               {item.name}
-            </button>
+            </Button>
           ))}
         </div>
         <h3>{selected.name}</h3>
@@ -129,9 +132,9 @@ export function ConnectionGuide({
         <p className="muted">
           When prompted, sign in to jobOS and approve access.
         </p>
-      </section>
-      <section
-        className="card-panel connection-guide"
+      </Card>
+      <Card
+        className="connection-guide"
         aria-labelledby="mcp-start-heading"
       >
         <h2 id="mcp-start-heading">Start a session</h2>
@@ -140,7 +143,7 @@ export function ConnectionGuide({
           <code>{starter}</code>
           {copyButton("starter prompt", starter)}
         </div>
-      </section>
+      </Card>
       <p className="connection-feedback muted small" role="status">
         {announcement}
       </p>

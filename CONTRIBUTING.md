@@ -39,7 +39,7 @@ cd server && go test ./...
 SPA build:
 
 ```bash
-cd web && npm ci && npm run build
+cd web && sh scripts/fetch-destiny.sh && npm ci && npm run build
 ```
 
 Export snapshots (`GET /api/export/ledger`) may still write `ledger/jobs/*.yaml` for airgap copies. Those files are not the live list.

@@ -1,3 +1,4 @@
+import { Button, Input } from "@unownone/destiny";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -119,30 +120,30 @@ export function Discovery({
               </p>
             ))}
           </details>
-          <button type="button" onClick={() => check({ classify: true, run_id: r.run_id })}>
+          <Button type="button" onClick={() => check({ classify: true, run_id: r.run_id })}>
             Preview Remote → Fortune → Normal
-          </button>
+          </Button>
         </article>
       ))}
       {board && (
         <div className="row toolbar">
-          <input
+          <Input
             aria-label="Job IDs"
             placeholder="Comma-separated job IDs"
             value={ids}
             onChange={(e) => setIDs(e.target.value)}
           />
           <label>
-            <input type="checkbox" checked={remove} onChange={(e) => setRemove(e.target.checked)} />
+            <Input type="checkbox" checked={remove} onChange={(e) => setRemove(e.target.checked)} />
             Remove
           </label>
-          <button
+          <Button
             type="button"
             disabled={!ids.trim()}
             onClick={() => check({ board_id: board, job_ids: ids.trim().split(/[,\s]+/), remove })}
           >
             Preview assignment
-          </button>
+          </Button>
         </div>
       )}
       {p && (
@@ -160,9 +161,9 @@ export function Discovery({
               </div>
             ))}
           </details>
-          <button type="button" disabled={!!issues.length} onClick={commit}>
+          <Button type="button" disabled={!!issues.length} onClick={commit}>
             Confirm assignment
-          </button>
+          </Button>
         </div>
       )}
       {message && <p role="status">{message}</p>}
