@@ -1,3 +1,5 @@
+import { Provider } from "react-redux";
+import { makeStore } from "./store";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -57,7 +59,7 @@ describe("auth pending", () => {
     session.mockReturnValue({ status: "in", me: { actor: "ada", role: "admin" } });
     render(
       <MemoryRouter>
-        <Home me={{ actor: "ada", role: "admin" }} />
+        <Provider store={makeStore()}><Home me={{ actor: "ada", role: "admin", user: { display_name: "Ada Lovelace" } }} /></Provider>
       </MemoryRouter>,
     );
     await user.click(await screen.findByRole("button", { name: /ada lovelace/i }));

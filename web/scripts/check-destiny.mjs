@@ -3,10 +3,10 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import AxeBuilder from "@axe-core/playwright";
 
-const job = { id: "j1", company: "Acme", title: "Senior Engineer", status: "discovered", url: "", apply_url: "" };
+const job = { id: "j1", company: "Acme", title: "Senior Engineer", status: "discovered", url: "https://example.org/job", apply_url: "" };
 const agents = { connections: 0, working: 0, grants: [] };
 const fixtures = {
-  "auth/me": { actor: "ada", role: "admin" },
+  "auth/me": { actor: "ada", user: { id: "a", display_name: "Ada Lovelace" }, role: "admin" },
   "candidate/status": { onboarded: true },
   metrics: { jobs: { total: 1, by_status: { discovered: 1 } }, agents },
   dashboard: agents,
@@ -14,8 +14,8 @@ const fixtures = {
   "jobs/j1": { job },
   focus: { jobs: [job], first: 10, next: 5, writable: true, admin: true },
 };
-const publicRoutes = ["/", "/start", "/login", "/404"];
-const routes = [...publicRoutes, "/home", "/board", "/board?pipeline", "/onboarding", "/agents",
+const guestRoutes = ["/login", "/404"];
+const routes = [...guestRoutes, "/", "/start", "/home", "/board", "/board?pipeline", "/onboarding", "/agents",
   "/admin", "/admin/users", "/admin/data", "/admin/memory", "/admin/skills", "/admin/loops"];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
@@ -25,17 +25,27 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => issues.push(error.message));
+  await page.route("**/api/auth/firebase", r => r.fulfill({ json: { enabled: false } }));
   for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 850 });
+    for (const path of ["", "start"]) {
+      await page.route("**/api/auth/me", r => r.fulfill({ status: 401, json: {} }));
+      await page.goto(server.resolvedUrls.local[0] + path);
+      await page.waitForURL(url => url.pathname === "/login" && url.searchParams.get("next") === "/home");
+      await page.unroute("**/api/auth/me");
+    }
     for (const route of routes) {
       const label = width + " " + route;
       await page.route("**/api/**", request => {
         const path = new URL(request.request().url()).pathname.slice(5);
-        const guest = path === "auth/me" && publicRoutes.includes(route);
+        const guest = path === "auth/me" && guestRoutes.includes(route);
         return request.fulfill({ status: guest ? 401 : 200, json: fixtures[path] ?? {} });
       });
       await page.goto(server.resolvedUrls.local[0] + route.slice(1));
-      await page.locator('img[src="/jobos.svg"]').first().waitFor();
+      if (route === "/" || route === "/start") {
+        await page.waitForURL("**/home");
+        await page.locator('nav a[href="/home"][aria-current="page"]').first().waitFor();
+      }
       await page.locator('img[src="/jobos.svg"]').first().evaluate(img => img.decode());
       await page.locator("#root [aria-busy=true]").first().waitFor({ state: "hidden" });
       const result = await page.evaluate(() => ({
@@ -69,11 +79,26 @@ try {
         await page.locator('body:not(.dark)[data-scheme="grove"][data-density="comfortable"]').waitFor();
         await page.keyboard.press("Escape");
       }
+      if (route === "/board") {
+        const row = page.getByRole("row", { name: "Open Acme, Senior Engineer" });
+        assert.equal(await row.getByRole("button").count(), 0);
+        await row.getByRole("checkbox").check();
+        assert.equal(await page.getByRole("dialog").count(), 0);
+        await row.getByText("Senior Engineer").click();
+        await page.getByRole("dialog").waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog").waitFor({ state: "hidden" });
+        await page.locator(".fx-openable:focus").waitFor();
+        await page.keyboard.press("Space");
+        await page.getByRole("dialog").waitFor();
+        await page.getByRole("button", { name: "Close", exact: true }).click();
+        assert.ok(await row.getByRole("checkbox").isChecked());
+      }
       if (route === "/board?pipeline") {
         const row = page.locator(".job-table tbody tr").first();
         await row.focus();
         await page.keyboard.press("Enter");
-        await page.getByRole("dialog").waitFor();
+        await page.locator('[role="dialog"]:focus-within').waitFor();
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({ state: "hidden" });
         await page.locator(".job-table tr:focus").waitFor();
