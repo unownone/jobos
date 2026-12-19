@@ -131,7 +131,7 @@ if [[ ! -f "${HUB_WEB_ROOT}/index.html" ]]; then
     exit 1
   fi
   sh "$REPO/web/scripts/fetch-destiny.sh"
-  npm install --prefix "$REPO/web"
+  npm ci --prefix "$REPO/web"
   npm run build --prefix "$REPO/web"
 fi
 if ! command -v go >/dev/null 2>&1; then

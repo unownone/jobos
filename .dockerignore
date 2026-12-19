@@ -20,3 +20,8 @@ agent-transcripts
 .claude
 .agents
 *.db
+
+# Never overwrite the dependency assembled in the Destiny build stage.
+web/vendor/
+web/node_modules/
+web/dist/

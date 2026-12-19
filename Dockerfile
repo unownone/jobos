@@ -1,10 +1,16 @@
 # One container for hosts that take a single Dockerfile (Coolify, Railway, docker run).
 # Compose still runs this image as the legacy `hub` service on port 8787.
 # Split api+web layout: docker-compose.split.yml
+FROM node:24.24.0-bookworm-slim AS destiny
+WORKDIR /destiny
+COPY web/package.json web/package-lock.json ./
+COPY web/scripts/fetch-destiny.sh ./scripts/fetch-destiny.sh
+RUN sh scripts/fetch-destiny.sh
+
 FROM node:22-alpine AS web
 WORKDIR /src
 COPY web/package.json web/package-lock.json ./
-COPY web/vendor/ ./vendor/
+COPY --from=destiny /destiny/vendor/ ./vendor/
 RUN for i in 1 2 3; do npm ci && break; [ "$i" -eq 3 ] && exit 1; sleep 5; done
 COPY web/ ./
 RUN npm run build
