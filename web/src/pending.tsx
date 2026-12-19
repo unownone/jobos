@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { Button, Skeleton } from "@unownone/destiny";
+import { useCallback, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 export function useKeyedPending() {
   const counts = useRef(new Map<string, number>());
@@ -30,7 +31,7 @@ export function useKeyedPending() {
   return { pending, any: active.size > 0, run };
 }
 
-type PendingButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type PendingButtonProps = Omit<ComponentPropsWithoutRef<typeof Button>, "asChild"> & {
   pending?: boolean;
   pendingLabel?: string;
 };
@@ -46,7 +47,7 @@ export function PendingButton({
 }: PendingButtonProps) {
   const classes = [className, pending ? "is-pending" : ""].filter(Boolean).join(" ");
   return (
-    <button
+    <Button
       {...rest}
       type={type}
       className={classes || undefined}
@@ -54,14 +55,14 @@ export function PendingButton({
       aria-busy={pending ? true : undefined}
     >
       {pending && pendingLabel ? pendingLabel : children}
-    </button>
+    </Button>
   );
 }
 
 export function Scaffold({ rows = 3, label = "Loading" }: { rows?: number; label?: string }) {
   const lines: ReactNode[] = [];
   for (let index = 0; index < rows; index += 1) {
-    lines.push(<span key={index} className="scaffold-line" />);
+    lines.push(<Skeleton key={index} className="scaffold-line" />);
   }
   return (
     <div className="scaffold" role="status" aria-busy="true">

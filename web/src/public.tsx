@@ -1,8 +1,9 @@
+import { AppearanceMenu } from "./Appearance";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import logo from "./assets/brand/logo.png";
 import mascot from "./assets/brand/mascot.png";
 import { useSession } from "./session";
+import { Badge, Button } from "@unownone/destiny";
 
 const GITHUB = "https://github.com/unownone/jobos";
 const AUTHOR = "https://github.com/unownone";
@@ -21,7 +22,7 @@ function Ext({ href, children }: { href: string; children: ReactNode }) {
 }
 
 function Tag({ children }: { children: ReactNode }) {
-  return <span className="tag">{children}</span>;
+  return <Badge className="tag">{children}</Badge>;
 }
 
 function hubOrigin(): string {
@@ -38,9 +39,7 @@ function AccountLink({ href, children, loading }: { href: string; children: Reac
     );
   }
   return (
-    <Link className="button" to={href}>
-      {children}
-    </Link>
+    <Button asChild><Link to={href}>{children}</Link></Button>
   );
 }
 
@@ -59,7 +58,7 @@ function PublicChrome({ page, children }: { page: "landing" | "start"; children:
       <header className="public-top">
         <Link to="/" className="brand">
           <span className="brand-mark">
-            <img src={logo} width="40" height="40" alt="" />
+            <img src="/jobos.svg" width="40" height="40" alt="" />
           </span>
           <span className="brand-name">
             job<span className="accent">OS</span>
@@ -72,6 +71,7 @@ function PublicChrome({ page, children }: { page: "landing" | "start"; children:
             Get started
           </Link>
           <a href={GITHUB}>GitHub</a>
+          <AppearanceMenu />
           <AccountLink href={accountHref} loading={session.status === "loading"}>
             {accountLabel}
           </AccountLink>
@@ -141,9 +141,9 @@ export function Landing() {
             <AccountLink href={signedIn ? "/home" : "/login"} loading={session.status === "loading"}>
               {signedIn ? "Open Focus" : "Log in or create an account"}
             </AccountLink>
-            <Link className="button quiet" to="/start">
+            <Button asChild variant="outline"><Link to="/start">
               Get started
-            </Link>
+            </Link></Button>
           </p>
         </div>
         <aside className="console" aria-label="Agent entry console">
@@ -390,9 +390,9 @@ export function NotFound() {
         <h1>That page is not on this Hub.</h1>
         <p className="muted">The address does not match a board, onboarding, or account page.</p>
         <p>
-          <Link className="button" to="/">
+          <Button asChild><Link to="/">
             Back home
-          </Link>
+          </Link></Button>
         </p>
       </section>
     </PublicChrome>

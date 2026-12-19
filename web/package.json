@@ -7,15 +7,18 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:destiny": "node scripts/check-destiny.mjs"
   },
   "dependencies": {
+    "@unownone/destiny": "file:vendor/unownone-destiny-1.2.0.tgz",
     "firebase": "12.10.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.2.0",
     "@testing-library/user-event": "^14.6.1",
@@ -24,6 +27,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "jsdom": "^26.0.0",
+    "playwright": "^1.66.1",
     "typescript": "^5.7.2",
     "vite": "^5.4.11",
     "vitest": "^3.0.9"

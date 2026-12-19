@@ -34,6 +34,9 @@ jobs:
         run: go test ./...
 
   web:
+    permissions:
+      contents: read
+      packages: read
     name: web
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -47,12 +50,29 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
+          registry-url: https://npm.pkg.github.com
+          scope: "@unownone"
+
+      - name: Fetch pinned Destiny package
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: sh web/scripts/fetch-destiny.sh
 
       - name: Build SPA
         working-directory: web
         run: npm ci && npm run build
 
+      - name: Verify workspace components and responsive layouts
+        working-directory: web
+        run: |
+          npm test -- --maxWorkers=3
+          npx playwright install --with-deps chromium
+          npm run test:destiny
+
   images:
+    permissions:
+      contents: read
+      packages: read
     name: images
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -62,6 +82,17 @@ jobs:
 
       - name: Build API image
         run: docker build -f server/Dockerfile -t jobos-api .
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: https://npm.pkg.github.com
+          scope: "@unownone"
+
+      - name: Fetch pinned Destiny package
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: sh web/scripts/fetch-destiny.sh
 
       - name: Build SPA image
         run: docker build -f web/Dockerfile -t jobos-web web

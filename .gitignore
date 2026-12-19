@@ -51,3 +51,6 @@ docs/demo/_video/
 
 # Subagent-driven development scratch
 .superpowers/
+
+# Private package fetched before building the web client
+/web/vendor/unownone-destiny-*.tgz

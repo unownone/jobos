@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <title>jobOS</title>
+  <rect width="48" height="48" rx="14" fill="#006653"/>
+  <g fill="none" stroke="#f6faf5" stroke-width="2.8" stroke-linecap="round">
+    <path d="m17 8 5 6m9-6-5 6M9 19l5 4m-6 5h6m-4 9 5-5m24-13-5 4m6 5h-6m4 9-5-5"/>
+  </g>
+  <path fill="#f6faf5" d="M16 18a8 8 0 0 1 16 0zm-4 3h24v7a12 12 0 0 1-24 0z"/>
+  <path d="m18 29 4 4 8-9" fill="none" stroke="#006653" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

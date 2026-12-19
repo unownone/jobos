@@ -1,3 +1,4 @@
+import { Button } from "@unownone/destiny";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { findEdge, kindLabel, numberedNodes, portsFor, type Recipe, type RecipeNode } from "./recipe";
 
@@ -425,7 +426,7 @@ export function LoopGraph({
           const outs = portsFor(node.kind);
           const sub = node.skill?.slug || node.ui?.tool || node.condition || node.outcome || "";
           return (
-            <button
+            <Button
               key={node.id}
               type="button"
               className={`loop-graph-node${selectedId === node.id ? " is-selected" : ""}${node.disabled ? " is-off" : ""}${compact ? " is-compact" : ""}`}
@@ -450,15 +451,15 @@ export function LoopGraph({
               {outs.map((port) => (
                 <span key={port} className={`loop-port ${port}`} />
               ))}
-            </button>
+            </Button>
           );
         })}
       </div>
       <div className="loop-zoom">
-        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.15)}>−</button>
+        <Button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.15)}>−</Button>
         <span>{Math.round(cam.scale * 100)}%</span>
-        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.15)}>+</button>
-        <button type="button" onClick={fit}>Fit</button>
+        <Button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.15)}>+</Button>
+        <Button type="button" onClick={fit}>Fit</Button>
       </div>
       {mode === "edit" ? (
         <p className="loop-canvas-hint">Drag empty space to pan. Scroll to move. Pinch or ctrl-scroll to zoom. Drag a step to place it.</p>

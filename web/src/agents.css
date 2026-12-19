@@ -5,7 +5,7 @@
   max-width: 1240px;
   margin: 0 auto;
   padding: 28px 24px 60px;
-  color: var(--ink);
+  color: var(--foreground);
 }
 .agents-heading {
   display: flex;
@@ -13,26 +13,26 @@
   gap: 24px;
   align-items: end;
   padding: 0 0 22px;
-  border-bottom: 1px dashed var(--accent);
+  border-bottom: 1px solid var(--primary);
 }
 .agents-heading h1 {
   font:
-    800 clamp(2.4rem, 5vw, 3.5rem) / 0.95 "Big Shoulders Display",
+    800 clamp(2.4rem, 5vw, 3.5rem) / 0.95 var(--display-face),
     sans-serif;
   margin: 7px 0 12px;
-  color: var(--accent-hot);
+  color: var(--primary);
 }
 .agents-heading p {
-  color: var(--muted);
+  color: var(--muted-foreground);
   max-width: 610px;
   margin: 0;
 }
 .agent-eyebrow {
   font:
-    600 11px "Red Hat Mono",
+    600 11px var(--font-mono),
     monospace;
   letter-spacing: 0.12em;
-  color: var(--accent);
+  color: var(--primary);
 }
 .agents-heading-links {
   display: flex;
@@ -43,7 +43,7 @@
 .agent-section > a,
 .worker-refs a,
 .loop-line > a {
-  color: var(--accent-hot);
+  color: var(--primary);
   font-size: 13px;
 }
 .agents-layout {
@@ -58,20 +58,26 @@
   gap: 8px;
 }
 .controller-card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--line);
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
   border-radius: 2px;
   padding: 14px;
   text-align: left;
-  color: var(--ink);
+  color: var(--foreground);
   min-height: 88px;
   cursor: pointer;
 }
+.controller-card[data-slot="button"] {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  height: auto;
+}
 .controller-card:hover,
 .controller-card.selected {
-  border-color: var(--accent);
-  border-left-color: var(--accent);
+  border-color: var(--primary);
+  border-left-color: var(--primary);
 }
 .controller-card-top {
   display: flex;
@@ -84,34 +90,44 @@
 }
 .controller-card > span:not(.controller-card-top) {
   display: block;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 12px;
   margin-top: 8px;
 }
 .controller-card small {
   display: block;
   margin-top: 5px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .status-live,
 .status-idle {
   font:
-    600 10px "Red Hat Mono",
+    600 10px var(--font-mono),
     monospace;
   font-style: normal;
-  border: 1px dashed currentColor;
+  border: 1px solid currentColor;
   padding: 3px 6px;
-  color: var(--good);
+  color: var(--primary);
 }
 .status-idle {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .controller-detail,
 .agents-empty {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
+  background: var(--secondary);
+  border: 1px solid var(--border);
   border-radius: 2px;
   padding: 20px;
+}
+.controller-detail {
+  display: block;
+  gap: 0;
+  background: var(--secondary);
+  box-shadow: none;
+}
+.agents-empty {
+  gap: 0.75rem;
+  box-shadow: none;
 }
 .detail-head {
   display: flex;
@@ -119,11 +135,11 @@
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 15px;
-  border-bottom: 1px dashed var(--line);
+  border-bottom: 1px solid var(--border);
 }
 .detail-head h2 {
   font:
-    700 26px "Big Shoulders Display",
+    700 26px var(--display-face),
     sans-serif;
   margin: 4px 0 0;
 }
@@ -132,7 +148,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   padding: 16px 0;
-  border-bottom: 1px dashed var(--line);
+  border-bottom: 1px solid var(--border);
 }
 .agent-stats div {
   min-width: 0;
@@ -143,7 +159,7 @@
 }
 .agent-stats small,
 .worker-row small {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 11px;
 }
 .agent-stats strong {
@@ -153,14 +169,14 @@
 }
 .agent-section {
   padding: 16px 0;
-  border-bottom: 1px dashed var(--line);
+  border-bottom: 1px solid var(--border);
 }
 .agent-section:last-child {
   border: 0;
 }
 .agent-section h3 {
   font:
-    600 15px "Red Hat Text",
+    600 15px var(--font-sans),
     sans-serif;
   margin: 0 0 12px;
   display: flex;
@@ -169,13 +185,13 @@
 }
 .agent-section h3 span {
   font:
-    12px "Red Hat Mono",
+    12px var(--font-mono),
     monospace;
-  color: var(--accent);
+  color: var(--primary);
 }
 .agent-muted {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   margin: 0 0 8px;
 }
 .worker-list {
@@ -187,14 +203,14 @@
   gap: 14px;
   align-items: center;
   padding: 11px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
 }
 .worker-row strong {
   font-size: 14px;
 }
 .worker-row p {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   margin: 3px 0 0;
 }
 .worker-row > div:nth-child(2) {
@@ -205,9 +221,9 @@
   display: grid;
   gap: 4px;
   font:
-    11px "Red Hat Mono",
+    11px var(--font-mono),
     monospace;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .agent-columns {
   display: grid;
@@ -216,7 +232,7 @@
 }
 .agent-line {
   padding: 7px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   margin: 0;
   font-size: 13px;
 }
@@ -227,7 +243,7 @@
 }
 .loop-line p {
   grid-column: 1/-1;
-  color: var(--muted);
+  color: var(--muted-foreground);
   margin: 0;
 }
 .loop-line > a {
@@ -236,12 +252,12 @@
 .agent-section pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--bg);
-  border: 1px solid var(--line);
+  background: var(--background);
+  border: 1px solid var(--border);
   padding: 12px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font:
-    12px/1.5 "Red Hat Mono",
+    12px/1.5 var(--font-mono),
     monospace;
   margin: 0;
 }
@@ -253,18 +269,18 @@
   grid-template-columns: minmax(120px, 0.8fr) minmax(100px, 1fr) auto;
   gap: 5px 12px;
   padding: 9px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   font-size: 12px;
 }
 .audit-list time,
 .audit-list small {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .audit-list small {
   grid-column: 1/-1;
 }
 .agents-empty {
-  color: var(--muted);
+  color: var(--muted-foreground);
   margin-top: 18px;
 }
 .agents-prompt {
@@ -272,8 +288,8 @@
 }
 .agents-error {
   margin: 16px 0;
-  color: var(--bad);
-  border: 1px dashed var(--bad);
+  color: var(--destructive);
+  border: 1px solid var(--destructive);
   padding: 12px;
 }
 .agent-snapshot {
@@ -281,10 +297,10 @@
   gap: 24px;
   align-items: center;
   flex-wrap: wrap;
-  background: var(--panel-2);
-  border: 1px solid var(--line);
+  background: var(--secondary);
+  border: 1px solid var(--border);
   padding: 13px 16px;
-  color: var(--ink);
+  color: var(--foreground);
 }
 .agent-snapshot > div {
   display: grid;
@@ -294,21 +310,21 @@
 }
 .agent-snapshot > div strong {
   font:
-    700 20px "Red Hat Mono",
+    700 20px var(--font-mono),
     monospace;
-  color: var(--accent-hot);
+  color: var(--primary);
   grid-row: span 2;
 }
 .agent-snapshot > div span:last-child {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .agent-snapshot > a {
   margin-left: auto;
-  color: var(--accent-hot);
+  color: var(--primary);
 }
 .agent-snapshot small {
-  color: var(--bad);
+  color: var(--destructive);
 }
 @media (max-width: 760px) {
   .agents-page {
@@ -355,12 +371,12 @@
 }
 .agent-capabilities span {
   padding: 0.5rem 0.75rem;
-  background: var(--panel);
+  background: var(--secondary);
   font-size: 0.85rem;
   text-transform: capitalize;
 }
 .audit-list small a {
-  color: var(--accent-hot);
+  color: var(--primary);
 }
 .controller-detail,
 .controller-list,

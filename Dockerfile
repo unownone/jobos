@@ -4,6 +4,7 @@
 FROM node:22-alpine AS web
 WORKDIR /src
 COPY web/package.json web/package-lock.json ./
+COPY web/vendor/ ./vendor/
 RUN for i in 1 2 3; do npm ci && break; [ "$i" -eq 3 ] && exit 1; sleep 5; done
 COPY web/ ./
 RUN npm run build

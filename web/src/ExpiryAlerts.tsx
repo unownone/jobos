@@ -1,3 +1,4 @@
+import { Button } from "@unownone/destiny";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -74,14 +75,14 @@ export function ExpiryAlerts({ expanded, onReview }: { expanded: boolean; onRevi
   return <details className="expiry-alerts" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>Expiry alerts{settings?.enabled ? " · On" : ""}</summary>
     <p>One notification every three hours when there are deadlines to report. Alerts work while signed in, even with the board closed.</p>
-    {supported ? <button type="button" disabled={busy || !settings} onClick={() => void toggle()}>
+    {supported ? <Button type="button" disabled={busy || !settings} onClick={() => void toggle()}>
       {settings?.enabled ? "Turn off notifications" : "Enable notifications"}
-    </button> : <p>Push notifications require HTTPS and a supported browser. You can still review the digest here.</p>}
+    </Button> : <p>Push notifications require HTTPS and a supported browser. You can still review the digest here.</p>}
     {error && <p role="alert">{error}</p>}
     {digest?.expiring && digest.expired && <div className="expiry-groups">
       {group("Due in the next 3 hours", digest.expiring)}
       {group("Expired in the last 3 hours", digest.expired)}
     </div>}
-    <button type="button" className="quiet" onClick={onReview}>Review all expired listings</button>
+    <Button type="button" variant="outline" onClick={onReview}>Review all expired listings</Button>
   </details>;
 }

@@ -5,37 +5,59 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect an app · jobOS</title>
 <style>
+/* Destiny Grove light, inlined for the standalone consent page. */
+:root {
+  --radius: 10px;
+  --display-face: Georgia, serif;
+  --background: #f6faf5;
+  --foreground: #102f2a;
+  --primary: #006653;
+  --primary-foreground: #ffffff;
+  --muted-foreground: #46635a;
+  --secondary: #e0eee5;
+  --border: #184f4138;
+  --input: #54776a;
+  --destructive: #b32c24;
+  --signal: #894005;
+  --highlight: #bcebd4;
+}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:32px 16px;background:radial-gradient(ellipse at top,#1b273d,transparent 68%),#090f1b;color:#f5f6fa;font:16px/1.5 system-ui,sans-serif}
-main{width:min(100%,510px);min-width:0}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:32px 16px;background:var(--background);color:var(--foreground);font:16px/1.5 Arial,sans-serif}
+main{overflow-wrap:anywhere;width:min(100%,510px);min-width:0}
 header,footer,.brand{display:flex;align-items:center;justify-content:space-between;gap:10px}
-header{margin:0 4px 18px;font-size:12px;letter-spacing:.12em;color:#b8c4da;font-weight:600}
-.brand{font-size:24px;color:white;letter-spacing:-1px;font-weight:750}
-svg{color:#f3b750}
-section{border:1px solid #36435a;border-radius:20px;overflow:hidden;background:#141f32;box-shadow:0 20px 60px #0004}
+header{flex-wrap:wrap;margin:0 4px 18px;font-size:12px;letter-spacing:.12em;color:var(--muted-foreground);font-weight:600}
+.brand{font-size:24px;color:var(--foreground);letter-spacing:-1px;font-weight:750}
+svg{color:var(--signal)}
+section{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;background:var(--secondary);}
 article{padding:30px}
-h1{font-size:29px;line-height:1.18;letter-spacing:-.035em;margin:0 0 10px}
-p{margin:0;color:#c2cce0;font-size:15px}
-dl{padding:4px 16px;margin:22px 0;background:#0d1626;border-radius:12px;border:1px solid #2e3b52}
+h1{font-family:var(--display-face);font-size:29px;line-height:1.18;letter-spacing:-.035em;margin:0 0 10px}
+p{margin:0;color:var(--muted-foreground);font-size:15px}
+dl{padding:4px 16px;margin:22px 0;background:var(--background);border-radius:var(--radius);border:1px solid var(--border)}
 dl div{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:baseline;gap:8px;padding:12px 0}
-dl div+div{border-top:1px solid #29354a}
-dt{font-size:14px;color:#afbdd6}
+dl div+div{border-top:1px solid var(--border)}
+dt{font-size:14px;color:var(--muted-foreground)}
 dd{margin:0;overflow-wrap:anywhere;font-weight:600}
-code{font:14px ui-monospace,monospace;color:#d5dff4}
-aside{display:flex;gap:12px;background:#30271e;border:1px solid #705234;color:#ffc56b;padding:15px;border-radius:12px;font-size:15px}
+code{font:14px ui-monospace,monospace;color:var(--foreground)}
+aside{display:flex;gap:12px;background:color-mix(in srgb,var(--signal) 8%,var(--background));border:1px solid var(--signal);color:var(--signal);padding:15px;border-radius:var(--radius);font-size:15px}
 aside svg{flex:none}
-aside p{color:#f1d9ba;font-size:14px;margin-top:4px}
-footer{background:#101a2b;padding:20px 30px;border-top:1px solid #2e3b52}
-button{cursor:pointer;background:transparent;color:#e3e9f5;font:600 15px system-ui;border-radius:9px;min-height:46px;padding:10px 22px;border:1px solid #53617a}
-button[value=approve]{background:#f2b245;color:#231708;border-color:#f2b245}
-button:hover{filter:brightness(1.12);border-color:white}
-button:focus-visible{outline:3px solid #ffcf80;outline-offset:4px}
-@media(max-width:480px){body{padding:20px 14px}article,footer{padding:20px}h1{font-size:25px}dl div{grid-template-columns:1fr;gap:2px}button{padding:10px 12px}footer{flex-wrap:wrap}footer button{flex:auto}}
+aside p{color:var(--foreground);font-size:14px;margin-top:4px}
+footer{background:var(--background);padding:20px 30px;border-top:1px solid var(--border)}
+button{cursor:pointer;background:transparent;color:var(--foreground);font:600 15px Arial;border-radius:var(--radius);min-height:46px;padding:10px 22px;border:1px solid var(--input)}
+button[value=approve]{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+button:hover{filter:brightness(1.12);border-color:var(--foreground)}
+button:focus-visible{outline:3px solid var(--primary);outline-offset:4px}
+@media(max-width:480px){body{padding:20px 14px}article,footer{padding:20px}h1{font-family:var(--display-face);font-size:25px}dl div{grid-template-columns:1fr;gap:2px}button{padding:10px 12px}footer{flex-wrap:wrap}footer button{flex:auto}}
 </style>
 </head>
 <body>
 <main>
-<header><span class="brand"><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="9" width="26" height="19" rx="4"/><path d="M11 9V5h10v4M3 16q13 6 26 0M16 17v5"/></svg>jobOS</span>MCP CONNECTION</header>
+<header><span class="brand"><svg width="30" height="30" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="14" fill="#006653"/>
+  <g fill="none" stroke="#f6faf5" stroke-width="2.8" stroke-linecap="round">
+    <path d="m17 8 5 6m9-6-5 6M9 19l5 4m-6 5h6m-4 9 5-5m24-13-5 4m6 5h-6m4 9-5-5"/>
+  </g>
+  <path fill="#f6faf5" d="M16 18a8 8 0 0 1 16 0zm-4 3h24v7a12 12 0 0 1-24 0z"/>
+  <path d="m18 29 4 4 8-9" fill="none" stroke="#006653" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>jobOS</span>MCP CONNECTION</header>
 <section>
 <article>
 <h1>Connect an unverified app?</h1>

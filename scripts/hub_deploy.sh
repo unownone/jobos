@@ -130,6 +130,7 @@ if [[ ! -f "${HUB_WEB_ROOT}/index.html" ]]; then
     echo "hub_deploy: npm is required to build ${HUB_WEB_ROOT}" >&2
     exit 1
   fi
+  sh "$REPO/web/scripts/fetch-destiny.sh"
   npm install --prefix "$REPO/web"
   npm run build --prefix "$REPO/web"
 fi

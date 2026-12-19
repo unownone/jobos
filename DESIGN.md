@@ -1,60 +1,34 @@
-# Design
+# jobOS and Destiny
 
-<!-- impeccable:design-schema 1 -->
+The React client uses [Destiny](https://github.com/unownone/destiny) 1.2.0. Grove light is the default. The Appearance menu saves scheme, mode and density locally. The theme lives on the body so dialogs and portals inherit the same tokens. Import the package stylesheet once in `web/src/main.tsx`. Keep layout and domain-specific styles in the client.
 
-One visual world: industrial terminal-ops. Public landing persuades; Hub operates. Same chassis, amber, type, and tokens. Tokens live in `web/src/styles.css`. Surfaces must not re-declare the palette.
+## Components and identity
 
-## World
+- Use the jobOS beetle mark in `web/public/jobos.svg` for the favicon, application header and sign-in. Pair it with the jobOS wordmark. Keep the beetle as an illustration.
+- Use Destiny Button, including its outline and link variants. PendingButton adds request state. Use Input, Textarea, NativeSelect, Label, Badge, Alert, Skeleton and Card where their semantics fit.
+- Use the paired primary and primary-foreground tokens for filled actions. Use signal for expiring work, destructive for errors and text alongside all status colors. Preserve Google's identity on its sign-in control.
+- Keep multi-action job rows in a semantic table. Enter and Space open details, Escape closes them and focus returns to the row. Keep horizontal scrolling inside dense tables and graphs.
+- Preserve the accessible name, submit behavior and pending state when changing a control. Keep app state and API requests independent of the theme.
 
-Night-shift instrument console. Dark navy chassis under warm instrument light. Amber phosphor at page scale (display type, primary actions, stitch dashes, live status). Dashed amber stitch from the beetle. Not a recruiting marketplace, not manila blotter, not a second theme.
+## Building jobOS
 
-## Color
+The package is private. A fresh checkout needs read access to the unownone Destiny package before building the SPA or either Docker image. Authenticate with GitHub Packages using a read-only package token and npm login. Never commit the token or the archive.
 
-Source: `:root` in `/static/theme.css`.
+```sh
+npm login --scope=@unownone --auth-type=legacy --registry=https://npm.pkg.github.com
+sh web/scripts/fetch-destiny.sh
+cd web
+npm ci
+npm run build
+npm test
+npx playwright install chromium
+npm run test:destiny
+```
 
-- Chassis `--chassis` `#0b1220`, `--chassis-2` `#101827`, panel `--panel` `#172033`, bezel `--bezel` `#243044`.
-- Ink `--ink` `#f3eee3`, dim `--ink-dim` `#cbb892` (amber-tinted, not gray).
-- Amber `--amber` `#e0992d`, `--amber-hot` `#f3bc5a` (committed: buttons, rules, stitch, focus, selection).
-- Semantic: good `#3f9d7a`, warn `#c9893a`, bad `#c45c4a`.
-- Aliases Hub still reads: `--paper` → chassis, `--navy` → amber, `--wood` → chassis, `--muted` → ink-dim.
-- Strategy: Committed. Amber owns regions and primary actions.
+The fetch script verifies the archive against package-lock.json. Docker builds copy the verified archive into the build stage. Grant unownone/jobos read access under the package's Actions settings. Other builders need the same archive in web/vendor before invoking Docker. Cloud Build uses a read-only GitHub Packages token from Secret Manager named destiny-packages-read. Grant the build service account access to that secret alone for this step.
 
-## Type
+For a source build, check out the tagged Destiny release (v1.2.0 at fbd2bcac8b0f782fff1ff019690a8bc1c6d96280c2d5216cd3ace351e2d0ae6e). With Node 24 and npm 11, run `npm ci` and `npm pack` there, then place the tarball in web/vendor and run the fetch script to verify its integrity. When upgrading, update the package, lockfile, mark and this reference together.
 
-- Display: self-hosted **Big Shoulders Display** 700/800 (hero, Hub top title, auth h1).
-- UI/body: self-hosted **Red Hat Text** 400/500/600. Hub body ~15px / 1.45; landing ~17px / 1.5.
-- Data/commands: self-hosted **Red Hat Mono**.
-- Files: `/static/fonts/*.woff2` (OFL).
+## Verification
 
-## Layout
-
-- Public: sticky mast, two-column hero until 880px, datasheet capabilities, 5-stage loop rail.
-- Hub Operate: 76px left rail + stage. Home is the funnel dashboard. Board is presence | list | ticket. Ticket stays closed until a row is opened. Phone ≤959px: rail hidden, 4-item dock, Jobs/Live switch, ticket as a bottom sheet. Tables become labeled cards at ≤720px.
-- Shared: `--radius` 2px, `--touch` 44px, safe-area padding, dashed amber rules instead of punch-holes.
-
-## Elevation & Depth
-
-- `--shadow`: 0 18px 40px rgba(4, 8, 14, 0.45) — offset + blur.
-- `--elev-amber` on primary marketing buttons.
-- No zero-offset halos. No inset paper highlight.
-
-## Shapes
-
-- `--radius` 2px on buttons, inputs, panels, chips.
-- `--radius-pill` only for the phone Jobs/Live switch.
-- `--radius-sheet` for the mobile ticket sheet.
-
-## Components
-
-- Primary button: amber fill, chassis text (`--navy` / `--navy-text` aliases).
-- Secondary: panel fill, amber hairline.
-- Danger: `--stamp` / `--bad`.
-- Status pills: dashed currentColor outline, semantic token colors.
-- Focus: 2px amber ring. Selection: amber on chassis. Scrollbar: amber on chassis-2.
-- Auth (`body.hub-auth`): same chassis field as landing; ticket panel with dashed stitch.
-
-## Assets
-
-- Brand rasters: `/brand/mascot.png`, `/brand/logo.png`, `/brand/favicon.png`.
-- Shared tokens: `/static/theme.css`.
-- Surfaces: `/static/public.css` (landing/start), `/static/hub.css` (operator + login/join/signup).
+The browser check runs against the production build with API fixtures. It checks 15 routes at 360, 768 and 1280 CSS pixels for page overflow, the loaded mark, theme tokens and unwrapped form controls. It exercises keyboard selection and focus return in the pipeline and checks mobile contrast, labels and accessible names with axe. Set CHROMIUM_PATH to use a system browser. Live authentication, mutations and API integration require a separate Hub environment.

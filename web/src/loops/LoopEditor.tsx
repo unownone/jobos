@@ -1,3 +1,4 @@
+import { Button, Input, NativeSelect, Textarea } from "@unownone/destiny";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -82,8 +83,8 @@ function ConfirmDialog({
           </div>
         </header>
         <footer className="job-modal-foot">
-          <button type="button" className="quiet" onClick={onCancel}>Cancel</button>
-          <button type="button" onClick={onConfirm}>{action}</button>
+          <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
+          <Button type="button" onClick={onConfirm}>{action}</Button>
         </footer>
       </div>
     </div>,
@@ -402,14 +403,14 @@ export function LoopEditor({ me }: { me?: SessionMe }) {
 
   function renderLanes() {
     return LANES.map((item) => (
-      <button
+      <Button
         key={item}
         type="button"
-        className={lane === item ? undefined : "quiet"}
+        variant={lane === item ? "default" : "outline"}
         onClick={() => switchLane(item)}
       >
         {item === "find" ? "Find" : item === "apply" ? "Apply" : "Outreach"}
-      </button>
+      </Button>
     ));
   }
 
@@ -417,9 +418,9 @@ export function LoopEditor({ me }: { me?: SessionMe }) {
     return (
       <>
         <PendingButton disabled={!canWrite || !dirty} onClick={() => setConfirm("save")}>Save fork</PendingButton>
-        <PendingButton className="quiet" disabled={!canWrite || !booted || !loop} onClick={() => setConfirm("reset")}>Reset to shipped</PendingButton>
-        <PendingButton className="quiet" disabled={!loop} onClick={downloadGraph}>Download graph JSON</PendingButton>
-        <PendingButton className="quiet" disabled={!canWrite} onClick={() => fileRef.current?.click()}>Import graph JSON</PendingButton>
+        <PendingButton variant="outline" disabled={!canWrite || !booted || !loop} onClick={() => setConfirm("reset")}>Reset to shipped</PendingButton>
+        <PendingButton variant="outline" disabled={!loop} onClick={downloadGraph}>Download graph JSON</PendingButton>
+        <PendingButton variant="outline" disabled={!canWrite} onClick={() => fileRef.current?.click()}>Import graph JSON</PendingButton>
       </>
     );
   }
@@ -454,7 +455,7 @@ export function LoopEditor({ me }: { me?: SessionMe }) {
             <div className="loop-head">
               <span>{loop.name.trim().toLowerCase() === loop.lane.trim().toLowerCase() ? loop.name : `${loop.name} · ${loop.lane}`}</span>
               <span>{statusLabel(loop, dirty)}</span>
-              <button type="button" onClick={() => openEditor()}>Expand</button>
+              <Button type="button" onClick={() => openEditor()}>Expand</Button>
             </div>
             <LoopGraph
               loop={loop}
@@ -514,7 +515,7 @@ export function LoopEditor({ me }: { me?: SessionMe }) {
         onDelete={() => setConfirm("delete")}
       />
     ) : null}
-    <input ref={fileRef} type="file" accept="application/json" hidden onChange={importLoop} />
+    <Input ref={fileRef} type="file" accept="application/json" hidden onChange={importLoop} />
     {confirmDialog}
     </>
   );
@@ -606,7 +607,7 @@ function LoopStudio({
     >
       <header className="loop-studio-bar">
         <div className="loop-studio-title">
-          <button type="button" className="quiet" onClick={onLeave}>Leave</button>
+          <Button type="button" variant="outline" onClick={onLeave}>Leave</Button>
           <div>
             <p className="eyebrow">Edit</p>
             <strong>{loop.name}</strong>
@@ -615,24 +616,24 @@ function LoopStudio({
         </div>
         <div className="row">
           {laneButtons}
-          <button
+          <Button
             type="button"
-            className="quiet loop-dock-toggle"
+            variant="outline" className="loop-dock-toggle"
             aria-label="Show add panel"
             aria-expanded={showAdd}
             onClick={() => { setShowAdd(!showAdd); setShowStep(false); }}
           >
             Add
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="quiet loop-dock-toggle"
+            variant="outline" className="loop-dock-toggle"
             aria-label="Show step panel"
             aria-expanded={showStep}
             onClick={() => { setShowStep(!showStep); setShowAdd(false); }}
           >
             Step
-          </button>
+          </Button>
         </div>
         <div className="row loop-studio-actions">
           {fileActions}
@@ -647,26 +648,26 @@ function LoopStudio({
             <div className="registry-edit">
               <label>
                 Kind
-                <select value={addKind} onChange={(e) => setAddKind(asKind(e.target.value))}>
+                <NativeSelect value={addKind} onChange={(e) => setAddKind(asKind(e.target.value))}>
                   <option value="task">Task</option>
                   <option value="skill">Skill</option>
                   <option value="ui">UI call</option>
                   <option value="if">If</option>
                   <option value="end">End</option>
-                </select>
+                </NativeSelect>
               </label>
               {addKind === "skill" ? (
                 <label>
                   Skill
-                  <select value={addSkill} onChange={(e) => setAddSkill(e.target.value)}>
+                  <NativeSelect value={addSkill} onChange={(e) => setAddSkill(e.target.value)}>
                     <option value="">registry skill</option>
                     {skillChoices.map((skill) => (
                       <option key={skill.id || skill.slug} value={skill.slug}>{skill.slug}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
               ) : null}
-              <button type="button" onClick={onAdd}>Add step</button>
+              <Button type="button" onClick={onAdd}>Add step</Button>
               {!skills.length ? (
                 <p className="muted small">Skill steps can use the registry after <Link className="text-link" to="/admin/skills">Knowledge base</Link> is seeded.</p>
               ) : null}
@@ -677,12 +678,12 @@ function LoopStudio({
             <form className="registry-edit" onSubmit={(e) => e.preventDefault()}>
               <label>
                 Goal
-                <textarea rows={3} value={loop.goal} onChange={(e) => onPatchLoop({ ...loop, goal: e.target.value })} />
+                <Textarea rows={3} value={loop.goal} onChange={(e) => onPatchLoop({ ...loop, goal: e.target.value })} />
               </label>
               {Object.keys(loop.caps).map((key) => (
                 <label key={key}>
                   {key}
-                  <input
+                  <Input
                     type="number"
                     value={loop.caps[key]}
                     onChange={(e) => onPatchLoop({ ...loop, caps: { ...loop.caps, [key]: Number(e.target.value) || 0 } })}
@@ -695,17 +696,17 @@ function LoopStudio({
                   {loop.must.map((rule, index) => (
                     <li key={`${rule}-${index}`}>
                       {rule}{" "}
-                      <button type="button" className="quiet" onClick={() => onPatchLoop({ ...loop, must: loop.must.filter((_, i) => i !== index) })}>
+                      <Button type="button" variant="outline" onClick={() => onPatchLoop({ ...loop, must: loop.must.filter((_, i) => i !== index) })}>
                         Remove
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>
                 <div className="row">
-                  <input value={ruleDraft} onChange={(e) => setRuleDraft(e.target.value)} placeholder="Add a rule" />
-                  <button
+                  <Input value={ruleDraft} onChange={(e) => setRuleDraft(e.target.value)} placeholder="Add a rule" />
+                  <Button
                     type="button"
-                    className="quiet"
+                    variant="outline"
                     onClick={() => {
                       const text = ruleDraft.trim();
                       if (!text) return;
@@ -714,7 +715,7 @@ function LoopStudio({
                     }}
                   >
                     Add rule
-                  </button>
+                  </Button>
                 </div>
               </div>
             </form>
@@ -732,8 +733,8 @@ function LoopStudio({
         </div>
         <aside className="loop-dock loop-dock-right" aria-label="Selected step">
           <div className="row">
-            <button type="button" className={pane === "step" ? undefined : "quiet"} onClick={() => setPane("step")}>Step</button>
-            <button type="button" className={pane === "recipe" ? undefined : "quiet"} onClick={() => setPane("recipe")}>Recipe</button>
+            <Button type="button" variant={pane === "step" ? "default" : "outline"} onClick={() => setPane("step")}>Step</Button>
+            <Button type="button" variant={pane === "recipe" ? "default" : "outline"} onClick={() => setPane("recipe")}>Recipe</Button>
           </div>
           {pane === "recipe" && compiled ? (
             <>
@@ -747,28 +748,28 @@ function LoopStudio({
               <p className="muted">{kindLabel(selected.kind)} · {selected.id}</p>
               <label>
                 Title
-                <input value={selected.title} onChange={(e) => onPatchSelected({ title: e.target.value })} />
+                <Input value={selected.title} onChange={(e) => onPatchSelected({ title: e.target.value })} />
               </label>
               <label>
                 Instruction
-                <textarea rows={5} value={selected.instruction} onChange={(e) => onPatchSelected({ instruction: e.target.value })} />
+                <Textarea rows={5} value={selected.instruction} onChange={(e) => onPatchSelected({ instruction: e.target.value })} />
               </label>
               <label>
                 Override (wins over instruction)
-                <textarea rows={3} value={selected.override} onChange={(e) => onPatchSelected({ override: e.target.value })} />
+                <Textarea rows={3} value={selected.override} onChange={(e) => onPatchSelected({ override: e.target.value })} />
               </label>
               {selected.kind === "skill" ? (
                 <>
                   <label>
                     Skill slug
-                    <input
+                    <Input
                       value={selected.skill?.slug || ""}
                       onChange={(e) => onPatchSelected({ skill: { slug: e.target.value, tag: selected.skill?.tag || LANE_TAG[lane] } })}
                     />
                   </label>
                   <label>
                     Tag
-                    <input
+                    <Input
                       value={selected.skill?.tag || ""}
                       onChange={(e) => onPatchSelected({ skill: { slug: selected.skill?.slug || "", tag: e.target.value } })}
                     />
@@ -779,7 +780,7 @@ function LoopStudio({
                 <>
                   <label>
                     Tool
-                    <select
+                    <NativeSelect
                       value={selected.ui?.tool || ""}
                       onChange={(e) => {
                         const pick = UI_TOOLS.find((item) => item.tool === e.target.value);
@@ -789,33 +790,33 @@ function LoopStudio({
                       {[selected.ui?.tool, ...UI_TOOLS.map((item) => item.tool)].filter((item, index, all) => item && all.indexOf(item) === index).map((tool) => (
                         <option key={tool} value={tool}>{tool}</option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </label>
                   <label>
                     Args
-                    <input value={selected.ui?.args || ""} onChange={(e) => onPatchSelected({ ui: { tool: selected.ui?.tool || "", args: e.target.value } })} />
+                    <Input value={selected.ui?.args || ""} onChange={(e) => onPatchSelected({ ui: { tool: selected.ui?.tool || "", args: e.target.value } })} />
                   </label>
                 </>
               ) : null}
               {selected.kind === "if" ? (
                 <label>
                   YES when
-                  <input value={selected.condition} onChange={(e) => onPatchSelected({ condition: e.target.value })} />
+                  <Input value={selected.condition} onChange={(e) => onPatchSelected({ condition: e.target.value })} />
                 </label>
               ) : null}
               {selected.kind === "end" ? (
                 <label>
                   Outcome
-                  <select value={selected.outcome || "done"} onChange={(e) => onPatchSelected({ outcome: e.target.value })}>
+                  <NativeSelect value={selected.outcome || "done"} onChange={(e) => onPatchSelected({ outcome: e.target.value })}>
                     <option value="done">done</option>
                     <option value="blocked">blocked</option>
-                  </select>
+                  </NativeSelect>
                 </label>
               ) : null}
               {portsFor(selected.kind).map((port) => (
                 <label key={port}>
                   {port === "out" ? "Then" : port.toUpperCase()}
-                  <select
+                  <NativeSelect
                     value={findEdge(loop, selected.id, port)?.to || ""}
                     onChange={(e) => onPatchLoop(setWire(loop, selected.id, port, e.target.value))}
                   >
@@ -823,19 +824,19 @@ function LoopStudio({
                     {nodes.filter((node) => node.id !== selected.id && node.kind !== "start").map((node) => (
                       <option key={node.id} value={node.id}>{node.title}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
               ))}
               <label className="check">
-                <input type="checkbox" checked={selected.optional} onChange={(e) => onPatchSelected({ optional: e.target.checked })} />
+                <Input type="checkbox" checked={selected.optional} onChange={(e) => onPatchSelected({ optional: e.target.checked })} />
                 Optional
               </label>
               <label className="check">
-                <input type="checkbox" checked={selected.disabled} onChange={(e) => onPatchSelected({ disabled: e.target.checked })} />
+                <Input type="checkbox" checked={selected.disabled} onChange={(e) => onPatchSelected({ disabled: e.target.checked })} />
                 Off
               </label>
               {selected.kind !== "start" ? (
-                <button type="button" className="quiet" onClick={onDelete}>Delete step</button>
+                <Button type="button" variant="outline" onClick={onDelete}>Delete step</Button>
               ) : null}
             </form>
           ) : (

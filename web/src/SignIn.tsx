@@ -1,3 +1,5 @@
+import { AppearanceMenu } from "./Appearance";
+import { Button, Input } from "@unownone/destiny";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "./api";
@@ -119,7 +121,8 @@ export function SignIn({config}: {config: GoogleConfig}) {
     "Sign in to pick up your job search.";
   return <main className="signin">
     <section className="signin-wrap" aria-labelledby="signin-title">
-      <Link className="signin-brand" to="/" aria-label="jobOS home">job<span>OS</span></Link>
+      <Link className="signin-brand" to="/" aria-label="jobOS home"><img src="/jobos.svg" alt=""/>job<span>OS</span></Link>
+      <AppearanceMenu />
       <form className="signin-card" onSubmit={submit}>
         <div className="signin-art" aria-hidden="true">
           <svg viewBox="0 0 400 96" preserveAspectRatio="none">
@@ -131,13 +134,13 @@ export function SignIn({config}: {config: GoogleConfig}) {
         <h1 id="signin-title" aria-live="polite">{title}</h1>
         <p className="signin-description">{description}</p>
         {identity && <div className="signin-identity"><span>{identity.email}</span>
-          <button type="button" disabled={busy.any} onClick={() => move("welcome")}>Switch</button>
+          <Button variant="ghost" size="sm" type="button" disabled={busy.any} onClick={() => move("welcome")}>Switch</Button>
         </div>}
         {linking && <div className="signin-fields">
-          <label>Username or email<input name="username" required autoComplete="username" disabled={busy.any}/></label>
+          <label>Username or email<Input name="username" required autoComplete="username" disabled={busy.any}/></label>
           <div><label htmlFor="jobos-password">Password</label><span className="signin-password">
-            <input id="jobos-password" name="password" required type={visible ? "text" : "password"} autoComplete="current-password" disabled={busy.any}/>
-            <button type="button" onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show"}</button>
+            <Input id="jobos-password" name="password" required type={visible ? "text" : "password"} autoComplete="current-password" disabled={busy.any}/>
+            <Button type="button" onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show"}</Button>
           </span></div>
           {!identity && <small>Next, choose the Google account you’ll use to sign in.</small>}
         </div>}
@@ -146,14 +149,14 @@ export function SignIn({config}: {config: GoogleConfig}) {
           disabled={!popup} pending={busy.any} pendingLabel={choosing ? "Creating account…" : "Signing in…"}>
           {linking ? "Link with Google" : choosing ? "Create new account" : <><GoogleMark/>Continue with Google</>}
         </PendingButton>
-        {welcome && canCreate && <p className="signin-new">New here? <button type="button" disabled={busy.any} onClick={() => move("signup")}>Create an account</button></p>}
+        {welcome && canCreate && <p className="signin-new">New here? <Button type="button" disabled={busy.any} onClick={() => move("signup")}>Create an account</Button></p>}
         {!linking && <div className="signin-connect">
-          <button type="button" disabled={busy.any} onClick={() => move("link")}>
+          <Button variant="link" type="button" disabled={busy.any} onClick={() => move("link")}>
             {choosing ? "Link existing account" : "Connect an existing account"}
-          </button>
+          </Button>
           {welcome && <small>For accounts with a username and password</small>}
         </div>}
-        {!welcome && <button className="signin-back" type="button" disabled={busy.any} onClick={() => move("welcome")}>Back to sign-in</button>}
+        {!welcome && <Button variant="ghost" className="signin-back" type="button" disabled={busy.any} onClick={() => move("welcome")}>Back to sign-in</Button>}
       </form>
     </section>
   </main>;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "./api";
+import { Badge, Button, Card } from "@unownone/destiny";
 import "./agents.css";
 
 type Worker = {
@@ -147,19 +148,21 @@ export function Agents() {
         </div>
       )}
       {loading ? (
-        <div className="agents-empty" role="status">
+        <Card className="agents-empty" role="status">
           Reading controller network…
-        </div>
+        </Card>
       ) : controllers.length === 0 ? (
-        <div className="agents-empty">
+        <Card className="agents-empty">
           <span className="agent-eyebrow">NO CONTROLLERS REPORTED</span>
           <p>Controllers will appear here when they connect.</p>
-        </div>
+        </Card>
       ) : (
         <div className="agents-layout">
           <nav className="controller-list" aria-label="Controllers">
             {controllers.map((controller) => (
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 key={controller.id}
                 className={
                   selected?.id === controller.id
@@ -170,11 +173,9 @@ export function Agents() {
               >
                 <span className="controller-card-top">
                   <strong>{controller.name || controller.id}</strong>
-                  <i
-                    className={controller.live ? "status-live" : "status-idle"}
-                  >
+                  <Badge variant={controller.live ? "default" : "secondary"} className={controller.live ? "status-live" : "status-idle"}>
                     {controller.live ? "LIVE" : "IDLE"}
-                  </i>
+                  </Badge>
                 </span>
                 <span>
                   {controller.track || "Unassigned track"} ·{" "}
@@ -184,15 +185,15 @@ export function Agents() {
                   {arr(controller.workers).length} workers ·{" "}
                   {arr(controller.loops).length} loops
                 </small>
-              </button>
+              </Button>
             ))}
           </nav>
           {selected ? (
             <ControllerDetail key={selected.id} controller={selected} />
           ) : (
-            <div className="agents-empty agents-prompt">
+            <Card className="agents-empty agents-prompt">
               This controller is no longer available. Select another controller.
-            </div>
+            </Card>
           )}
         </div>
       )}
@@ -208,15 +209,15 @@ function ControllerDetail({ controller: c }: { controller: Controller }) {
   const skills = uses.filter((x) => x.kind === "skill"),
     mcps = uses.filter((x) => x.kind === "mcp");
   return (
-    <article className="controller-detail">
+    <Card className="controller-detail">
       <header className="detail-head">
         <div>
           <span className="agent-eyebrow">CONTROLLER / {c.id}</span>
           <h2>{c.name || c.id}</h2>
         </div>
-        <span className={c.working ? "status-live" : "status-idle"}>
+        <Badge variant={c.working ? "default" : "secondary"} className={c.working ? "status-live" : "status-idle"}>
           {c.working ? "WORKING" : c.live ? "CONNECTED" : "IDLE"}
-        </span>
+        </Badge>
       </header>
       <div className="agent-stats">
         <div>
@@ -249,7 +250,7 @@ function ControllerDetail({ controller: c }: { controller: Controller }) {
                   <p>{w.task || "No task description"}</p>
                 </div>
                 <div>
-                  <i className="status-idle">{w.status || "UNKNOWN"}</i>
+                  <Badge variant="secondary" className="status-idle">{w.status || "UNKNOWN"}</Badge>
                   <small>{stamp(w.at)}</small>
                 </div>
                 <div className="worker-refs">
@@ -379,6 +380,6 @@ function ControllerDetail({ controller: c }: { controller: Controller }) {
           <p className="agent-muted">No audit events reported.</p>
         )}
       </section>
-    </article>
+    </Card>
   );
 }

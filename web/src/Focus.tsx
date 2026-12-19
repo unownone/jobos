@@ -1,3 +1,4 @@
+import { Button, Input, NativeSelect, Textarea } from "@unownone/destiny";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AgentSnapshot } from "./Agents";
@@ -138,9 +139,9 @@ function Modal({
   }, []);
   return (
     <dialog className="fx-box" ref={ref} onCancel={close}>
-      <button className="quiet fx-close" onClick={close}>
+      <Button variant="outline" className="fx-close" onClick={close}>
         Close
-      </button>
+      </Button>
       {children}
     </dialog>
   );
@@ -186,7 +187,7 @@ export function Workspace({ board }: { board: boolean }) {
     return error ? (
       <p role="alert">
         {error} <Link to="/onboarding">Profile</Link> ·{" "}
-        <button onClick={refresh}>Retry</button>
+        <Button onClick={refresh}>Retry</Button>
       </p>
     ) : (
       <p role="status">Loading opportunities…</p>
@@ -225,15 +226,15 @@ export function Workspace({ board }: { board: boolean }) {
         </div>
         <div className="fx-tools">
           {data.admin && (
-            <button
-              className="quiet"
+            <Button
+              variant="outline"
               onClick={() => {
                 setIssue("");
                 setTiming(true);
               }}
             >
               Follow-up timing
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -286,7 +287,7 @@ export function Workspace({ board }: { board: boolean }) {
           >
             <label>
               Days after applying
-              <input
+              <Input
                 name="first"
                 required
                 type="number"
@@ -297,7 +298,7 @@ export function Workspace({ board }: { board: boolean }) {
             </label>
             <label>
               Days after a subsequent update
-              <input
+              <Input
                 name="next"
                 required
                 type="number"
@@ -307,7 +308,7 @@ export function Workspace({ board }: { board: boolean }) {
               />
             </label>
             {issue && <p role="alert">{issue}</p>}
-            <button disabled={busy}>Save timing</button>
+            <Button disabled={busy}>Save timing</Button>
           </form>
         </Modal>
       )}
@@ -371,9 +372,9 @@ function Dashboard({
                 <small>{j.action}</small>
                 <p>{date(j.due)}</p>
               </div>
-              <button className="quiet" onClick={() => open(j.id)}>
+              <Button variant="outline" onClick={() => open(j.id)}>
                 Review
-              </button>
+              </Button>
             </div>
           ))}
           {!queue.length && (
@@ -539,7 +540,7 @@ function Bulk({
   return (
     <section>
       <div className="fx-line">
-        <input
+        <Input
           aria-label="Search"
           placeholder="Search company or role"
           value={search}
@@ -548,7 +549,7 @@ function Bulk({
             clear();
           }}
         />
-        <select
+        <NativeSelect
           aria-label="View"
           value={group}
           onChange={(e) => changeGroup({ group: e.target.value })}
@@ -556,8 +557,8 @@ function Bulk({
           {Object.keys(groups).map((k) => (
             <option key={k}>{k}</option>
           ))}
-        </select>
-        <select
+        </NativeSelect>
+        <NativeSelect
           aria-label="Stage"
           value={stage}
           onChange={(e) => {
@@ -571,7 +572,7 @@ function Bulk({
             .map((s) => (
               <option key={s}>{s}</option>
             ))}
-        </select>
+        </NativeSelect>
         <Link to={boardLink("Follow up")}>Follow-ups due →</Link>
       </div>
       {data.writable && (
@@ -579,8 +580,8 @@ function Bulk({
           <b>
             {picked.length} selected · {visible.length} matches
           </b>
-          <button
-            className="quiet"
+          <Button
+            variant="outline"
             onClick={() =>
               select(
                 new Set(
@@ -592,16 +593,16 @@ function Bulk({
             }
           >
             {picked.length === visible.length ? "Clear" : "Select all matches"}
-          </button>
+          </Button>
           {(Object.keys(operations) as Operation[]).map((k) => (
-            <button
+            <Button
               key={k}
-              className={k === "draft" ? "" : "quiet"}
+              variant={k === "draft" ? "default" : "outline"}
               disabled={!picked.length}
               onClick={() => setOp(k)}
             >
               {operations[k]}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -627,7 +628,7 @@ function Bulk({
               <tr key={j.id}>
                 <td>
                   {data.writable && (
-                    <input
+                    <Input
                       type="checkbox"
                       aria-label={"Select " + j.company}
                       checked={selected.has(j.id)}
@@ -641,9 +642,9 @@ function Bulk({
                   )}
                 </td>
                 <td>
-                  <button className="fx-link" onClick={() => open(j.id)}>
+                  <Button className="fx-link" onClick={() => open(j.id)}>
                     {j.company || j.id}
-                  </button>
+                  </Button>
                 </td>
                 <td>{j.title}</td>
                 <td>
@@ -674,7 +675,7 @@ function Bulk({
         </div>
       )}
       {limit < visible.length && (
-        <button onClick={() => setLimit((n) => n + 50)}>Show more</button>
+        <Button onClick={() => setLimit((n) => n + 50)}>Show more</Button>
       )}
       {op && (
         <Modal
@@ -698,9 +699,9 @@ function Bulk({
               <p>{skip(j, op) || preview(j, op)}</p>
             </article>
           ))}
-          <button disabled={!eligible.length || busy} onClick={() => save(op)}>
+          <Button disabled={!eligible.length || busy} onClick={() => save(op)}>
             {busy ? "Saving…" : "Confirm " + eligible.length}
-          </button>
+          </Button>
         </Modal>
       )}
     </section>
@@ -801,8 +802,8 @@ function Folder({
           )}
           {detail.writable &&
             ["Reply", "Review draft"].includes(detail.jobs[0].action || "") && (
-              <button
-                className="quiet"
+              <Button
+                variant="outline"
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -818,7 +819,7 @@ function Folder({
                 }}
               >
                 Mark reviewed
-              </button>
+              </Button>
             )}
           {detail.writable && !j.stopped && (
             <details>
@@ -854,18 +855,18 @@ function Folder({
               >
                 <label>
                   Activity
-                  <select
+                  <NativeSelect
                     value={kind}
                     onChange={(e) => setKind(e.target.value)}
                   >
                     {kinds.map((k) => (
                       <option key={k}>{k}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
                 <label>
                   Details
-                  <textarea
+                  <Textarea
                     name="note"
                     required={kind === "note"}
                     maxLength={6000}
@@ -873,7 +874,7 @@ function Folder({
                 </label>
                 <label>
                   Source link
-                  <input
+                  <Input
                     name="url"
                     type="url"
                     placeholder="https://"
@@ -882,29 +883,29 @@ function Folder({
                 </label>
                 <label>
                   Provider record ID (optional)
-                  <input name="record_id" maxLength={512} />
+                  <Input name="record_id" maxLength={512} />
                 </label>
                 <label>
                   When · local time
-                  <input
+                  <Input
                     type="datetime-local"
                     name="at"
                     required={["deadline", "interview"].includes(kind)}
                   />
                 </label>
-                <button disabled={busy}>Save activity</button>
+                <Button disabled={busy}>Save activity</Button>
               </form>
             </details>
           )}
           <div className="fx-tools">
             {["Timeline", "People", "Routes", "Files", "Evidence"].map((k) => (
-              <button
+              <Button
                 key={k}
-                className={tab === k ? "" : "quiet"}
+                variant={tab === k ? "default" : "outline"}
                 onClick={() => setTab(k)}
               >
                 {k}
-              </button>
+              </Button>
             ))}
           </div>
           {tab === "People" ? (
