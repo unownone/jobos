@@ -423,22 +423,7 @@ function ProfileMenu({ me }: { me: SessionMe }) {
   const location = useLocation();
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [fullName, setFullName] = useState("");
-  const username = (me.actor || me.user?.display_name || "account").trim();
-  const label = fullName || username;
-
-  useEffect(() => {
-    let gone = false;
-    api<{ yaml?: string }>("/api/candidate")
-      .then((data) => {
-        if (gone) return;
-        setFullName(fromYaml(data.yaml || "").full_name.trim());
-      })
-      .catch(() => {});
-    return () => {
-      gone = true;
-    };
-  }, []);
+  const label = me.user?.display_name?.trim() || me.actor?.trim() || "Account";
 
   useEffect(() => {
     if (!open) return;
@@ -528,6 +513,7 @@ export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?:
     : workspaceLinks.agents.some(({ to }) => to === current) || pathname === "/admin/users"
       ? "agents"
       : null;
+  const brand = <h1><img src="/jobos.svg" width="36" height="36" alt="" />job<span className="accent">OS</span></h1>;
   const primary = [
     { to: "/home", label: "Home", active: pathname === "/home" },
     { to: "/board", label: "Humans", active: workspace === "humans" },
@@ -536,9 +522,8 @@ export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?:
   return (
     <div className={wide ? "shell shell-wide" : "shell"}>
       <header className="top">
-        <Link to={me ? "/home" : "/"} className="brand-lockup">
-          <h1><img src="/jobos.svg" width="36" height="36" alt="" />job<span className="accent">OS</span></h1>
-        </Link>
+        {me ? <Link to="/home" className="brand-lockup">{brand}</Link>
+          : <div className="brand-lockup">{brand}</div>}
         {me && (
           <nav aria-label="Hub">
             {primary.map(({ to, label, active }) => (
@@ -1209,7 +1194,8 @@ export function Onboarding({ me }: { me: SessionMe }) {
 export function Home({ me, board = false }: { me: SessionMe; board?: boolean }) {
   const [params] = useSearchParams();
   if (board && (params.has("pipeline") || params.has("expiry") || params.has("approve") || params.has("board"))) return <Board me={me} />;
-  return <Shell me={me} wide><Workspace board={board} /></Shell>;
+  const owner = JSON.stringify([me.account_id, me.user_id || me.user?.id || me.actor]);
+  return <Shell me={me} wide><Workspace key={owner} board={board} owner={owner} /></Shell>;
 }
 
 export function Loops({ me }: { me: SessionMe }) {

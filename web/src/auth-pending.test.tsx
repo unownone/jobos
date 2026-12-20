@@ -1,3 +1,5 @@
+import { Provider } from "react-redux";
+import { makeStore } from "./store";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -57,7 +59,7 @@ describe("auth pending", () => {
     session.mockReturnValue({ status: "in", me: { actor: "ada", role: "admin" } });
     render(
       <MemoryRouter>
-        <Home me={{ actor: "ada", role: "admin" }} />
+        <Provider store={makeStore()}><Home me={{ actor: "ada", role: "admin", user: { display_name: "Ada Lovelace" } }} /></Provider>
       </MemoryRouter>,
     );
     await user.click(await screen.findByRole("button", { name: /ada lovelace/i }));
@@ -82,6 +84,7 @@ describe("auth pending", () => {
     );
     await user.type(await screen.findByLabelText(/username or email/i), "ada");
     await user.type(screen.getByLabelText(/^password$/i), "secret");
+    expect(document.querySelector('img[src="/jobos.svg"]')?.closest("a")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Log in" }));
     expect(screen.getByRole("button", { name: "Logging in…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
@@ -163,6 +166,7 @@ it("offers Google first and links an existing account only after explicit consen
     <Route path="/home" element={<p>My focus</p>} />
   </Routes></MemoryRouter>);
   const button = await screen.findByRole("button",{name:"Continue with Google"});
+  expect(document.querySelector('img[src="/jobos.svg"]')?.closest("a")).toBeNull();
   await waitFor(() => expect(button).toBeEnabled());
   expect(screen.queryByLabelText("Password")).toBeNull();
   expect(screen.getByText("Connect an existing account")).toBeVisible();

@@ -1,3 +1,5 @@
+import { Provider } from "react-redux";
+import { makeStore } from "./store";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -43,7 +45,7 @@ beforeEach(() => {
 it("links the attention plan to matching board views", async () => {
   render(
     <MemoryRouter>
-      <Workspace board={false} />
+      <Provider store={makeStore()}><Workspace board={false} /></Provider>
     </MemoryRouter>,
   );
   expect(await screen.findByText("Needs attention · 2")).toBeInTheDocument();
@@ -57,7 +59,7 @@ it("previews a mixed batch and writes only the eligible draft", async () => {
   const user = userEvent.setup();
   render(
     <MemoryRouter>
-      <Workspace board />
+      <Provider store={makeStore()}><Workspace board /></Provider>
     </MemoryRouter>,
   );
   await user.click(await screen.findByText("Select all matches"));
@@ -74,4 +76,59 @@ it("previews a mixed batch and writes only the eligible draft", async () => {
     kind: "draft",
     job_id: "a",
   });
+});
+
+it("opens job details from the whole row with pointer and keyboard", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={["/board"]}>
+      <Provider store={makeStore()}><Workspace board /></Provider>
+    </MemoryRouter>,
+  );
+  const row = await screen.findByRole("row", { name: "Open Alpha, Engineer" });
+  await user.click(screen.getByText("Engineer"));
+  await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+  await user.click(screen.getByText("Close"));
+
+  row.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+});
+
+it("keeps row checkboxes separate from opening details", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={["/board"]}>
+      <Provider store={makeStore()}><Workspace board /></Provider>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole("checkbox", { name: "Select Alpha" }));
+  expect(screen.getByText("1 selected · 2 matches")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("lets a posting open independently of the row", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={["/board"]}>
+      <Provider store={makeStore()}><Workspace board /></Provider>
+    </MemoryRouter>,
+  );
+  const link = await screen.findByRole("link", { name: /Posting/ });
+  expect(link).toHaveAttribute("href", jobs[0].url);
+  await user.click(link);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens an attention card from its text with no nested button", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <Provider store={makeStore()}><Workspace board={false} /></Provider>
+    </MemoryRouter>,
+  );
+  const card = await screen.findByRole("button", { name: "Open Alpha, Engineer" });
+  expect(card.querySelector("button")).toBeNull();
+  await user.click(screen.getByText("Engineer"));
+  expect(await screen.findByRole("dialog")).toBeVisible();
 });

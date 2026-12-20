@@ -9,7 +9,7 @@ web
 ## Users
 
 - **Primary (inferred from repo + request):** the human Hub owner — one person running a multi-agent job hunt. They sit at a laptop to patch jobs, pause/stop rows, mint invites, and inspect presence; they also check the same Hub on a phone (commute, couch, away from the desk).
-- **Public visitors:** operators / engineers deciding whether to run the harness. They hit `/` (landing) and `/start` (get-started). Persuade + Read. Same theme as Hub.
+- **Public visitors:** operators / engineers deciding whether to run the harness. The overview at [ikr.one/jobos](https://ikr.one/jobos) links directly to [jobs.ikr.one](https://jobs.ikr.one/).
 - **Secondary:** track workers (discovery / apply / outreach / maintenance) who almost never use these HTML pages; they curl APIs. The `/join/{id}` page is the exception.
 - **Not users of this UI:** the candidate whose profile is stored here. Agents must not invent that person.
 
@@ -30,17 +30,17 @@ One private board for sibling agents — not a spreadsheet, not a consumer job b
 
 ## Capabilities and Constraints
 
-- Pages: `/` public landing, `/start` public get-started, `/home` operator dashboard, `/board` operator board, `/login`, `/admin/signup`, `/onboarding`, `/admin` invites, `/admin/data`, `/admin/users`, `/admin/skills`, `/admin/memory`, `/join/{id}`.
+- Pages: `/` and legacy `/start` redirect to Home, `/home` operator dashboard, `/board` operator board, `/login`, `/admin/signup`, `/onboarding`, `/admin` invites, `/admin/data`, `/admin/users`, `/admin/skills`, `/admin/memory`, `/join/{id}`.
 - Board: search/filter/paginate jobs, open a row (ticket hidden until then), patch allowed fields including job description / expectations / pay / posted date, pause/stop/resume/delete, presence rail, memory from heartbeat, hygiene for admins.
 - Home: funnel (found → applied → outreached), agent total vs working, jobs found/applied today, oldest open job with posted date.
 - Stack is Go API + React SPA (`web/`).
-- Visual world is industrial terminal-ops for **all** surfaces (landing + Hub + login). Tokens: `web/src/styles.css` (and DESIGN.md).
+- Use Destiny across the workspace and login. See DESIGN.md for tokens and appearance settings.
 - Superdesign CLI login and Impeccable engine download were unavailable this session; direction is code-led from product truth.
 
 ## Brand Commitments
 
 - Name: **jobOS** / **jobOS Harness**.
-- Mascot and marks: `/brand/mascot.png`, `/brand/logo.png`, `/brand/favicon.png`.
+- The jobOS beetle mark lives in `web/public/jobos.svg`.
 - Voice: specific, short, proof over adjectives. Copy already in the app stays unless it is chrome (nav labels).
 - Human admin is the only human on the board; workers use API keys.
 

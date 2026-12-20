@@ -13,6 +13,12 @@ export class ApiError extends Error {
 let csrfMemory = "";
 let identityGeneration = 0;
 
+const identityEvents = new EventTarget();
+export function onAuthTransition(reset: () => void) {
+  identityEvents.addEventListener("change", reset);
+  return () => identityEvents.removeEventListener("change", reset);
+}
+
 export function rememberCSRF(token: string) {
   if (token) csrfMemory = token;
 }
@@ -86,7 +92,10 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
   // independent of the previous account and carries no session state.
   if (path === "/api/auth/firebase" && method === "GET" && res.ok) return res.json();
   const authTransition = isAuthTransition(path, method);
-  if (res.ok && authTransition) clearApiCache();
+  if (res.ok && authTransition) {
+    clearApiCache();
+    identityEvents.dispatchEvent(new Event("change"));
+  }
   const responseGeneration = res.ok && authTransition ? identityGeneration : generation;
   if (responseGeneration !== identityGeneration) throw new DOMException("Account changed", "AbortError");
   rememberCSRF(res.headers.get("X-CSRF") || "");
