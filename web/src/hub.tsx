@@ -5,6 +5,8 @@ import { ExpiryAlerts } from "./ExpiryAlerts";
 import { SignIn } from "./SignIn";
 import type { GoogleConfig } from "./google";
 import { openReview } from "./prosume";
+import { ResumeAIJob, ResumeAIProfile } from "./ResumeAI";
+import { resumeSource, type SourceStatus } from "./resume-ai";
 import {Discovery, ReviewHistory} from "./Discovery";
 import { Contacts, usePeople } from "./Outreach";
 import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
@@ -739,7 +741,8 @@ function TimezoneField({ value, onChange, disabled }: { value: string; onChange:
 }
 
 export function Onboarding({ me }: { me: SessionMe }) {
-  const { state } = useLocation();
+  const { state, search } = useLocation();
+  const resumeAIReturn = new URLSearchParams(search).has("resume_ai");
   const navigate = useNavigate();
   const busy = useKeyedPending();
   const [values, setValues] = useState<ProfileValues>(() => {
@@ -770,6 +773,17 @@ export function Onboarding({ me }: { me: SessionMe }) {
   const [resume, setResume] = useState<SavedResume | null>(null);
   const [checking, setChecking] = useState(true);
   const [resumeError, setResumeError] = useState(false);
+  const [resumeAI, setResumeAI] = useState<SourceStatus | null>(null);
+  const [resumeAIOffer, setResumeAIOffer] = useState(false);
+
+  async function refreshResumeAI() {
+    if (me.role !== "admin") return null;
+    const next = await resumeSource("status").catch(() => null);
+    setResumeAI(next?.enabled ? next : null);
+    return next;
+  }
+
+  useEffect(() => { void refreshResumeAI(); }, [me.role]);
 
   async function refreshResume() {
     setChecking(true);
@@ -878,7 +892,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
         setOpenFields([]);
         setNote(already
           ? "Saved. Change one or two fields whenever something is out of date."
-          : "Profile saved. Upload a resume PDF so outreach can attach it.");
+          : "Profile saved. Add a resume PDF so outreach can attach it.");
         setOfferResume(true);
         setStep(4);
         setEditAll(false);
@@ -900,8 +914,13 @@ export function Onboarding({ me }: { me: SessionMe }) {
       try {
         const bytes = await file.arrayBuffer();
         await api("/api/candidate/resume", { method: "PUT", body: bytes, headers: { "Content-Type": "application/pdf", "X-Resume-Filename": encodeURIComponent(file.name) } });
-        if (resume) await refreshResume();
-        else navigate("/home");
+        const integration = await refreshResumeAI();
+        if (resume || (integration?.enabled && !integration.dismissed)) {
+          setResumeAIOffer(Boolean(integration?.enabled && !integration.dismissed));
+          await refreshResume();
+        } else {
+          navigate("/home");
+        }
       } catch (err) {
         setError(errMessage(err));
       }
@@ -977,6 +996,19 @@ export function Onboarding({ me }: { me: SessionMe }) {
         </Button>
       </div>
     );
+  }
+
+  function resumeAIBlock() {
+    return resumeAI && <ResumeAIProfile
+      status={resumeAI}
+      offer={resumeAIOffer}
+      filename={resume?.filename}
+      refresh={refreshResumeAI}
+      onPDFSaved={async () => {
+        setNote("Resume-AI PDF saved.");
+        await Promise.all([refreshResume(), refreshResumeAI()]);
+      }}
+    />;
   }
 
   function resumeBlock() {
@@ -1086,6 +1118,8 @@ export function Onboarding({ me }: { me: SessionMe }) {
                 </div>
               ) : null}
               {resumeBlock()}
+              {resumeAIBlock()}
+              {resumeAIOffer && <Link className="text-link" to="/home">Continue to jobOS</Link>}
               <div className="profile-sections">
                 {PROFILE_GROUPS.map((group) => (
                   <section key={group.title} className="profile-section" aria-label={group.title}>
@@ -1132,6 +1166,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
               {(editAll || step === 3) && !reviewing ? renderStepFields(3, STEP3) : null}
 
               {(reviewing || offerResume) && !dirty ? resumeBlock() : null}
+              {((reviewing || offerResume) && !dirty || resumeAIReturn) && resumeAIBlock()}
               {reviewing && dirty ? (
                 <div className="banner warn">
                   <p>You have unsaved edits. Save the profile before uploading a resume or opening the board.</p>
@@ -1313,6 +1348,7 @@ function JobTags({ job, definitions, onChanged }: { job: JobRow; definitions: Ta
 
 function JobDetailDialog({
   job,
+  resumeAI,
   definitions,
   onTagsChanged,
   draft,
@@ -1338,6 +1374,7 @@ function JobDetailDialog({
   pendingResume,
 }: {
   job: JobRow | null;
+  resumeAI: boolean;
   definitions: TagDefinition[];
   onTagsChanged: (tags?: JobTag[]) => void;
   draft: JobDraft;
@@ -1510,6 +1547,7 @@ function JobDetailDialog({
             </dl>
           )}
           </fieldset>
+          {job && resumeAI && !editing && <ResumeAIJob jobId={job.id} />}
           {job && <ReviewHistory key={job.id} id={job.id} />}
           {job && <Link className="text-link" to={"/board?folder="+encodeURIComponent(job.id)}>Open job folder →</Link>}
           {job && <JobTags job={job} definitions={definitions} onChanged={onTagsChanged} />}
@@ -2277,6 +2315,7 @@ export function Board({ me }: { me: SessionMe }) {
                 <JobDetailDialog
                   key={selected}
                   job={selectedJob}
+                  resumeAI={me.role === "admin"}
                   definitions={definitions}
                   onTagsChanged={(tags) => {
                     if (tags) setJobs(current => current.map(row => row.id === selected ? { ...row, tags } : row));

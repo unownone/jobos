@@ -28,6 +28,7 @@ export default function App() {
       <Route path="/agents" element={<Gate>{(me) => <Shell me={me} wide><Agents /></Shell>}</Gate>} />
       <Route path="/loops" element={<Navigate to="/admin/loops" replace />} />
       <Route path="/admin/loops" element={<Gate>{(me) => <Loops me={me} />}</Gate>} />
+      <Route path="/profile" element={<Gate>{(me) => <Onboarding me={me} />}</Gate>} />
       <Route path="/onboarding" element={<Gate>{(me) => <Onboarding me={me} />}</Gate>} />
       <Route path="/admin" element={<Gate>{(me) => <Integrations me={me} />}</Gate>} />
       <Route path="/admin/users" element={<Gate>{(me) => <Users me={me} />}</Gate>} />

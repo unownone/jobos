@@ -146,6 +146,12 @@ func RouteAsk(text string) AskDecision {
 	if isGreeting(norm) {
 		return askDecision()
 	}
+	if resumePreparation.MatchString(norm) {
+		if negWord.MatchString(norm) || strings.HasPrefix(norm, "no ") {
+			return specificIntent("blocked", "The human forbade résumé preparation. Do not call résumé tools.")
+		}
+		return specificIntent("resume_prepare", "Prepare a private résumé variant only for the explicitly selected job. Use resume_source to confirm the candidate's source and consent, then resume_variant. This is a specific action; do not start an apply loop or submit anything.")
+	}
 	if forbidden, specific := classifySpecific(norm); forbidden || specific {
 		if forbidden {
 			return AskDecision{
@@ -180,6 +186,8 @@ func RouteAsk(text string) AskDecision {
 	}
 	return askDecision()
 }
+
+var resumePreparation = regexp.MustCompile(`\b(?:tailor|customi[sz]e|adapt|revise|prepare)\b.{0,80}(?:resume|résumé|cv)|(?:resume|résumé|cv).{0,80}\b(?:tailor|customi[sz]e|adapt|revise)\b`)
 
 // classifySpecific reports whether a tool command is present.
 // A negation that scopes over every match (don't, dont, do not, never, stop, or a leading no)

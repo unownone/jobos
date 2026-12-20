@@ -73,6 +73,7 @@ Outline: `docs/catalogs/skill-outline.md`.
 
 - Draft first. Prefer Gmail MCP `create_draft`.
 - **Attach the PDF.** Read the file, base64 it, pass `attachments: [{ filename, mimeType: "application/pdf", content }]`.
+- If the candidate explicitly approved a Resume-AI artifact for this job, resolve that exact artifact with `get_resume` using the job ID immediately before drafting. Otherwise attach the original candidate PDF. Never attach a different job's variant or silently replace a missing artifact; ask whether to retry or use the original.
 - If attachment fails, do not send a naked email. Mark `blocked: attachment` and fix.
 - Subject: specific (`Google Maps platform — Ada, Staff SWE app`).
 - Body: 6–10 lines. Who you are, what you applied to (link), one proof, ask for a 15-minute chat, resume attached.

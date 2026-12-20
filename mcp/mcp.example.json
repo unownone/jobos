@@ -1,4 +1,11 @@
 {
+  "optionalIntegrations": {
+    "resume-ai": {
+      "manifest": "mcp/hosted/resume-ai.json",
+      "enabledByDefault": false,
+      "setup": "Resume-AI is optional. Installing this manifest does not link a candidate account; use resume_connect and obtain candidate consent first."
+    }
+  },
   "mcpServers": {
     "workatastartup": {
       "command": "bash",

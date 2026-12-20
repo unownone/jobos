@@ -31,7 +31,7 @@ var catalogDate = regexp.MustCompile(`Last catalog pass[:\s\*]*(\d{4}-\d{2}-\d{2
 
 var trackSkills = map[string][]string{
 	"discovery":   {"skill-and-mcp-catalog", "job-discovery", "deep-research"},
-	"application": {"job-apply", "deep-research"},
+	"application": {"job-apply", "resume-tailor", "deep-research"},
 	"outreach":    {"job-outreach", "deep-research"},
 	"maintenance": {"board-management", "skill-maintainer", "skill-and-mcp-catalog"},
 }
@@ -251,6 +251,7 @@ func connectorsFor(track string) []gin.H {
 		{"google_drive", "Optional Drive access for resume/docs the Hub does not store in YAML.", "https://drivemcp.googleapis.com/mcp/v1", "GOOGLE_DRIVE_*", "/api/mcp/hosted/google-workspace.json", nil},
 		{"google_calendar", "Optional interview scheduling; never a Hub login.", "https://calendarmcp.googleapis.com/mcp/v1", "GOOGLE_CALENDAR_*", "/api/mcp/hosted/google-workspace.json", []string{"outreach"}},
 		{"indeed", "Discovery search via official Indeed MCP when the operator has OAuth.", "https://mcp.indeed.com/claude/mcp", "INDEED_*", "/api/mcp/hosted/indeed.json", []string{"discovery"}},
+		{"resume-ai", "Optional private résumé source and job-specific variants. Link and consent are candidate-controlled; never request publish scope.", "https://resumes.ikr.one/mcp", "", "/api/mcp/hosted/resume-ai.json", nil},
 		{"exa", "Deep research / web fetch. Agent local env key; Hub never returns the value.", "https://mcp.exa.ai/mcp", "EXA_API_KEY", "/api/mcp/hosted/exa.json", []string{"discovery", "application", "outreach", "maintenance"}},
 	}
 	out := make([]gin.H, 0, len(rows))

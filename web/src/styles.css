@@ -1515,3 +1515,34 @@ body[data-density="compact"] .job-table tbody td { padding: .45rem .6rem; }
   .top { column-gap: .5rem; }
   .top .profile-trigger { max-width: 32vw; }
 }
+
+.resume-ai-panel {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+}
+
+.resume-ai-panel h3 {
+  margin-block: 0 .5rem;
+}
+
+.resume-ai-panel .row {
+  flex-wrap: wrap;
+}
+
+.resume-ai-panel .field {
+  margin-block: .75rem;
+}
+
+.resume-ai-entry {
+  margin-block: 1rem;
+}
+
+.resume-ai-preview {
+  max-block-size: 18rem;
+  overflow: auto;
+  padding-inline: 1rem;
+  margin-block-end: 1rem;
+  border: 1px solid var(--line);
+}

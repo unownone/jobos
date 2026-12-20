@@ -52,6 +52,32 @@ func TestToolGetSkillPrefersAccountFork(t *testing.T) {
 	}
 }
 
+func TestResumeTailorSkillIsSeededAndReadable(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	db := store.NewMemory()
+	srv := New(config.Config{}, db, blob.NewMemory(), cache.NewMemory(), realtime.New())
+	if n := srv.Seed(ctx); n < 1 {
+		t.Fatalf("seeded %d", n)
+	}
+	if err := db.CreateAccount(ctx, store.Account{ID: "acc_resume", Username: "resume"}, store.User{
+		ID: "usr_resume", AccountID: "acc_resume", Kind: "agent", Track: "apply", DisplayName: "resume-agent",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	got, err := srv.toolReadSkill(c, agentflow.Grant{AccountID: "acc_resume", UserID: "usr_resume"}, agentflow.AgentSession{Track: "apply", Label: "resume-agent"}, "resume-tailor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := got["body"].(string)
+	if got["slug"] != "resume-tailor" || !strings.Contains(body, "candidate-selected") {
+		t.Fatalf("resume-tailor is not readable via read_skill: %#v", got)
+	}
+}
+
 func TestReadSkillFillsBriefFromProfile(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := store.NewMemory()
