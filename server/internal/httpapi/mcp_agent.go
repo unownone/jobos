@@ -34,6 +34,7 @@ const agentInstructions = "You are connected to jobOS as one agent. You are not 
 	"If end_loop returns nudge, tell the human and do not start the next loop until they agree. " +
 	"Find uses the Indeed MCP when adopted; if it needs a login, ask, then keep searching public pages. " +
 	"Outreach email uses Gmail; if it is not connected, ask before sending; attach the resume PDF. " +
+	"Use get_resume with job_id for the approved attachment. For optional Resume-AI tailoring, read_skill resume-tailor only after selection. " +
 	"If the candidate is not onboarded, stop and tell the human to finish /onboarding. Do not invent one. " +
 	"When use_skills is set, read_skill that playbook before the task. " +
 	"Be eager. When a skill is picked up, lock its run brief before the first search, submit, or send. " +
@@ -810,6 +811,15 @@ func (s *Server) callTool(c *gin.Context, grant agentflow.Grant, session *agentf
 		payload, err = s.toolDisableAgent(c, grant, strAny(args["id"]))
 	case "put_candidate":
 		payload, err = s.toolPutCandidate(c, grant, args)
+	case "resume_connect", "resume_source", "resume_variant":
+		var p principal
+		p, err = s.principalFromGrant(c, grant)
+		if err == nil && p.AccountID != grant.AccountID {
+			err = errString("wrong account")
+		}
+		if err == nil {
+			payload, err = s.resumeAction(c, p, name, args)
+		}
 	case "get_resume":
 		payload, err = s.toolGetResume(c, grant, args)
 	case "put_resume":
@@ -1467,7 +1477,7 @@ func advertisedTools(profile string) []gin.H {
 		switch tool["name"] {
 		case "get_started", "identify", "route_ask", "report_capabilities", "set_session_lanes", "evaluate_lane",
 			"read_skill", "manage_board", "list_job_tags", "define_job_tag", "set_job_tags", "get_controllers", "report_worker", "get_focus", "record_activity", "list_jobs", "get_job", "normalize_hit", "create_job", "update_job",
-			"get_resume", "put_resume", "list_people", "get_person", "create_person", "update_person", "pause_job", "resume_job", "get_expiry_digest", "list_agents", "list_events":
+			"resume_connect", "resume_source", "resume_variant", "get_resume", "put_resume", "list_people", "get_person", "create_person", "update_person", "pause_job", "resume_job", "get_expiry_digest", "list_agents", "list_events":
 			out = append(out, tool)
 		}
 	}
@@ -1566,7 +1576,10 @@ func toolCatalog() []gin.H {
 		{"name": "rotate_agent_key", "description": "Rotate an agent/owner API key.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "disable_agent", "description": "Disable an agent or owner.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}}, "id")},
 		{"name": "put_candidate", "description": "Write candidate YAML (admin).", "inputSchema": obj(gin.H{"yaml": gin.H{"type": "string"}}, "yaml")},
-		{"name": "get_resume", "description": "Get resume metadata and authenticated Pro-sume launch page when configured. Includes base64 PDF unless metadata_only.", "inputSchema": obj(gin.H{"metadata_only": gin.H{"type": "boolean"}})},
+		resumeCatalog("resume_connect", "Manage optional Resume-AI OAuth. Start and disconnect require human confirmation.", []string{"status", "start", "disconnect"}, nil),
+		resumeCatalog("resume_source", "List private drafts or import a new draft after PDF consent. Use draft_save fields without id or revision.", []string{"status", "list", "select", "mode", "consent", "stage", "import", "dismiss"}, gin.H{"id": gin.H{"type": "string"}, "revision": gin.H{"type": "integer"}, "digest": gin.H{"type": "string"}, "mode": gin.H{"type": "string"}, "job_id": gin.H{"type": "string"}, "rows": gin.H{"type": "array", "items": gin.H{"type": "object"}}, "draft": gin.H{"type": "object"}}),
+		resumeCatalog("resume_variant", "Prepare a private job fork, inspect blocks, propose edits for owner review, or request PDF approval. Never publishes or submits.", []string{"status", "prepare", "blocks", "propose", "compare", "review", "approve", "original"}, gin.H{"job_id": gin.H{"type": "string"}, "reference": gin.H{"type": "string"}, "instruction": gin.H{"type": "string"}, "edits": gin.H{"type": "array", "items": gin.H{"type": "object"}}}),
+		{"name": "get_resume", "description": "Use job_id for an approved job PDF. Get resume metadata and authenticated Pro-sume launch page when configured. Includes base64 PDF unless metadata_only.", "inputSchema": obj(gin.H{"metadata_only": gin.H{"type": "boolean"}, "job_id": gin.H{"type": "string"}})},
 		{"name": "put_resume", "description": "Upload resume PDF as base64 (admin).", "inputSchema": obj(gin.H{"base64": gin.H{"type": "string"}}, "base64")},
 		{"name": "memory_pods", "description": "List writable memory pods and policy.", "inputSchema": obj(gin.H{})},
 		{"name": "patch_memory", "description": "Patch a memory item.", "inputSchema": obj(gin.H{"id": gin.H{"type": "string"}, "title": gin.H{"type": "string"}, "body": gin.H{"type": "string"}, "kind": gin.H{"type": "string"}}, "id")},

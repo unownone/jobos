@@ -106,6 +106,7 @@ func (s *Server) Router() *gin.Engine {
 	r.POST("/a2a/:track", s.a2a)
 	r.GET("/a2a", s.a2aInfo)
 	s.mountAgent(r)
+	s.mountResumeLink(r)
 
 	authed := r.Group("/")
 	authed.Use(s.requireAuth, s.candidateGate)
@@ -149,6 +150,9 @@ func (s *Server) Router() *gin.Engine {
 	authed.POST("/api/agents/:id/disable", s.disableAgent)
 	authed.GET("/api/candidate", s.getCandidate)
 	authed.PUT("/api/candidate", s.putCandidate)
+	authed.POST("/api/resume-ai/source", s.resumeAPI)
+	authed.POST("/api/resume-ai/variant", s.resumeAPI)
+	authed.GET("/api/resume-ai/pdf", s.resumePreviewPDF)
 	authed.GET("/api/candidate/resume", s.getResume)
 	authed.PUT("/api/candidate/resume", s.putResume)
 	authed.POST("/api/queue/push", s.queuePush)
@@ -254,7 +258,7 @@ func (s *Server) serveSPA(r *gin.Engine) {
 
 func spaRoute(path string) bool {
 	switch path {
-	case "/", "/start", "/login", "/home", "/agents", "/board", "/onboarding", "/loops":
+	case "/", "/start", "/login", "/home", "/agents", "/board", "/onboarding", "/profile", "/loops":
 		return true
 	}
 	return strings.HasPrefix(path, "/admin") || strings.HasPrefix(path, "/assets/")
@@ -489,7 +493,7 @@ func candidateRequiredBody() gin.H {
 
 func openWithoutCandidate(path string) bool {
 	switch path {
-	case "/api/auth/logout", "/api/auth/me", "/api/whoami", "/api/candidate", "/api/candidate/resume", "/api/candidate/public", "/api/candidate/status", "/api/candidate/template", "/api/registry/catalog":
+	case "/api/resume-ai/source", "/api/resume-ai/variant", "/api/resume-ai/pdf", "/api/auth/logout", "/api/auth/me", "/api/whoami", "/api/candidate", "/api/candidate/resume", "/api/candidate/public", "/api/candidate/status", "/api/candidate/template", "/api/registry/catalog":
 		return true
 	default:
 		return false

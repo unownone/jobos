@@ -173,11 +173,29 @@ func (s *Server) toolGetResume(c *gin.Context, grant agentflow.Grant, args map[s
 	if p.Role != "apply" && p.Role != "outreach" && p.Role != "admin" {
 		return nil, errString("only apply, outreach, or admin can download the resume PDF")
 	}
-	obj, err := s.Blobs.Get(c.Request.Context(), p.AccountID, resumeKey)
+	key := resumeKey
+	expected := ""
+	if jobID := strAny(args["job_id"]); jobID != "" {
+		if p.AccountID != grant.AccountID {
+			return nil, errString("wrong account")
+		}
+		key, expected, err = s.resumeAttachment(c, p, jobID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	obj, err := s.Blobs.Get(c.Request.Context(), p.AccountID, key)
 	if err != nil {
 		return gin.H{"present": false}, nil
 	}
+	if expected != "" && resumeHash(obj.Content) != expected {
+		return nil, errString("approved PDF changed")
+	}
 	info := resumeMetadata(obj, s.publicURL(c))
+	if expected != "" {
+		info["digest"] = expected
+		info["job_id"] = args["job_id"]
+	}
 	if _, ok := info["prosume_url"]; ok {
 		info["review_url"] = strings.TrimRight(s.publicURL(c), "/") + "/onboarding#step4"
 	}

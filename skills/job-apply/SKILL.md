@@ -92,6 +92,8 @@ Use `skills/deep-research/SKILL.md` only to fetch **one** usable fact. If resear
 
 ## Submit
 
+- Before uploading, if the packet names an approved Resume-AI artifact, call `get_resume` with this job ID and resolve that exact artifact. Do not substitute a different job's artifact or the mutable candidate PDF. If no artifact is selected, use the packet's original PDF. If an artifact is stale or unavailable, stop and ask whether to retry tailoring or use the original.
+- Resume tailoring is optional and only for a candidate-selected job/source. Load `resume-tailor` only when the recipe or packet requests it; do not load/import a source during discovery or silently replace the original PDF.
 - Use the packet steps in order
 - Upload the named PDF
 - Answer screening questions from the profile; if unknown, `apply_blocked`

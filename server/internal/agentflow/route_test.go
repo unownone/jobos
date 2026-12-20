@@ -59,6 +59,19 @@ func TestRouteAskPhrases(t *testing.T) {
 	}
 }
 
+func TestResumePreparationRoutesAsSpecificAction(t *testing.T) {
+	for _, text := range []string{"tailor my resume for job 123", "customize résumé for this role"} {
+		got := RouteAsk(text)
+		if !got.Specific || got.EnterLoop || got.AskUser || got.Intent != "resume_prepare" || !strings.Contains(got.Instruction, "do not start an apply loop") {
+			t.Fatalf("%q routed incorrectly: %#v", text, got)
+		}
+	}
+	got := RouteAsk("don't tailor my resume")
+	if got.Specific || got.Intent != "blocked" || strings.Contains(got.Instruction, "resume_variant") {
+		t.Fatalf("negated résumé request routed incorrectly: %#v", got)
+	}
+}
+
 func TestRouteAskHonorsNegation(t *testing.T) {
 	tests := []struct {
 		text     string

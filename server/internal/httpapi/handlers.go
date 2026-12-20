@@ -2053,6 +2053,7 @@ func (s *Server) Seed(ctx context.Context) int {
 		{"board-management", "Board management", "maintain", "board", "Use native boards only. Preview before assignment."},
 		{"job-discovery", "Job discovery", "discovery", "source", "Find and score jobs. Never Easy Apply."},
 		{"job-apply", "Job apply", "apply", "apply", "Submit from the apply packet and log proof."},
+		{"resume-tailor", "Resume tailoring", "apply", "resume", "Prepare private candidate-selected, evidence-backed résumé variants only. Never import without consent, publish, or submit."},
 		{"job-outreach", "Job outreach", "outreach", "outreach", "Email with the resume PDF and a short LinkedIn note."},
 		{"deep-research", "Deep research", "research", "research", "Check the company and the hiring manager."},
 		{"skill-maintainer", "Skill maintainer", "maintain", "maintain", "Proctor recordings and keep the registry."},
@@ -2112,6 +2113,8 @@ func (s *Server) seedMCPs(ctx context.Context) int {
 	if len(specs) == 0 {
 		specs = []spec{{slug: "gmail", kind: "http", source: "https://gmailmcp.googleapis.com/mcp/v1"}, {slug: "indeed", kind: "http", source: "https://mcp.indeed.com/claude/mcp"}}
 	}
+	// Optional hosted integrations are discoverable without auto-installation.
+	specs = append(specs, spec{slug: "resume-ai", kind: "http", source: "https://resumes.ikr.one/mcp"})
 	n := 0
 	for _, spec := range specs {
 		id := "mcp_" + spec.slug
@@ -2122,6 +2125,11 @@ func (s *Server) seedMCPs(ctx context.Context) int {
 			AccountID: "shared", ID: id, Slug: spec.slug, Name: spec.slug, Kind: spec.kind, Status: "adopted",
 			Capability: []byte("[]"), Roles: []byte("[]"), Platforms: []byte("[]"), Source: spec.source,
 			Origin: "github", CreatedAt: now(), UpdatedAt: now(),
+		}
+		if spec.slug == "resume-ai" {
+			item.Status = "optional"
+			item.Roles = mustJSON([]string{"apply", "admin"})
+			item.Capability = mustJSON([]string{"private_import", "job_tailoring"})
 		}
 		if err := s.DB.SaveMCP(ctx, item); err == nil {
 			n++

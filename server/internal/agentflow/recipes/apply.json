@@ -165,7 +165,7 @@
       "title": "Claim",
       "x": 1576,
       "y": 36,
-      "instruction": "Use queue_claim for human-approved apply.ready items only. Check the cap of 5. Review the packet without changing its version. Call take_action_permit with action submit and the claimed id before execution. Stop if denied. Never POST Greenhouse or Lever endpoints.",
+      "instruction": "Use queue_claim for human-approved apply.ready items only. Check the cap of 5. Review the packet without changing its version. Check resume_source status for the claimed job_id. Only for an opted-in source, load resume-tailor and resolve the approved PDF using get_resume with job_id before execution. Pause for review if needed. Call take_action_permit with action submit and the claimed id before execution. Stop if denied. Never POST Greenhouse or Lever endpoints.",
       "override": "",
       "must": [],
       "skill": null,

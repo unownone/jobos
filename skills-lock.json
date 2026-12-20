@@ -18,6 +18,22 @@
       "sourceType": "github",
       "skillPath": "skills/playwright-cli/SKILL.md",
       "computedHash": "19b6942c9cbcf9b9e3000fc497f8f156b8251d66055de806017e4aaa651e0c7b"
+    },
+    "resume-ai": {
+      "source": "unownone/resume-ai",
+      "sourceType": "github",
+      "skillPath": "skills/resume-ai/SKILL.md",
+      "commit": "a019bce0c5900d2e2525757fba4c9fadbdb7b733034f20db48827164cad3801e",
+      "computedHash": "80d870158e22af7fa532cfcc31ce015ab87fab898231935ec8ce97d6abeb468c",
+      "licenseReview": "Pinned repository has no root LICENSE; reference only, do not redistribute upstream skill text."
+    },
+    "resume-ai-import": {
+      "source": "unownone/resume-ai",
+      "sourceType": "github",
+      "skillPath": "skills/resume-ai-import/SKILL.md",
+      "commit": "a019bce0c5900d2e2525757fba4c9fadbdb7b733034f20db48827164cad3801e",
+      "computedHash": "44e865f8d2ad08d9409e9b5d4906760ed7f43e7556072df0a358348a8d0f1894c",
+      "licenseReview": "Pinned repository has no root LICENSE; reference only, do not redistribute upstream skill text. Load only after explicit import consent."
     }
   }
 }

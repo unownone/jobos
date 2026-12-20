@@ -33,6 +33,38 @@ jobs:
         working-directory: server
         run: go test ./...
 
+  resume-integration:
+    name: Resume-AI cross-repository contract
+    if: vars.RESUME_AI_TEST_REF != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: unownone/resume-ai
+          ref: ${{ vars.RESUME_AI_TEST_REF }}
+          path: provider
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: provider/package-lock.json
+      - run: npm ci
+        working-directory: provider
+      - name: Exercise OAuth, import, tailoring and signed PDF handoff
+        working-directory: server
+        env:
+          RESUME_AI_TEST_ROOT: ${{ github.workspace }}/provider
+        run: go test -count=1 -v -run '^TestResumeAIRealWorker$' ./internal/httpapi
+
   web:
     permissions:
       contents: read
@@ -73,6 +105,10 @@ jobs:
           npm test -- --maxWorkers=3
           npx playwright install --with-deps chromium
           npm run test:destiny
+
+      - name: Test résumé onboarding, extraction and PDF transfer
+        working-directory: web
+        run: npm test -- src/ResumeAI.test.tsx src/resume-import.test.ts src/onboarding-pending.test.tsx
 
   images:
     permissions:

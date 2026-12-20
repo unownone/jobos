@@ -1,0 +1,15 @@
+{
+  "resume-ai": {
+    "type": "http",
+    "url": "https://resumes.ikr.one/mcp",
+    "optional": true,
+    "adoption": {
+      "when": "Only after the candidate chooses a Resume-AI source or explicitly requests a tailored draft for a selected job.",
+      "scopes": ["read"],
+      "optionalScopes": ["write"],
+      "neverRequest": ["publish"],
+      "tools": ["resume_connect", "resume_source", "resume_variant", "get_resume"]
+    },
+    "setup": "Optional dependency only. Connecting this server does not link an account or grant consent. Use jobOS resume_connect for account linking."
+  }
+}
