@@ -1,3 +1,4 @@
+import { Button, Label, NativeSelect, Input } from "@unownone/destiny";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api";
@@ -220,18 +221,18 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
           <h3>Tailor this résumé for each job with Resume-AI</h3>
           <p>Import a copy of this PDF into a private, editable draft. Review changes before using a tailored PDF. Your original stays in jobOS.</p>
           <div className="row">
-            <button type="button" disabled={busy.any} onClick={chooseImport}>Import this PDF</button>
-            <button type="button" className="quiet" disabled={busy.any} onClick={chooseExisting}>Choose an existing Resume-AI résumé</button>
-            <button type="button" className="quiet" disabled={busy.any} onClick={() => run("dismiss", async () => {
+            <Button type="button" disabled={busy.any} onClick={chooseImport}>Import this PDF</Button>
+            <Button type="button" variant="outline" disabled={busy.any} onClick={chooseExisting}>Choose an existing Resume-AI résumé</Button>
+            <Button type="button" variant="outline" disabled={busy.any} onClick={() => run("dismiss", async () => {
               await resumeSource("dismiss");
               await refresh();
-            })}>Keep PDF only</button>
+            })}>Keep PDF only</Button>
           </div>
         </>
       ) : (
-        <button type="button" className="quiet" aria-expanded={expanded} disabled={busy.any} onClick={() => setExpanded(!expanded)}>
+        <Button type="button" variant="outline" aria-expanded={expanded} disabled={busy.any} onClick={() => setExpanded(!expanded)}>
           {expanded ? "Close Resume-AI settings" : "Resume-AI settings"}
-        </button>
+        </Button>
       )}
       {expanded && <>
         <h3>Resume-AI</h3>
@@ -243,8 +244,8 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
               link.action === "tailor" ? "This allows jobOS to create private tailoring drafts." :
                 "You can choose a saved résumé after linking."}</p>
             <div className="row">
-              <button type="button" disabled={busy.any} onClick={() => decideLink(true)}>Confirm link</button>
-              <button type="button" className="quiet" disabled={busy.any} onClick={() => decideLink(false)}>Cancel linking</button>
+              <Button type="button" disabled={busy.any} onClick={() => decideLink(true)}>Confirm link</Button>
+              <Button type="button" variant="outline" disabled={busy.any} onClick={() => decideLink(false)}>Cancel linking</Button>
             </div>
           </>
         ) : (
@@ -254,23 +255,23 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
             {link?.status === "reconnect_required" && <p role="status">Reconnect Resume-AI to continue.</p>}
             <p>Active source: {status.source && status.source.mode !== "pdf" ? (status.source.name || "Resume-AI résumé") : (filename || "No candidate PDF")}</p>
             {link && <div className="row">
-              <button type="button" disabled={busy.any} onClick={() => link.status === "reconnect_required" ? run("link", () => start("select")) : chooseExisting()}>
+              <Button type="button" disabled={busy.any} onClick={() => link.status === "reconnect_required" ? run("link", () => start("select")) : chooseExisting()}>
                 {link.status === "reconnect_required" ? "Reconnect Resume-AI" : "Choose an existing Resume-AI résumé"}
-              </button>
-              {filename && <button type="button" className="quiet" disabled={busy.any} onClick={chooseImport}>Import this PDF</button>}
-              {(connected || link.status === "reconnect_required") && <button type="button" className="quiet" disabled={busy.any} onClick={() => setDisconnecting(true)}>Disconnect Resume-AI</button>}
+              </Button>
+              {filename && <Button type="button" variant="outline" disabled={busy.any} onClick={chooseImport}>Import this PDF</Button>}
+              {(connected || link.status === "reconnect_required") && <Button type="button" variant="outline" disabled={busy.any} onClick={() => setDisconnecting(true)}>Disconnect Resume-AI</Button>}
             </div>}
             {disconnecting && <>
               <p>Disconnecting stops new Resume-AI work. Imported drafts remain in Resume-AI and saved PDFs remain in jobOS.</p>
               <div className="row">
-                <button type="button" disabled={busy.any} onClick={() => run("disconnect", async () => {
+                <Button type="button" disabled={busy.any} onClick={() => run("disconnect", async () => {
                   setLink(await api<ResumeLink>(resumeLinkPath + "/disconnect", { method: "POST", body: "{}" }));
                   setDisconnecting(false);
                   setDrafts(undefined);
                   setImporting(false);
                   await refresh();
-                })}>Confirm disconnect</button>
-                <button type="button" className="quiet" disabled={busy.any} onClick={() => setDisconnecting(false)}>Cancel</button>
+                })}>Confirm disconnect</Button>
+                <Button type="button" variant="outline" disabled={busy.any} onClick={() => setDisconnecting(false)}>Cancel</Button>
               </div>
             </>}
             {writable && importing && (
@@ -279,18 +280,18 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
                   <p role="status">Saved {imported.name || "the résumé"} as a private Resume-AI draft. Review it in Resume-AI before choosing it as your source.</p>
                   <div className="row">
                     {imported.url && <a href={imported.url} target="_blank" rel="noopener noreferrer">Review imported draft in Resume-AI</a>}
-                    <button type="button" className="quiet" disabled={busy.any} onClick={chooseExisting}>Choose a source revision</button>
+                    <Button type="button" variant="outline" disabled={busy.any} onClick={chooseExisting}>Choose a source revision</Button>
                   </div>
                 </div>
               ) : !status.consented ? (
                 <div>
                   <p>Import <strong>{status.filename || filename}</strong> into a new private draft in <strong>{link.remote_label}</strong>? jobOS extracts the text, layout, and links after approval.</p>
                   <div className="row">
-                    <button type="button" disabled={busy.any || !status.digest} onClick={() => run("consent", async () => {
+                    <Button type="button" disabled={busy.any || !status.digest} onClick={() => run("consent", async () => {
                       await resumeSource("consent", { digest: status.digest });
                       await refresh();
-                    })}>Approve PDF import</button>
-                    <button type="button" className="quiet" disabled={busy.any} onClick={() => setImporting(false)}>Cancel import</button>
+                    })}>Approve PDF import</Button>
+                    <Button type="button" variant="outline" disabled={busy.any} onClick={() => setImporting(false)}>Cancel import</Button>
                   </div>
                 </div>
               ) : (
@@ -303,11 +304,11 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
                     <div className="resume-ai-preview">
                       {previewLines(currentPreview.draft.children).map((line, index) => <p key={index}>{line}</p>)}
                     </div>
-                    <button type="button" disabled={busy.any} onClick={() => run("save-import", saveImport)}>Save as a private draft</button>
+                    <Button type="button" disabled={busy.any} onClick={() => run("save-import", saveImport)}>Save as a private draft</Button>
                   </> : (
-                    <button type="button" disabled={busy.any} onClick={() => run("extract", stageImport)}>
+                    <Button type="button" disabled={busy.any} onClick={() => run("extract", stageImport)}>
                       {busy.pending("extract") ? "Extracting PDF…" : "Extract and preview this PDF"}
-                    </button>
+                    </Button>
                   )}
                   <p>For a PDF that needs extra review, ask your jobOS agent to assist with the import.</p>
                 </div>
@@ -315,32 +316,32 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
             )}
             {connected && drafts && (drafts.length ? (
               <div className="row">
-                <label className="field">Resume-AI résumé
-                  <select value={choice} disabled={busy.any} onChange={(event) => setChoice(event.target.value)}>
+                <Label className="field">Resume-AI résumé
+                  <NativeSelect value={choice} disabled={busy.any} onChange={(event) => setChoice(event.target.value)}>
                     <option value="">Select a saved revision</option>
                     {drafts.map((draft, index) => <option key={draft.id + draft.revision} value={index}>{draft.name || draft.id} · {draft.revision}</option>)}
-                  </select>
-                </label>
-                <button type="button" disabled={busy.any || !choice} onClick={() => run("select", async () => {
+                  </NativeSelect>
+                </Label>
+                <Button type="button" disabled={busy.any || !choice} onClick={() => run("select", async () => {
                   if (!selected) return;
                   await resumeSource("select", { id: selected.id, revision: selected.revision });
                   await refresh();
                   setDrafts(undefined);
-                })}>Use selected résumé</button>
+                })}>Use selected résumé</Button>
               </div>
             ) : <p>No saved Resume-AI résumés are available.</p>)}
             {connected && status.source && <>
-              <label className="field">Tailoring preference
-                <select value={status.source.mode} disabled={busy.any} onChange={(event) => changeMode(event.target.value as Mode)}>
+              <Label className="field">Tailoring preference
+                <NativeSelect value={status.source.mode} disabled={busy.any} onChange={(event) => changeMode(event.target.value as Mode)}>
                   <option value="pdf">Use candidate PDF only</option>
                   <option value="manual">Suggest tailored drafts for jobs I choose</option>
                   <option value="auto">Automatically draft for approved apply packets</option>
-                </select>
-              </label>
-              {!writable && <button type="button" className="quiet" disabled={busy.any} onClick={() => run("link", () => start("tailor"))}>Allow Resume-AI to create tailored drafts</button>}
-              <button type="button" disabled={busy.any} onClick={() => run("pdf", receivePDF)}>
+                </NativeSelect>
+              </Label>
+              {!writable && <Button type="button" variant="outline" disabled={busy.any} onClick={() => run("link", () => start("tailor"))}>Allow Resume-AI to create tailored drafts</Button>}
+              <Button type="button" disabled={busy.any} onClick={() => run("pdf", receivePDF)}>
                 {filename ? "Replace candidate PDF with selected revision" : "Save selected revision as candidate PDF"}
-              </button>
+              </Button>
               {busy.pending("pdf") && <p role="status">Return the saved PDF in the Resume-AI tab.</p>}
               {error && <p>To add a PDF manually, use the candidate PDF upload in your profile.</p>}
             </>}
@@ -400,20 +401,20 @@ export function ResumeAIJob({ jobId }: { jobId: string }) {
       {approved && <p>Tailored PDF approved for this job.</p>}
       {variant?.verified === false && (ready || approved) && <p>User-supplied PDF.</p>}
       <div className="row">
-        {canPrepare && (!state || state === "original" || state === "failed") && <button type="button" disabled={busy.any} onClick={() => update("prepare")}>
+        {canPrepare && (!state || state === "original" || state === "failed") && <Button type="button" disabled={busy.any} onClick={() => update("prepare")}>
           {state === "failed" ? "Retry tailored draft" : "Prepare tailored draft"}
-        </button>}
+        </Button>}
         {reviewing && <>
           {variant?.editor_url && <a href={variant.editor_url} target="_blank" rel="noopener noreferrer">Open draft in Resume-AI</a>}
-          <button type="button" disabled={busy.any} onClick={() => run("transfer", receivePDF)}>Review and return PDF in Resume-AI</button>
+          <Button type="button" disabled={busy.any} onClick={() => run("transfer", receivePDF)}>Review and return PDF in Resume-AI</Button>
         </>}
-        {state && state !== "original" && <button type="button" className="quiet" disabled={busy.any} onClick={() => update("status")}>Refresh draft status</button>}
+        {state && state !== "original" && <Button type="button" variant="outline" disabled={busy.any} onClick={() => update("status")}>Refresh draft status</Button>}
         {(ready || approved) && <a href={pdfURL(jobId)} target="_blank" rel="noopener">View job PDF</a>}
-        {ready && <button type="button" disabled={busy.any} onClick={() => update("approve", pdfFields)}>Approve this PDF for this job</button>}
-        {state !== "original" && source.linked && source.digest && <button type="button" className="quiet" disabled={busy.any} onClick={() => update("original")}>Use candidate PDF for this job</button>}
+        {ready && <Button type="button" disabled={busy.any} onClick={() => update("approve", pdfFields)}>Approve this PDF for this job</Button>}
+        {state !== "original" && source.linked && source.digest && <Button type="button" variant="outline" disabled={busy.any} onClick={() => update("original")}>Use candidate PDF for this job</Button>}
       </div>
-      {reviewing && <label className="field">Upload a user-supplied PDF
-        <input type="file" accept="application/pdf" disabled={busy.any} onChange={(event) => {
+      {reviewing && <Label className="field">Upload a user-supplied PDF
+        <Input type="file" accept="application/pdf" disabled={busy.any} onChange={(event) => {
           const input = event.currentTarget;
           const file = input.files?.[0];
           input.value = "";
@@ -421,7 +422,7 @@ export function ResumeAIJob({ jobId }: { jobId: string }) {
             setVariant(await resumeVariant("upload", jobId, { ...pdfFields, base64: await encodePDF(await file.arrayBuffer()) }));
           });
         }} />
-      </label>}
+      </Label>}
       {(!source.linked || !writable) && <p><Link to="/profile?resume_ai=start">Open Resume-AI settings</Link></p>}
       {busy.pending("transfer") && <p role="status">Review and return the saved PDF in the Resume-AI tab.</p>}
       {error && <p className="error" role="alert">{error}</p>}

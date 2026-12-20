@@ -23,16 +23,16 @@
       "source": "unownone/resume-ai",
       "sourceType": "github",
       "skillPath": "skills/resume-ai/SKILL.md",
-      "commit": "a019bce0c5900d2e2525757fba4c9fadbdb7b733034f20db48827164cad3801e",
-      "computedHash": "80d870158e22af7fa532cfcc31ce015ab87fab898231935ec8ce97d6abeb468c",
+      "commit": "16c7010915399fd03cc4eb4ec6afb23261850131bffc0177d66d5c1eae184fde",
+      "computedHash": "337502b6d601fdb07111970ecad44e51c27de82cd613c36d6ca1e40a33de6459",
       "licenseReview": "Pinned repository has no root LICENSE; reference only, do not redistribute upstream skill text."
     },
     "resume-ai-import": {
       "source": "unownone/resume-ai",
       "sourceType": "github",
       "skillPath": "skills/resume-ai-import/SKILL.md",
-      "commit": "a019bce0c5900d2e2525757fba4c9fadbdb7b733034f20db48827164cad3801e",
-      "computedHash": "44e865f8d2ad08d9409e9b5d4906760ed7f43e7556072df0a358348a8d0f1894c",
+      "commit": "16c7010915399fd03cc4eb4ec6afb23261850131bffc0177d66d5c1eae184fde",
+      "computedHash": "44e865f8d2ad08d940e9b5d4906760ed7f43e7556072df0a358348a8d0f1894c",
       "licenseReview": "Pinned repository has no root LICENSE; reference only, do not redistribute upstream skill text. Load only after explicit import consent."
     }
   }
