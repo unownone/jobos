@@ -9,7 +9,7 @@ import { extractResumeRows } from "./resume-import";
 
 vi.mock("./api", () => ({ api: vi.fn() }));
 vi.mock("./resume-import", () => ({ extractResumeRows: vi.fn() }));
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
 const fetchApi = vi.mocked(api);
 const sourcePath = "/api/resume-ai/source";
 const variantPath = "/api/resume-ai/variant";
@@ -63,6 +63,28 @@ describe("Resume-AI profile", () => {
     expect(fetchApi).toHaveBeenCalledWith(sourcePath, { method: "POST", body: '{"action":"select","id":"draft","revision":4}' });
   });
 
+  it.each(["allow", "deny"])("preserves automatic tailoring across OAuth and waits for confirmation (%s)", async (decision) => {
+    const user = userEvent.setup();
+    const profile: SourceStatus = { ...status, linked: true, source: { ...savedDraft, mode: "manual" } };
+    const connected = { status: "connected", scopes: ["read"] };
+    fetchApi.mockResolvedValueOnce(connected)
+      .mockResolvedValueOnce({ authorization_url: "#oauth" })
+      .mockResolvedValueOnce({ status: "pending_confirmation", action: "tailor", challenge: "upgrade" })
+      .mockResolvedValueOnce({ ...connected, scopes: ["read", "write"] })
+      .mockResolvedValueOnce({});
+    const first = renderProfile(profile);
+    await user.click(screen.getByRole("button", { name: "Resume-AI settings" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Tailoring preference" }), "auto");
+    expect(fetchApi).toHaveBeenCalledWith(linkPath + "/start", { method: "POST", body: '{"action":"tailor","return_to":"/profile"}' });
+    first.unmount();
+    renderProfile(profile, { callback: true });
+    const confirm = await screen.findByRole("button", { name: /Confirm link and automatically draft for approved apply packets/ });
+    expect(fetchApi.mock.calls.some(([path]) => path === sourcePath)).toBe(false);
+    await user.click(decision === "allow" ? confirm : screen.getByRole("button", { name: "Cancel linking" }));
+    expect(fetchApi.mock.calls.filter(([path]) => path === sourcePath)).toEqual(decision === "allow"
+      ? [[sourcePath, { method: "POST", body: '{"action":"mode","mode":"auto"}' }]] : []);
+  });
+
   it("requires a separate approval for the named PDF even with a connected account", async () => {
     const user = userEvent.setup();
     fetchApi.mockResolvedValue({ status: "connected", remote_label: "owner@example.com", scopes: ["read", "write"] });
@@ -73,6 +95,29 @@ describe("Resume-AI profile", () => {
     await user.click(screen.getByRole("button", { name: "Approve PDF import" }));
     expect(fetchApi).toHaveBeenCalledWith(sourcePath, { method: "POST", body: '{"action":"consent","digest":"pinned-pdf"}' });
   });
+  it("restores the approval step when import consent expires during extraction", async () => {
+    const user = userEvent.setup();
+    const consent = { ...status, digest: "ab", linked: true, consented: true };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }));
+    vi.stubGlobal("crypto", { subtle: { digest: vi.fn().mockResolvedValue(new Uint8Array([0xab]).buffer) } });
+    vi.mocked(extractResumeRows).mockResolvedValue([]);
+    fetchApi.mockImplementation(async (path) => {
+      if (path === linkPath + "/status") return { status: "connected", scopes: ["read", "write"] };
+      throw new Error("confirm this PDF in jobOS before importing");
+    });
+    const { rerender, renderView, refresh } = renderProfile(consent, { offer: true });
+    refresh.mockImplementation(async () => {
+      const expired = { ...consent, consented: false };
+      rerender(renderView(expired));
+      return expired;
+    });
+    await user.click(screen.getByRole("button", { name: "Import this PDF" }));
+    await user.click(await screen.findByRole("button", { name: "Extract and preview this PDF" }));
+    expect(await screen.findByRole("button", { name: "Approve PDF import" })).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("confirm this PDF in jobOS before importing");
+    expect(fetchApi.mock.calls.filter(([path]) => path === sourcePath)).toHaveLength(1);
+  });
+
   it("stages a verified PDF preview before saving a separate private draft", async () => {
     const user = userEvent.setup();
     const consent = { ...status, digest: "ab", linked: true, consented: true };
