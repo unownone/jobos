@@ -153,6 +153,9 @@ func TestResumeAIPipeline(t *testing.T) {
 	call("import", gin.H{"digest": digest, "draft": draft}, false)
 	call("import", gin.H{"digest": digest, "draft": draft}, true)
 	call("select", gin.H{"id": "base", "revision": 1}, false)
+	call("mode", gin.H{"id": "other", "revision": 1, "mode": "auto"}, true)
+	call("mode", gin.H{"id": "base", "revision": 2, "mode": "auto"}, true)
+	call("mode", gin.H{"id": "base", "revision": 1, "mode": "manual"}, false)
 	job := store.Job{AccountID: p.AccountID, ID: "role", Company: "Example", Title: "Designer"}
 	if err = s.DB.SaveJob(ctx, job); err != nil {
 		t.Fatal(err)

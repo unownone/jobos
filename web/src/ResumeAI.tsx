@@ -14,6 +14,25 @@ type ImportPreview = {
 };
 type PreviewNode = { text?: string; dates?: string; children?: PreviewNode[] };
 
+// This tab may leave jobOS for OAuth. Keep only a preference hint and ask
+// again on return before applying it to the same source revision.
+const pendingModeKey = "jobos.resume-ai.pending-mode";
+function rememberMode(source?: Draft, mode?: Mode) {
+  try {
+    if (source && mode) sessionStorage.setItem(pendingModeKey, JSON.stringify([source.id, source.revision, mode]));
+    else sessionStorage.removeItem(pendingModeKey);
+  } catch {
+    if (mode) throw new Error("Allow Resume-AI to create tailored drafts first, then choose the preference in this tab.");
+  }
+}
+function pendingMode(source: SourceStatus["source"]) {
+  if (!source) return;
+  let value;
+  try { value = sessionStorage.getItem(pendingModeKey); } catch { return; }
+  return (["manual", "auto"] as const).find((mode) =>
+    value === JSON.stringify([source.id, source.revision, mode]) && mode !== source.mode);
+}
+
 const IMPORT_WARNINGS: Record<string, string> = {
   link_unconfirmed: "Review links whose source text could not be confirmed.",
   link_unsupported: "Review unsupported links that were omitted.",
@@ -99,6 +118,7 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
   const suggest = offer && !!filename && !status.dismissed;
   const connected = link?.status === "connected";
   const writable = connected && link.scopes?.includes("write");
+  const requestedMode = link?.action === "tailor" && link.challenge ? pendingMode(status.source) : undefined;
   const currentPreview = preview?.digest === status.digest ? preview : undefined;
   const warnings = importWarnings(currentPreview?.warnings);
 
@@ -123,7 +143,8 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
     });
   }
 
-  async function start(action: LinkAction) {
+  async function start(action: LinkAction, mode?: Mode) {
+    rememberMode(status.source, mode);
     const { authorization_url } = await api<{ authorization_url: string }>(resumeLinkPath + "/start", {
       method: "POST",
       body: JSON.stringify({ action, return_to: location.pathname === "/onboarding" ? "/onboarding" : "/profile" }),
@@ -165,9 +186,17 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
         method: "POST", body: JSON.stringify({ challenge: link?.challenge, decision: allow ? "allow" : "deny" }),
       });
       setLink(next);
+      rememberMode();
       setImporting(allow && link?.action === "import" && next.status === "connected");
-      await refresh();
       navigate(location.pathname + location.hash, { replace: true });
+      const fresh = await refresh();
+      if (allow && requestedMode && next.status === "connected" && next.scopes?.includes("write")) {
+        if (!fresh?.source || fresh.source.id !== status.source?.id || fresh.source.revision !== status.source.revision) {
+          throw new Error("Check your current résumé and choose a tailoring preference again.");
+        }
+        await resumeSource("mode", { mode: requestedMode, id: fresh.source.id, revision: fresh.source.revision });
+        await refresh();
+      }
       if (allow && link?.action === "select" && next.status === "connected") await list();
     });
   }
@@ -185,7 +214,11 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
     }
     const { extractResumeRows } = await import("./resume-import");
     const rows = await extractResumeRows(pdf);
-    const staged = await resumeSource<ImportPreview>("stage", { digest, rows });
+    const staged = await resumeSource<ImportPreview>("stage", { digest, rows }).catch(async (err) => {
+      // Consent can expire during extraction. Restore the approval step.
+      await refresh();
+      throw err;
+    });
     setPreview({ ...staged, digest });
   }
 
@@ -205,10 +238,10 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
   function changeMode(mode: Mode) {
     return run("mode", async () => {
       if (mode !== "pdf" && !link?.scopes?.includes("write")) {
-        await start("tailor");
+        await start("tailor", mode);
         return;
       }
-      await resumeSource("mode", { mode });
+      await resumeSource("mode", { mode, id: status.source?.id, revision: status.source?.revision });
       await refresh();
     });
   }
@@ -244,7 +277,10 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
               link.action === "tailor" ? "This allows jobOS to create private tailoring drafts." :
                 "You can choose a saved résumé after linking."}</p>
             <div className="row">
-              <Button type="button" disabled={busy.any} onClick={() => decideLink(true)}>Confirm link</Button>
+              <Button type="button" disabled={busy.any} onClick={() => decideLink(true)}>
+                {requestedMode === "auto" ? "Confirm link and automatically draft for approved apply packets" :
+                  requestedMode === "manual" ? "Confirm link and suggest drafts for jobs I choose" : "Confirm link"}
+              </Button>
               <Button type="button" variant="outline" disabled={busy.any} onClick={() => decideLink(false)}>Cancel linking</Button>
             </div>
           </>
