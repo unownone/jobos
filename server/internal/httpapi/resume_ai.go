@@ -291,6 +291,14 @@ func (s *Server) resumeAction(c *gin.Context, p principal, name string, a gin.H)
 		if prefs.Base == nil || (mode != "pdf" && mode != "manual" && mode != "auto") {
 			return nil, errors.New("invalid source or mode")
 		}
+		_, hasID := a["id"]
+		_, hasRevision := a["revision"]
+		if hasID || hasRevision {
+			revision, ok := asInt(a["revision"])
+			if !ok || a["id"] != prefs.Base.ID || revision != prefs.Base.Revision {
+				return nil, errors.New("resume source changed, refresh before changing tailoring preferences")
+			}
+		}
 		prefs.Base.Mode = mode
 		prefs.Dismissed = mode == "pdf"
 		prefs.Consent = ""

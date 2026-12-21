@@ -82,7 +82,7 @@ describe("Resume-AI profile", () => {
     expect(fetchApi.mock.calls.some(([path]) => path === sourcePath)).toBe(false);
     await user.click(decision === "allow" ? confirm : screen.getByRole("button", { name: "Cancel linking" }));
     expect(fetchApi.mock.calls.filter(([path]) => path === sourcePath)).toEqual(decision === "allow"
-      ? [[sourcePath, { method: "POST", body: '{"action":"mode","mode":"auto"}' }]] : []);
+      ? [[sourcePath, { method: "POST", body: '{"action":"mode","mode":"auto","id":"draft","revision":4}' }]] : []);
   });
 
   it("requires a separate approval for the named PDF even with a connected account", async () => {

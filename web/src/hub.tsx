@@ -779,7 +779,7 @@ export function Onboarding({ me }: { me: SessionMe }) {
   async function refreshResumeAI() {
     if (me.role !== "admin") return null;
     const next = await resumeSource("status").catch(() => null);
-    setResumeAI(next?.enabled ? next : null);
+    if (next) setResumeAI(next.enabled ? next : null);
     return next;
   }
 

@@ -194,7 +194,7 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
         if (!fresh?.source || fresh.source.id !== status.source?.id || fresh.source.revision !== status.source.revision) {
           throw new Error("Check your current résumé and choose a tailoring preference again.");
         }
-        await resumeSource("mode", { mode: requestedMode });
+        await resumeSource("mode", { mode: requestedMode, id: fresh.source.id, revision: fresh.source.revision });
         await refresh();
       }
       if (allow && link?.action === "select" && next.status === "connected") await list();
@@ -241,7 +241,7 @@ export function ResumeAIProfile({ status, offer, filename, refresh, onPDFSaved }
         await start("tailor", mode);
         return;
       }
-      await resumeSource("mode", { mode });
+      await resumeSource("mode", { mode, id: status.source?.id, revision: status.source?.revision });
       await refresh();
     });
   }
