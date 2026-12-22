@@ -81,6 +81,7 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/ready", s.ready)
 	r.GET("/robots.txt", s.robotsTxt)
 	r.GET("/sitemap.xml", s.sitemapXML)
+	r.GET("/site.webmanifest", s.webManifest)
 	r.GET("/llms.txt", s.briefing("llms.txt"))
 	r.GET("/.well-known/llms.txt", s.briefing("llms.txt"))
 	r.GET("/agents.txt", s.briefing("agents.txt"))
@@ -246,8 +247,12 @@ func (s *Server) serveSPA(r *gin.Engine) {
 			c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
 			return
 		}
-		if !spaRoute(path) && filepath.Base(file) == "index.html" {
-			serveSPAFile(c, file, http.StatusNotFound)
+		if filepath.Base(file) == "index.html" {
+			status := http.StatusOK
+			if !spaRoute(path) {
+				status = http.StatusNotFound
+			}
+			serveIndexHTML(c, file, status)
 			return
 		}
 		c.File(file)
@@ -256,7 +261,7 @@ func (s *Server) serveSPA(r *gin.Engine) {
 
 func spaRoute(path string) bool {
 	switch path {
-	case "/", "/start", "/login", "/home", "/agents", "/board", "/onboarding", "/profile", "/loops":
+	case "/", "/start", "/login", "/signin", "/home", "/agents", "/board", "/onboarding", "/profile", "/loops":
 		return true
 	}
 	return strings.HasPrefix(path, "/admin") || strings.HasPrefix(path, "/assets/")
@@ -283,29 +288,48 @@ func spaFile(root, urlPath string) (string, bool) {
 	return index, true
 }
 
-func serveSPAFile(c *gin.Context, file string, status int) {
-	f, err := os.Open(file)
+func serveIndexHTML(c *gin.Context, file string, status int) {
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
 		return
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
-		return
+	html := string(raw)
+	robots := "index, follow"
+	if status != http.StatusOK || !publicIndexPath(c.Request.URL.Path) {
+		robots = "noindex, nofollow"
 	}
-	ctype := "application/octet-stream"
-	if strings.EqualFold(filepath.Ext(file), ".html") {
-		ctype = "text/html; charset=utf-8"
+	html = strings.Replace(html, `name="robots" content="index, follow"`, `name="robots" content="`+robots+`"`, 1)
+	c.Data(status, "text/html; charset=utf-8", []byte(html))
+}
+
+func publicIndexPath(path string) bool {
+	switch path {
+	case "/", "/login", "/signin", "/start":
+		return true
 	}
-	c.DataFromReader(status, info.Size(), ctype, f, nil)
+	return false
 }
 
 func (s *Server) robotsTxt(c *gin.Context) {
 	origin := strings.TrimRight(s.seoOrigin(c), "/")
-	body := "User-agent: *\nDisallow: /api/\nDisallow: /oauth/\nDisallow: /mcp\nSitemap: " + origin + "/sitemap.xml\n"
+	body := "User-agent: *\nAllow: /$\nAllow: /login\nAllow: /signin\nDisallow: /api/\nDisallow: /oauth/\nDisallow: /mcp\nDisallow: /home\nDisallow: /board\nDisallow: /agents\nDisallow: /onboarding\nDisallow: /profile\nDisallow: /admin\nDisallow: /loops\nSitemap: " + origin + "/sitemap.xml\n"
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(body))
+}
+
+func (s *Server) webManifest(c *gin.Context) {
+	root := strings.TrimSpace(s.Cfg.WebRoot)
+	if root == "" {
+		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+		return
+	}
+	file, ok := spaFile(root, "/site.webmanifest")
+	if !ok || filepath.Base(file) != "site.webmanifest" {
+		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+		return
+	}
+	c.Header("Content-Type", "application/manifest+json")
+	c.File(file)
 }
 
 func (s *Server) sitemapXML(c *gin.Context) {
@@ -314,6 +338,7 @@ func (s *Server) sitemapXML(c *gin.Context) {
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>` + origin + `/</loc></url>
   <url><loc>` + origin + `/login</loc></url>
+  <url><loc>` + origin + `/signin</loc></url>
 </urlset>
 `
 	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(body))

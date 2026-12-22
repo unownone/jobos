@@ -22,6 +22,7 @@ export default function App() {
       <Route path="/" element={<Navigate replace to="/home" />} />
       <Route path="/start" element={<Navigate to="/home" replace />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/signin" element={<Login />} />
       <Route path="/admin/signup" element={<AdminSignup />} />
       <Route path="/home" element={<Gate>{(me) => <Home me={me} />}</Gate>} />
       <Route path="/board" element={<Gate>{(me) => <Home me={me} board />}</Gate>} />

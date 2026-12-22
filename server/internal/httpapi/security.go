@@ -63,7 +63,7 @@ func (s *Server) contentSecurityPolicy(c *gin.Context, formSources ...string) st
 			extra += " https://firestore.googleapis.com"
 		}
 	}
-	return "default-src 'self'; base-uri 'self'; form-action " + formAction + "; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" + extra
+	return "default-src 'self'; base-uri 'self'; form-action " + formAction + "; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-dcPg0gKm4z1PUmNXt6Hbi321Xbj6XdOXf9ewnnAMBCU='" + extra
 }
 
 // cspFormSource is the origin Chrome must see in form-action before it will
