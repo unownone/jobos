@@ -85,6 +85,9 @@ describe("auth pending", () => {
     await user.type(await screen.findByLabelText(/username or email/i), "ada");
     await user.type(screen.getByLabelText(/^password$/i), "secret");
     expect(document.querySelector('img[src="/jobos.svg"]')?.closest("a")).toBeNull();
+    expect(screen.getByRole("link", { name: "Resume AI" })).toHaveAttribute("href", "https://resumes.ikr.one/");
+    expect(screen.getByRole("link", { name: "Prosume" })).toHaveAttribute("href", "https://resume.ikr.one/");
+    expect(screen.getByRole("link", { name: "Hire a Cat" })).toHaveAttribute("href", "https://hire-a-cat.com/");
     await user.click(screen.getByRole("button", { name: "Log in" }));
     expect(screen.getByRole("button", { name: "Logging in…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
@@ -167,6 +170,10 @@ it("offers Google first and links an existing account only after explicit consen
   </Routes></MemoryRouter>);
   const button = await screen.findByRole("button",{name:"Continue with Google"});
   expect(document.querySelector('img[src="/jobos.svg"]')?.closest("a")).toBeNull();
+  expect(screen.getByRole("link", { name: "ikr.one" })).toHaveAttribute("href", "https://ikr.one/");
+  expect(screen.getByRole("link", { name: "Resume AI" })).toHaveAttribute("href", "https://resumes.ikr.one/");
+  expect(screen.getByRole("link", { name: "Prosume" })).toHaveAttribute("href", "https://resume.ikr.one/");
+  expect(screen.getByRole("link", { name: "Hire a Cat" })).toHaveAttribute("href", "https://hire-a-cat.com/");
   await waitFor(() => expect(button).toBeEnabled());
   expect(screen.queryByLabelText("Password")).toBeNull();
   expect(screen.getByText("Connect an existing account")).toBeVisible();

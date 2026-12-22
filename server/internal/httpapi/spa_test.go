@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -159,6 +160,89 @@ func TestLoggedOutHTMLMetaAndPrivateNoIndex(t *testing.T) {
 	imgBody := readBody(img)
 	if img.StatusCode != http.StatusOK || imgBody != "png-bytes" {
 		t.Fatalf("og image %d %s", img.StatusCode, imgBody)
+	}
+}
+
+func TestPublicFaviconAndLoggedOutLinks(t *testing.T) {
+	web := filepath.Clean(filepath.Join("..", "..", "..", "web"))
+	index, err := os.ReadFile(filepath.Join(web, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	icon, err := os.ReadFile(filepath.Join(web, "public", "favicon.ico"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), index, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "favicon.ico"), icon, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := New(config.Config{WebRoot: dir, PublicURL: "https://jobs.ikr.one"}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+
+	login := getBody(t, ts.URL+"/login")
+	for _, want := range []string{
+		`<link rel="icon" href="/favicon.ico" sizes="any">`,
+		`href="/jobos.svg"`,
+		`href="/favicon-32.png"`,
+		`href="/icon-192.png"`,
+		`href="/apple-touch-icon.png"`,
+		`href="https://ikr.one/"`,
+		`href="https://github.com/unownone/jobos"`,
+		`href="https://ikr.one/projects/jobos/"`,
+		`href="https://resumes.ikr.one/"`,
+		`href="https://resume.ikr.one/"`,
+		`href="https://hire-a-cat.com/"`,
+	} {
+		if !strings.Contains(login, want) {
+			t.Fatalf("logged-out html missing %s in %s", want, login)
+		}
+	}
+	if strings.Contains(login, `rel="nofollow"`) || strings.Contains(login, `rel="noreferrer"`) {
+		t.Fatalf("logged-out html used nofollow %s", login)
+	}
+
+	res, err := http.Get(ts.URL + "/favicon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := readBody(res)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("favicon status %d", res.StatusCode)
+	}
+	ctype := res.Header.Get("Content-Type")
+	if !strings.Contains(ctype, "icon") {
+		t.Fatalf("favicon content-type %s", ctype)
+	}
+	raw := []byte(body)
+	if len(raw) < 6 || binary.LittleEndian.Uint16(raw[0:2]) != 0 || binary.LittleEndian.Uint16(raw[2:4]) != 1 {
+		t.Fatalf("favicon is not an ICO")
+	}
+	count := int(binary.LittleEndian.Uint16(raw[4:6]))
+	if count != 3 || len(raw) < 6+count*16 {
+		t.Fatalf("favicon image count %d", count)
+	}
+	got := map[int]bool{}
+	for i := 0; i < count; i++ {
+		off := 6 + i*16
+		w := int(raw[off])
+		h := int(raw[off+1])
+		if w == 0 {
+			w = 256
+		}
+		if h == 0 {
+			h = 256
+		}
+		got[w] = h == w
+	}
+	for _, size := range []int{16, 32, 48} {
+		if !got[size] {
+			t.Fatalf("favicon missing %dx%d", size, size)
+		}
 	}
 }
 

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { BuiltBy } from "./BuiltBy";
+import { BuiltBy, PublicSites } from "./BuiltBy";
 
 export function NotFound() {
   return (
@@ -11,6 +11,7 @@ export function NotFound() {
       <p><Link to="/home">Go to home</Link></p>
       <p><a href="https://ikr.one/projects/jobos/">ikr.one/projects/jobos</a></p>
       <BuiltBy />
+      <PublicSites />
     </main>
   );
 }

@@ -16,6 +16,12 @@ describe("unknown routes", () => {
     expect(screen.getByRole("link", { name: "ikr.one/projects/jobos" })).toHaveAttribute("href", "https://ikr.one/projects/jobos/");
     expect(screen.getByRole("link", { name: "ikr.one" })).toHaveAttribute("href", "https://ikr.one/");
     expect(screen.getByRole("link", { name: "GitHub" })).toHaveAttribute("href", "https://github.com/unownone/jobos");
+    expect(screen.getByRole("link", { name: "Resume AI" })).toHaveAttribute("href", "https://resumes.ikr.one/");
+    expect(screen.getByRole("link", { name: "Prosume" })).toHaveAttribute("href", "https://resume.ikr.one/");
+    expect(screen.getByRole("link", { name: "Hire a Cat" })).toHaveAttribute("href", "https://hire-a-cat.com/");
     expect(screen.getByText(/Made with love by/)).toBeInTheDocument();
+    for (const name of ["ikr.one", "GitHub", "Resume AI", "Prosume", "Hire a Cat"]) {
+      expect(screen.getByRole("link", { name })).not.toHaveAttribute("rel", "nofollow");
+    }
   });
 });
