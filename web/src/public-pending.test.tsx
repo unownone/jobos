@@ -21,7 +21,11 @@ describe("unknown routes", () => {
     expect(screen.getByRole("link", { name: "Hire a Cat" })).toHaveAttribute("href", "https://hire-a-cat.com/");
     expect(screen.getByText(/Made with love by/)).toBeInTheDocument();
     for (const name of ["ikr.one", "GitHub", "Resume AI", "Prosume", "Hire a Cat"]) {
-      expect(screen.getByRole("link", { name })).not.toHaveAttribute("rel", "nofollow");
+      const rel = (screen.getByRole("link", { name }).getAttribute("rel") ?? "")
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      expect(rel).not.toContain("nofollow");
     }
   });
 });
