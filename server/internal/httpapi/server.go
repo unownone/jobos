@@ -79,9 +79,9 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/health", s.health)
 	r.GET("/healthz", s.health)
 	r.GET("/ready", s.ready)
-	r.GET("/robots.txt", func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte("User-agent: *\nDisallow: /api/\nDisallow: /oauth/\nDisallow: /mcp\n"))
-	})
+	r.GET("/robots.txt", s.robotsTxt)
+	r.GET("/sitemap.xml", s.sitemapXML)
+	r.GET("/site.webmanifest", s.webManifest)
 	r.GET("/llms.txt", s.briefing("llms.txt"))
 	r.GET("/.well-known/llms.txt", s.briefing("llms.txt"))
 	r.GET("/agents.txt", s.briefing("agents.txt"))
@@ -247,9 +247,12 @@ func (s *Server) serveSPA(r *gin.Engine) {
 			c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
 			return
 		}
-		if !spaRoute(path) && filepath.Base(file) == "index.html" {
-			c.Status(http.StatusNotFound)
-			c.File(file)
+		if filepath.Base(file) == "index.html" {
+			status := http.StatusOK
+			if !spaRoute(path) {
+				status = http.StatusNotFound
+			}
+			serveIndexHTML(c, file, status)
 			return
 		}
 		c.File(file)
@@ -258,7 +261,7 @@ func (s *Server) serveSPA(r *gin.Engine) {
 
 func spaRoute(path string) bool {
 	switch path {
-	case "/", "/start", "/login", "/home", "/agents", "/board", "/onboarding", "/profile", "/loops":
+	case "/", "/start", "/login", "/signin", "/home", "/agents", "/board", "/onboarding", "/profile", "/loops":
 		return true
 	}
 	return strings.HasPrefix(path, "/admin") || strings.HasPrefix(path, "/assets/")
@@ -283,6 +286,72 @@ func spaFile(root, urlPath string) (string, bool) {
 		return "", false
 	}
 	return index, true
+}
+
+func serveIndexHTML(c *gin.Context, file string, status int) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+		return
+	}
+	html := string(raw)
+	robots := "index, follow"
+	if status != http.StatusOK || !publicIndexPath(c.Request.URL.Path) {
+		robots = "noindex, nofollow"
+	}
+	html = strings.Replace(html, `name="robots" content="index, follow"`, `name="robots" content="`+robots+`"`, 1)
+	c.Data(status, "text/html; charset=utf-8", []byte(html))
+}
+
+func publicIndexPath(path string) bool {
+	switch path {
+	case "/", "/login", "/signin", "/start":
+		return true
+	}
+	return false
+}
+
+func (s *Server) robotsTxt(c *gin.Context) {
+	origin := strings.TrimRight(s.seoOrigin(c), "/")
+	body := "User-agent: *\nAllow: /$\nAllow: /login\nAllow: /signin\nDisallow: /api/\nDisallow: /oauth/\nDisallow: /mcp\nDisallow: /home\nDisallow: /board\nDisallow: /agents\nDisallow: /onboarding\nDisallow: /profile\nDisallow: /admin\nDisallow: /loops\nSitemap: " + origin + "/sitemap.xml\n"
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(body))
+}
+
+func (s *Server) webManifest(c *gin.Context) {
+	root := strings.TrimSpace(s.Cfg.WebRoot)
+	if root == "" {
+		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+		return
+	}
+	file, ok := spaFile(root, "/site.webmanifest")
+	if !ok || filepath.Base(file) != "site.webmanifest" {
+		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+		return
+	}
+	c.Header("Content-Type", "application/manifest+json")
+	c.File(file)
+}
+
+func (s *Server) sitemapXML(c *gin.Context) {
+	origin := strings.TrimRight(s.seoOrigin(c), "/")
+	body := `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>` + origin + `/</loc></url>
+  <url><loc>` + origin + `/login</loc></url>
+  <url><loc>` + origin + `/signin</loc></url>
+</urlset>
+`
+	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(body))
+}
+
+// seoOrigin is the crawl origin for this Hub. jobs.ikr.one stays on that host
+// even when HUB_PUBLIC_URL points at the portfolio site.
+func (s *Server) seoOrigin(c *gin.Context) string {
+	host := strings.ToLower(strings.TrimSpace(c.Request.Host))
+	if host == "jobs.ikr.one" || strings.HasPrefix(host, "jobs.ikr.one:") {
+		return "https://jobs.ikr.one"
+	}
+	return strings.TrimRight(s.publicURL(c), "/")
 }
 
 func (s *Server) requireAuth(c *gin.Context) {

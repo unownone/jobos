@@ -9,6 +9,8 @@ const proxy = {
   "/ready": api,
   "/llms.txt": api,
   "/agents.txt": api,
+  "/robots.txt": api,
+  "/sitemap.xml": api,
   "/a2a": api,
   "/.well-known": api,
 };

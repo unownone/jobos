@@ -82,7 +82,7 @@ These are **not shipped**. Do not claim them.
 - **Review** — feedback on the candidate profile/resume and shortlisted jobs. Stub.
 - **Resume** — ATS-friendly tailoring from the truthful profile. Stub.
 
-[Learn about jobOS](https://ikr.one/jobos) or [open your workspace](https://jobs.ikr.one/). The Hub opens Home and asks you to sign in if needed.
+[Learn about jobOS](https://ikr.one/projects/jobos/) or [open your workspace](https://jobs.ikr.one/). The Hub opens Home and asks you to sign in if needed.
 
 Roles can be subdivided:
 
@@ -277,7 +277,7 @@ Then, in the agent:
 
 This repo is meant to be copied, then maintained. Keep process changes in `docs/`, keep skill instructions executable, keep live candidate data out of git.
 
-License: [MIT](LICENSE). Made by [unownone](https://github.com/unownone). Source: [github.com/unownone/jobos](https://github.com/unownone/jobos).
+License: [MIT](LICENSE). Made with love by [ikr.one](https://ikr.one/). Source: [GitHub](https://github.com/unownone/jobos).
 
 ### Resume review in Pro-sume
 

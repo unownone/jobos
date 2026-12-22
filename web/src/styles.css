@@ -155,12 +155,25 @@ nav a.nav-active {
   gap: 1rem;
   justify-items: stretch;
 }
+.site-foot {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.site-foot p { margin: 0; }
+.site-foot a { color: var(--primary); font-weight: 600; text-decoration: none; }
+.site-foot a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 0.18em; }
 .stage-narrow {
   max-width: 40rem;
   margin-inline: auto;
 }
 .who-line { margin: 0; color: var(--muted); font-size: 0.95rem; }
 .page-loading { max-width: 40rem; margin: 3rem auto; text-align: center; color: var(--muted); }
+.crawl-fallback { max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+.crawl-fallback h1 { font-family: var(--font-display); }
+.crawl-fallback a { color: var(--primary); font-weight: 600; }
 .grid { display: grid; gap: 0.75rem; }
 .card, .card-panel {
   background: var(--panel);

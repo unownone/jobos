@@ -1,4 +1,5 @@
 import { AppearanceMenu } from "./Appearance";
+import { BuiltBy } from "./BuiltBy";
 import { Label, Button, Input } from "@unownone/destiny";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -158,6 +159,8 @@ export function SignIn({config}: {config: GoogleConfig}) {
         </div>}
         {!welcome && <Button variant="ghost" className="signin-back" type="button" disabled={busy.any} onClick={() => move("welcome")}>Back to sign-in</Button>}
       </form>
+      <p className="signin-about">jobOS is a job harness for discovery, applications, and outreach.</p>
+      <BuiltBy className="signin-credit" />
     </section>
   </main>;
 }
