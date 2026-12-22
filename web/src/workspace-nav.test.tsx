@@ -19,6 +19,8 @@ it("keeps the primary destinations available when moving between workspaces", as
   const primary = within(screen.getByRole("navigation", { name: "Hub" }));
   expect(primary.getAllByRole("link").map((link) => link.textContent))
     .toEqual(["Home", "Humans", "Agents"]);
+  expect(screen.queryByRole("link", { name: "Resume AI" })).toBeNull();
+  expect(screen.getByRole("link", { name: "ikr.one" })).toHaveAttribute("href", "https://ikr.one/");
   expect(primary.getByRole("link", { name: "Humans" })).toHaveAttribute("aria-current", "true");
 
   const humans = within(screen.getByRole("navigation", { name: "Humans workspace" }));
@@ -41,4 +43,7 @@ it("shows the login link in the signed-out shell", () => {
   render(<MemoryRouter><Shell>Public content</Shell></MemoryRouter>);
   expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
   expect(screen.queryByRole("navigation", { name: "Hub" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Resume AI" })).toHaveAttribute("href", "https://resumes.ikr.one/");
+  expect(screen.getByRole("link", { name: "Prosume" })).toHaveAttribute("href", "https://resume.ikr.one/");
+  expect(screen.getByRole("link", { name: "Hire a Cat" })).toHaveAttribute("href", "https://hire-a-cat.com/");
 });

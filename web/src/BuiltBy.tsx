@@ -7,3 +7,15 @@ export function BuiltBy({ className }: { className?: string }) {
     </p>
   );
 }
+
+export function PublicSites({ className }: { className?: string }) {
+  return (
+    <p className={className}>
+      <a href="https://resumes.ikr.one/">Resume AI</a>
+      {" · "}
+      <a href="https://resume.ikr.one/">Prosume</a>
+      {" · "}
+      <a href="https://hire-a-cat.com/">Hire a Cat</a>
+    </p>
+  );
+}

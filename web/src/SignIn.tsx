@@ -1,5 +1,5 @@
 import { AppearanceMenu } from "./Appearance";
-import { BuiltBy } from "./BuiltBy";
+import { BuiltBy, PublicSites } from "./BuiltBy";
 import { Label, Button, Input } from "@unownone/destiny";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -161,6 +161,7 @@ export function SignIn({config}: {config: GoogleConfig}) {
       </form>
       <p className="signin-about">jobOS is a job harness for discovery, applications, and outreach.</p>
       <BuiltBy className="signin-credit" />
+      <PublicSites className="signin-credit" />
     </section>
   </main>;
 }
