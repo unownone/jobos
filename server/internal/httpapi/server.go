@@ -79,9 +79,8 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/health", s.health)
 	r.GET("/healthz", s.health)
 	r.GET("/ready", s.ready)
-	r.GET("/robots.txt", func(c *gin.Context) {
-		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte("User-agent: *\nDisallow: /api/\nDisallow: /oauth/\nDisallow: /mcp\n"))
-	})
+	r.GET("/robots.txt", s.robotsTxt)
+	r.GET("/sitemap.xml", s.sitemapXML)
 	r.GET("/llms.txt", s.briefing("llms.txt"))
 	r.GET("/.well-known/llms.txt", s.briefing("llms.txt"))
 	r.GET("/agents.txt", s.briefing("agents.txt"))
@@ -248,8 +247,7 @@ func (s *Server) serveSPA(r *gin.Engine) {
 			return
 		}
 		if !spaRoute(path) && filepath.Base(file) == "index.html" {
-			c.Status(http.StatusNotFound)
-			c.File(file)
+			serveSPAFile(c, file, http.StatusNotFound)
 			return
 		}
 		c.File(file)
@@ -283,6 +281,52 @@ func spaFile(root, urlPath string) (string, bool) {
 		return "", false
 	}
 	return index, true
+}
+
+func serveSPAFile(c *gin.Context, file string, status int) {
+	f, err := os.Open(file)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"detail": "not found"})
+		return
+	}
+	ctype := "application/octet-stream"
+	if strings.EqualFold(filepath.Ext(file), ".html") {
+		ctype = "text/html; charset=utf-8"
+	}
+	c.DataFromReader(status, info.Size(), ctype, f, nil)
+}
+
+func (s *Server) robotsTxt(c *gin.Context) {
+	origin := strings.TrimRight(s.seoOrigin(c), "/")
+	body := "User-agent: *\nDisallow: /api/\nDisallow: /oauth/\nDisallow: /mcp\nSitemap: " + origin + "/sitemap.xml\n"
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(body))
+}
+
+func (s *Server) sitemapXML(c *gin.Context) {
+	origin := strings.TrimRight(s.seoOrigin(c), "/")
+	body := `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>` + origin + `/</loc></url>
+  <url><loc>` + origin + `/login</loc></url>
+</urlset>
+`
+	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(body))
+}
+
+// seoOrigin is the crawl origin for this Hub. jobs.ikr.one stays on that host
+// even when HUB_PUBLIC_URL points at the portfolio site.
+func (s *Server) seoOrigin(c *gin.Context) string {
+	host := strings.ToLower(strings.TrimSpace(c.Request.Host))
+	if host == "jobs.ikr.one" || strings.HasPrefix(host, "jobs.ikr.one:") {
+		return "https://jobs.ikr.one"
+	}
+	return strings.TrimRight(s.publicURL(c), "/")
 }
 
 func (s *Server) requireAuth(c *gin.Context) {

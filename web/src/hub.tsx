@@ -3,6 +3,7 @@ import { ConnectionGuide } from "./ConnectionGuide";
 import { Workspace } from "./Focus";
 import { ExpiryAlerts } from "./ExpiryAlerts";
 import { SignIn } from "./SignIn";
+import { BuiltBy } from "./BuiltBy";
 import type { GoogleConfig } from "./google";
 import { openReview } from "./prosume";
 import { ResumeAIJob, ResumeAIProfile } from "./ResumeAI";
@@ -552,6 +553,9 @@ export function Shell({ me, narrow, wide, children }: { me?: SessionMe; narrow?:
       <div className={narrow ? "stage stage-narrow" : "stage"}>
         {children}
       </div>
+      <footer className="site-foot">
+        <BuiltBy />
+      </footer>
     </div>
   );
 }

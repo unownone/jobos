@@ -54,6 +54,62 @@ func TestSPAServesIndexAndLeavesAPI(t *testing.T) {
 	if !ok || !strings.HasPrefix(file, dir) {
 		t.Fatalf("escape %q %v", file, ok)
 	}
+
+	missing, err := http.Get(ts.URL + "/this-should-404-xyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingBody := readBody(missing)
+	if missing.StatusCode != http.StatusNotFound || !strings.Contains(missingBody, "find-jobs") {
+		t.Fatalf("unknown path %d %s", missing.StatusCode, missingBody)
+	}
+	login, err := http.Get(ts.URL + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readBody(login)
+	if login.StatusCode != http.StatusOK {
+		t.Fatalf("login status %d", login.StatusCode)
+	}
+}
+
+func TestSEORobotsAndSitemap(t *testing.T) {
+	srv := New(config.Config{PublicURL: "https://ikr.one"}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+
+	robots := getBody(t, ts.URL+"/robots.txt")
+	if !strings.Contains(robots, "Disallow: /api/") || !strings.Contains(robots, "Sitemap: https://ikr.one/sitemap.xml") {
+		t.Fatalf("robots %s", robots)
+	}
+	res, err := http.Get(ts.URL + "/sitemap.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sitemap := readBody(res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(res.Header.Get("Content-Type"), "xml") {
+		t.Fatalf("sitemap %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(sitemap, "<loc>https://ikr.one/</loc>") || !strings.Contains(sitemap, "<loc>https://ikr.one/login</loc>") {
+		t.Fatalf("sitemap %s", sitemap)
+	}
+	if strings.Contains(sitemap, "<html") {
+		t.Fatalf("sitemap served html %s", sitemap)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/robots.txt", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "jobs.ikr.one"
+	hosted, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostedBody := readBody(hosted)
+	if !strings.Contains(hostedBody, "Sitemap: https://jobs.ikr.one/sitemap.xml") {
+		t.Fatalf("hosted robots %s", hostedBody)
+	}
 }
 
 func getBody(t *testing.T, url string) string {
