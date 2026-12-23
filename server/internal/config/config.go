@@ -15,6 +15,8 @@ type Config struct {
 	RepoRoot    string
 	WebRoot     string
 	DatabaseURL string
+	// MigrateOnStart applies pending migrations before serving. Default false.
+	MigrateOnStart bool
 
 	RedisURL string
 
@@ -48,6 +50,7 @@ func Load() Config {
 		RepoRoot:            env("HUB_REPO_ROOT", "/opt/jobos"),
 		WebRoot:             webRoot(),
 		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		MigrateOnStart:      envOn("HUB_MIGRATE_ON_START"),
 		RedisURL:            strings.TrimSpace(os.Getenv("REDIS_URL")),
 		BlobDriver:          blobDriver(),
 		BlobRoot:            env("BLOB_ROOT", "/tmp/jobos-blobs"),

@@ -41,13 +41,13 @@ func printHelp() {
 	fmt.Fprintf(os.Stderr, `jobOS Hub
 
 Usage:
-  hub                 Start the HTTP API (does not migrate the database)
+  hub                 Start the HTTP API (migrates first only when HUB_MIGRATE_ON_START=true)
   hub migrate         Apply pending goose migrations, then exit
   hub migrate status  Print goose_db_version
   hub migrate down 1  Roll back one version (manual; baseline cannot go down)
   hub help            Show this help
 
-Migrations are manual. Run hub migrate against DATABASE_URL before deploying
+Migrations are manual unless HUB_MIGRATE_ON_START=true. Run hub migrate against DATABASE_URL before deploying
 a revision that needs new tables or indexes (Cloud Run Job, compose one-shot,
 or docker run --rm ... hub migrate).
 `)
@@ -157,6 +157,20 @@ func runServer() {
 	}
 	defer db.Close()
 
+	if cfg.MigrateOnStart {
+		if pg, ok := db.(*store.Postgres); ok {
+			if err := migrateOnStart(pg); err != nil {
+				log.Error("migrate on start failed", "error.message", err.Error())
+				os.Exit(1)
+			}
+			log.Info("migrate on start ok", "store", "postgres")
+			// Migrating may have used up the startup deadline.
+			cancel()
+			ctx, cancel = context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+		}
+	}
+
 	if checker, ok := db.(interface{ RequireSchema(context.Context) error }); ok {
 		if err := checker.RequireSchema(ctx); err != nil {
 			log.Error("store schema not ready", "error.message", err.Error())
@@ -244,6 +258,12 @@ func runServer() {
 		log.Warn("hub graceful shutdown incomplete", "error.message", err.Error())
 		_ = httpSrv.Close()
 	}
+}
+
+func migrateOnStart(pg *store.Postgres) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	return pg.Migrate(ctx)
 }
 
 func first(v, fallback string) string {

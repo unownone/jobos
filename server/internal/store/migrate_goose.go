@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 )
 
 // SQL migrations after 00002 live here. Go migrations 00001 and 00002 register
@@ -72,7 +73,12 @@ func (p *Postgres) withGoose(fn func(*goose.Provider) error) error {
 	if err != nil {
 		return fmt.Errorf("migrations embed: %w", err)
 	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys)
+	// An advisory lock keeps overlapping deploys from migrating at the same time.
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return fmt.Errorf("goose lock: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithSessionLocker(locker))
 	if err != nil {
 		return fmt.Errorf("goose: %w", err)
 	}
