@@ -73,7 +73,7 @@ func Open(ctx context.Context, databaseURL string) (Store, error) {
 }
 
 // Migrate applies schema + repair statements. Operators run this deliberately
-// (`hub migrate`); the API process does not migrate on boot.
+// (`hub migrate`); the API process migrates on boot only with HUB_MIGRATE_ON_START=true.
 func (p *Postgres) Migrate(ctx context.Context) error {
 	return p.migrate(ctx)
 }

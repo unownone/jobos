@@ -57,7 +57,7 @@ DATABASE_URL='postgres://…' bash scripts/hub_migrate.sh
 # hub migrate down 1
 ```
 
-The API process does not migrate on boot. Production rollback is the previous Cloud Run revision, not `migrate down`. New migrations stay backward compatible with the revision still serving.
+The API process does not migrate on boot unless `HUB_MIGRATE_ON_START=true`. LevelRail sets it, so each push to `main` migrates before the new version takes traffic; a failed migration leaves the previous version serving. Cloud Run keeps it unset and uses `jobos-migrate`. Production rollback is the previous Cloud Run revision, not `migrate down`. New migrations stay backward compatible with the revision still serving.
 
 ## Troubleshooting
 
