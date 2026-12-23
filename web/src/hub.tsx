@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeE
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api, peekCache } from "./api";
+import { captureJobStatusUpdated } from "./analytics/posthog";
 import {
   HINTS,
   LABELS,
@@ -1785,6 +1786,7 @@ export function Board({ me }: { me: SessionMe }) {
         setError("");
         const body = {status, rejection: by ? {by} : undefined};
         await api("/api/jobs/" + encodeURIComponent(job.id), {method:"PATCH", body: JSON.stringify(body)});
+        captureJobStatusUpdated(status);
         await load();
       } catch (err) { setError(errMessage(err)); }
     });

@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { sanitizeAnalyticsProperties, stripUrlQueryAndHash } from "./privacy";
+
+describe("analytics privacy", () => {
+  it("strips query strings and hashes from URLs", () => {
+    expect(stripUrlQueryAndHash("https://jobs.ikr.one/login?next=/home#token")).toBe("https://jobs.ikr.one/login");
+    expect(stripUrlQueryAndHash("/admin/signup?bootstrap=secret")).toBe("/admin/signup");
+  });
+
+  it("redacts email-shaped property values and keeps status enums", () => {
+    expect(
+      sanitizeAnalyticsProperties({
+        $current_url: "https://jobs.ikr.one/onboarding?email=ada@example.com",
+        status: "shortlisted",
+        contact: "ada@example.com",
+      }),
+    ).toEqual({
+      $current_url: "https://jobs.ikr.one/onboarding",
+      status: "shortlisted",
+      contact: "[redacted]",
+    });
+  });
+});

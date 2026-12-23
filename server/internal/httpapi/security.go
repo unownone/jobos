@@ -56,9 +56,10 @@ func (s *Server) contentSecurityPolicy(c *gin.Context, formSources ...string) st
 			formAction += " " + src
 		}
 	}
-	extra := ""
+	connect := "; connect-src 'self' https://*.i.posthog.com https://*.posthog.com"
+	extra := connect
 	if s.firebaseEnabled() {
-		extra = " https://apis.google.com; frame-src https://" + s.Cfg.FirebaseProjectID + ".firebaseapp.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com"
+		extra = " https://apis.google.com; frame-src https://" + s.Cfg.FirebaseProjectID + ".firebaseapp.com" + connect + " https://identitytoolkit.googleapis.com https://securetoken.googleapis.com"
 		if s.Cfg.FirestoreBoardSync {
 			extra += " https://firestore.googleapis.com"
 		}
