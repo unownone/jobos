@@ -20,6 +20,9 @@ substitutions:
   _DEPLOY_REGION: europe-west1
   _SERVICE_NAME: jobos-command
   _MIGRATE_JOB: jobos-migrate
+  _VITE_POSTHOG_KEY: ""
+  _VITE_POSTHOG_HOST: "https://eu.i.posthog.com"
+  _VITE_POSTHOG_SESSION_RECORDING: ""
 
 options:
   machineType: E2_HIGHCPU_8
@@ -35,6 +38,9 @@ steps:
     args:
       - --dockerfile=Dockerfile
       - --context=dir://.
+      - --build-arg=VITE_POSTHOG_KEY=${_VITE_POSTHOG_KEY}
+      - --build-arg=VITE_POSTHOG_HOST=${_VITE_POSTHOG_HOST}
+      - --build-arg=VITE_POSTHOG_SESSION_RECORDING=${_VITE_POSTHOG_SESSION_RECORDING}
       - --destination=${_AR_HOSTNAME}/${_AR_PROJECT_ID}/${_AR_REPOSITORY}/hub:${SHORT_SHA}
       - --destination=${_AR_HOSTNAME}/${_AR_PROJECT_ID}/${_AR_REPOSITORY}/hub:latest
       - --digest-file=/workspace/image-digest

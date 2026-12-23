@@ -23,8 +23,15 @@ func TestR2CORSCookiesAndHeaders(t *testing.T) {
 	if res.Header.Get("X-Content-Type-Options") != "nosniff" || res.Header.Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("headers %v", res.Header)
 	}
-	if !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
-		t.Fatalf("csp %s", res.Header.Get("Content-Security-Policy"))
+	csp := res.Header.Get("Content-Security-Policy")
+	if !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Fatalf("csp %s", csp)
+	}
+	if !strings.Contains(csp, "https://*.i.posthog.com") || !strings.Contains(csp, "https://*.posthog.com") {
+		t.Fatalf("csp missing PostHog hosts: %s", csp)
+	}
+	if !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "worker-src 'self' blob:") {
+		t.Fatalf("csp missing recorder allowances: %s", csp)
 	}
 	if !strings.Contains(body, `"ok":true`) || strings.Contains(body, "ready_for_agents") {
 		t.Fatalf("health %s", body)

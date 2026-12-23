@@ -56,14 +56,17 @@ func (s *Server) contentSecurityPolicy(c *gin.Context, formSources ...string) st
 			formAction += " " + src
 		}
 	}
-	extra := ""
+	posthog := " https://*.i.posthog.com https://*.posthog.com"
+	connect := "; connect-src 'self'" + posthog
+	extra := connect + "; worker-src 'self' blob:"
 	if s.firebaseEnabled() {
-		extra = " https://apis.google.com; frame-src https://" + s.Cfg.FirebaseProjectID + ".firebaseapp.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com"
+		extra = " https://apis.google.com" + posthog + "; frame-src https://" + s.Cfg.FirebaseProjectID + ".firebaseapp.com" + connect + " https://identitytoolkit.googleapis.com https://securetoken.googleapis.com"
 		if s.Cfg.FirestoreBoardSync {
 			extra += " https://firestore.googleapis.com"
 		}
+		extra += "; worker-src 'self' blob:"
 	}
-	return "default-src 'self'; base-uri 'self'; form-action " + formAction + "; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-dcPg0gKm4z1PUmNXt6Hbi321Xbj6XdOXf9ewnnAMBCU='" + extra
+	return "default-src 'self'; base-uri 'self'; form-action " + formAction + "; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-dcPg0gKm4z1PUmNXt6Hbi321Xbj6XdOXf9ewnnAMBCU='" + posthog + extra
 }
 
 // cspFormSource is the origin Chrome must see in form-action before it will

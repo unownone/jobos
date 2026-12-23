@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 !board/.env.example
+!web/.env.example
 *.local.json
 
 # Hunt board live DB (schema is in board/app/db.py)

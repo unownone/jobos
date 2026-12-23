@@ -56,6 +56,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_POSTHOG_KEY: "${VITE_POSTHOG_KEY:-}"
+        VITE_POSTHOG_HOST: "${VITE_POSTHOG_HOST:-}"
+        VITE_POSTHOG_SESSION_RECORDING: "${VITE_POSTHOG_SESSION_RECORDING:-}"
     environment:
       JOBOS_NONINTERACTIVE: "1"
       BOARD_HOST: "0.0.0.0"

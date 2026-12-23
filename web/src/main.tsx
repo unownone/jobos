@@ -7,6 +7,7 @@ import { Provider } from "react-redux";
 import { setupListeners } from "@reduxjs/toolkit/query";
 import { makeStore, workspaceApi } from "./store";
 import { onAuthTransition } from "./api";
+import { initPostHog } from "./analytics/posthog";
 import "./styles.css";
 
 const root = document.getElementById("root");
@@ -17,6 +18,7 @@ if (!root) {
 const store = makeStore();
 setupListeners(store.dispatch);
 onAuthTransition(() => store.dispatch(workspaceApi.util.resetApiState()));
+initPostHog();
 
 createRoot(root).render(
   <React.StrictMode>

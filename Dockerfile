@@ -13,6 +13,12 @@ COPY web/package.json web/package-lock.json ./
 COPY --from=destiny /destiny/vendor/ ./vendor/
 RUN for i in 1 2 3; do npm ci && break; [ "$i" -eq 3 ] && exit 1; sleep 5; done
 COPY web/ ./
+ARG VITE_POSTHOG_KEY=
+ARG VITE_POSTHOG_HOST=
+ARG VITE_POSTHOG_SESSION_RECORDING=
+ENV VITE_POSTHOG_KEY=$VITE_POSTHOG_KEY \
+    VITE_POSTHOG_HOST=$VITE_POSTHOG_HOST \
+    VITE_POSTHOG_SESSION_RECORDING=$VITE_POSTHOG_SESSION_RECORDING
 RUN npm run build
 
 FROM golang:1.22-bookworm AS build
