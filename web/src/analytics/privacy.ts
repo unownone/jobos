@@ -4,6 +4,9 @@ const URL_PROPERTY_KEYS = [
   "$initial_current_url",
   "$initial_referrer",
   "$pathname",
+  "$session_entry_url",
+  "$session_entry_referrer",
+  "$session_entry_pathname",
 ] as const;
 
 export function stripUrlQueryAndHash(value: unknown): unknown {

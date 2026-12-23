@@ -1,5 +1,5 @@
 import posthog from "posthog-js";
-import { getAnalyticsEnvironment, getSiteSection } from "./sections";
+import { getAnalyticsEnvironment, getSiteSection, isRedirectOnlyPath } from "./sections";
 import { sanitizeAnalyticsProperties } from "./privacy";
 
 export const DEFAULT_POSTHOG_HOST = "https://eu.i.posthog.com";
@@ -17,7 +17,7 @@ export function readPostHogConfig(env: PostHogEnv = import.meta.env): { key: str
   const key = String(env.VITE_POSTHOG_KEY ?? "").trim();
   if (!key) return null;
   const host = String(env.VITE_POSTHOG_HOST ?? "").trim() || DEFAULT_POSTHOG_HOST;
-  const sessionRecording = String(env.VITE_POSTHOG_SESSION_RECORDING ?? "").trim().toLowerCase() === "true";
+  const sessionRecording = env.VITE_POSTHOG_SESSION_RECORDING === "true";
   return { key, host, sessionRecording };
 }
 
@@ -39,6 +39,7 @@ export function initPostHog(env: PostHogEnv = import.meta.env): boolean {
     capture_pageleave: true,
     autocapture: true,
     disable_session_recording: !config.sessionRecording,
+    disable_capture_url_hashes: true,
     mask_all_text: true,
     mask_personal_data_properties: true,
     before_send: (event) => {
@@ -72,6 +73,7 @@ export function syncAnalyticsRoute(pathname: string, search = ""): void {
   if (!initialized) return;
   const site_section = getSiteSection(pathname);
   posthog.register({ site_section });
+  if (isRedirectOnlyPath(pathname)) return;
   const pageviewKey = `${pathname}${search}`;
   if (pageviewKey === lastPageviewKey) return;
   lastPageviewKey = pageviewKey;

@@ -1972,7 +1972,9 @@ export function Board({ me }: { me: SessionMe }) {
     }
     await busy.run("save", async () => {
       try {
+        const previousStatus = jobs.find((job) => job.id === jobId)?.status;
         const data = await api<{ job: JobRow }>(`/api/jobs/${jobId}`, { method: "PATCH", body: JSON.stringify(body) });
+        if (draft.status && draft.status !== previousStatus) captureJobStatusUpdated(draft.status);
         const rows = await load();
         if (!dialogStillShowing(jobId, session)) return;
         const fresh = rows.find((job) => job.id === data.job.id) || data.job;

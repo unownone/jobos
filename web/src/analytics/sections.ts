@@ -20,7 +20,13 @@ export function normalizePathname(pathname: string): string {
   if (withoutQuery.length > 1 && withoutQuery.endsWith("/")) {
     return withoutQuery.slice(0, -1);
   }
-  return withoutQuery.startsWith("/") ? withoutQuery : `/${withoutQuery}`;
+  const path = withoutQuery.startsWith("/") ? withoutQuery : `/${withoutQuery}`;
+  return path.toLowerCase();
+}
+
+export function isRedirectOnlyPath(pathname: string): boolean {
+  const path = normalizePathname(pathname);
+  return path === "/" || path === "/start" || path === "/loops";
 }
 
 export function getSiteSection(pathname: string): SiteSection {

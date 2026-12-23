@@ -59,4 +59,15 @@ describe("posthog analytics", () => {
     expect(capture).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledWith("$pageview", { site_section: "jobs" });
   });
+
+  it("enables recording only for the exact string true and skips redirect aliases", async () => {
+    const { initPostHog, readPostHogConfig, syncAnalyticsRoute } = await import("./posthog");
+    expect(readPostHogConfig({ VITE_POSTHOG_KEY: "phc_test", VITE_POSTHOG_SESSION_RECORDING: "TRUE" })?.sessionRecording).toBe(false);
+    expect(readPostHogConfig({ VITE_POSTHOG_KEY: "phc_test", VITE_POSTHOG_SESSION_RECORDING: "true" })?.sessionRecording).toBe(true);
+    expect(initPostHog({ VITE_POSTHOG_KEY: "phc_test" })).toBe(true);
+    syncAnalyticsRoute("/");
+    syncAnalyticsRoute("/home");
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledWith("$pageview", { site_section: "dashboard" });
+  });
 });

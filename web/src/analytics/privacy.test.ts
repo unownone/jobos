@@ -11,11 +11,13 @@ describe("analytics privacy", () => {
     expect(
       sanitizeAnalyticsProperties({
         $current_url: "https://jobs.ikr.one/onboarding?email=ada@example.com",
+        $session_entry_url: "https://jobs.ikr.one/board?pipeline#tab",
         status: "shortlisted",
         contact: "ada@example.com",
       }),
     ).toEqual({
       $current_url: "https://jobs.ikr.one/onboarding",
+      $session_entry_url: "https://jobs.ikr.one/board",
       status: "shortlisted",
       contact: "[redacted]",
     });

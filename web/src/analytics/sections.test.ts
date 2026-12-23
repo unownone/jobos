@@ -30,6 +30,12 @@ describe("getSiteSection", () => {
     }
   });
 
+  it("matches React Router case-insensitive paths", () => {
+    expect(getSiteSection("/BOARD")).toBe("jobs");
+    expect(getSiteSection("/ADMIN/LOOPS")).toBe("loops");
+    expect(getSiteSection("/Login")).toBe("auth");
+  });
+
   it("ignores query strings and hashes", () => {
     expect(getSiteSection("/board?pipeline")).toBe("jobs");
     expect(getSiteSection("/login?next=/home")).toBe("auth");
