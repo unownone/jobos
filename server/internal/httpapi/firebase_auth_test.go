@@ -124,14 +124,37 @@ func TestFirebaseCreateAndLogin(t *testing.T) {
 	if status != http.StatusUnauthorized {
 		t.Fatalf("invalid token status %d", status)
 	}
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
 	for _, tc := range []struct {
 		action string
 		status int
 	}{{"create", 200}, {"login", 200}, {"create", 409}} {
-		status, result := firebasePost(t, &http.Client{}, ts.URL, `{"idToken":"ok","action":"`+tc.action+`","username":"user"}`)
+		status, result := firebasePost(t, client, ts.URL, `{"idToken":"ok","action":"`+tc.action+`","username":"user"}`)
 		if status != tc.status {
 			t.Fatalf("%s %d %s", tc.action, status, result)
 		}
+	}
+	me, err := client.Get(ts.URL + "/api/auth/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer me.Body.Close()
+	body := readBody(me)
+	if me.StatusCode != http.StatusOK || !strings.Contains(body, `"firebaseUid":"uid"`) || strings.Contains(body, "demo-project:uid") {
+		t.Fatalf("session firebase uid %d %s", me.StatusCode, body)
+	}
+}
+
+func TestRawFirebaseUIDStripsProjectPrefix(t *testing.T) {
+	if got := rawFirebaseUID("jobos-509314:abc", "jobos-509314"); got != "abc" {
+		t.Fatalf("prefixed uid %q", got)
+	}
+	if got := rawFirebaseUID("abc", "jobos-509314"); got != "abc" {
+		t.Fatalf("raw uid %q", got)
+	}
+	if got := rawFirebaseUID("  ", "jobos-509314"); got != "" {
+		t.Fatalf("empty uid %q", got)
 	}
 }
 

@@ -12,6 +12,21 @@ import (
 
 var projectName = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,62}$")
 
+// rawFirebaseUID strips the stored "<projectId>:" prefix used by jobOS auth.
+// Analytics must identify people by the raw Firebase UID shared with Resume AI.
+func rawFirebaseUID(stored, projectID string) string {
+	stored = strings.TrimSpace(stored)
+	if stored == "" {
+		return ""
+	}
+	if projectID != "" {
+		if uid, ok := strings.CutPrefix(stored, projectID+":"); ok {
+			return strings.TrimSpace(uid)
+		}
+	}
+	return stored
+}
+
 // Partial configuration fails closed, never falling back to password access.
 func (s *Server) firebaseConfigured() bool {
 	return s.Cfg.FirebaseProjectID != "" || s.Cfg.FirebaseAPIKey != ""

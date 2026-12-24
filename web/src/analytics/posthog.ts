@@ -12,6 +12,7 @@ export type PostHogEnv = {
 
 let initialized = false;
 let lastPageviewKey = "";
+let identifiedUid = "";
 
 export function readPostHogConfig(env: PostHogEnv = import.meta.env): { key: string; host: string; sessionRecording: boolean } | null {
   const key = String(env.VITE_POSTHOG_KEY ?? "").trim();
@@ -91,7 +92,36 @@ export function captureJobStatusUpdated(status: string): void {
   captureAnalyticsEvent("job_status_updated", { status: clean });
 }
 
+const PROJECT_PREFIX = /^[a-z0-9][a-z0-9-]{0,62}:/;
+
+/** Return the raw Firebase UID, stripping a stored `<projectId>:` prefix. */
+export function rawFirebaseUid(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (PROJECT_PREFIX.test(trimmed)) return trimmed.replace(PROJECT_PREFIX, "");
+  return trimmed;
+}
+
+export function identifyUser(uid: string): void {
+  if (!initialized) return;
+  const raw = rawFirebaseUid(uid);
+  if (!raw) return;
+  if (identifiedUid === raw) return;
+  identifiedUid = raw;
+  // Resume AI identifies with the raw Firebase UID only. jobOS redacts emails
+  // from analytics properties, so person traits stay off this call.
+  posthog.identify(raw);
+}
+
+export function resetUser(): void {
+  if (!initialized) return;
+  identifiedUid = "";
+  posthog.reset();
+  registerBaseProperties();
+}
+
 export function resetPostHogForTests(): void {
   initialized = false;
   lastPageviewKey = "";
+  identifiedUid = "";
 }

@@ -111,6 +111,16 @@ func (m *Memory) FirebaseLinked(ctx context.Context, userID string) (bool, error
 	}
 	return false, nil
 }
+func (m *Memory) FirebaseUID(ctx context.Context, userID string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for uid, id := range m.firebase {
+		if id == userID {
+			return uid, nil
+		}
+	}
+	return "", ErrNotFound
+}
 func (m *Memory) LinkFirebase(ctx context.Context, userID, uid, email string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

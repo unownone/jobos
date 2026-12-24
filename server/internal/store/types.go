@@ -378,6 +378,7 @@ type Store interface {
 	CreateAccount(ctx context.Context, a Account, admin User) error
 	FirebaseUser(ctx context.Context, uid string) (Account, User, error)
 	FirebaseLinked(ctx context.Context, userID string) (bool, error)
+	FirebaseUID(ctx context.Context, userID string) (string, error)
 	LinkFirebase(ctx context.Context, userID, uid, email string) error
 	CreateFirebaseAccount(ctx context.Context, a Account, u User, uid string, openSignup bool) error
 	AccountByUsername(ctx context.Context, username string) (Account, User, error)
