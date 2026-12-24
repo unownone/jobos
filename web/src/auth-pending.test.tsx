@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { AdminSignup, Gate, Home, Login } from "./hub";
 import { useSession } from "./session";
+import { identifyUser, resetUser } from "./analytics/posthog";
 import { deferred } from "./test-deferred";
 
 vi.mock("./api", () => ({
@@ -26,13 +27,23 @@ vi.mock("./session", () => ({
   useSession: vi.fn(),
 }));
 
+vi.mock("./analytics/posthog", () => ({
+  captureJobStatusUpdated: vi.fn(),
+  identifyUser: vi.fn(),
+  resetUser: vi.fn(),
+}));
+
 const fetchApi = vi.mocked(api);
 const session = vi.mocked(useSession);
+const identify = vi.mocked(identifyUser);
+const reset = vi.mocked(resetUser);
 
 describe("auth pending", () => {
   beforeEach(() => {
     fetchApi.mockReset();
     session.mockReset();
+    identify.mockReset();
+    reset.mockReset();
   });
 
   it("scaffolds the gate while the session loads", () => {
@@ -45,6 +56,17 @@ describe("auth pending", () => {
     expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
     expect(screen.getByText("Checking session…")).toHaveClass("sr-only");
     expect(screen.queryByText("secret board")).toBeNull();
+  });
+
+  it("identifies a signed-in session with the raw Firebase UID", async () => {
+    session.mockReturnValue({ status: "in", me: { actor: "ada", firebaseUid: "jobos-509314:firebase-uid" } });
+    render(
+      <MemoryRouter>
+        <Gate>{() => <p>secret board</p>}</Gate>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("secret board")).toBeVisible();
+    await waitFor(() => expect(identify).toHaveBeenCalledWith("jobos-509314:firebase-uid"));
   });
 
   it("grays sign out until the request settles, then returns the idle label", async () => {
@@ -71,6 +93,7 @@ describe("auth pending", () => {
     expect(pending).toHaveClass("is-pending");
     gate.resolve({});
     await waitFor(() => expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeEnabled());
+    expect(reset).toHaveBeenCalledTimes(1);
   });
 
   it("grays both auth buttons while login is in flight and clears them on failure", async () => {

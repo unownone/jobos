@@ -479,6 +479,14 @@ func (p *Postgres) FirebaseLinked(ctx context.Context, userID string) (bool, err
 	err := p.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM firebase_identities WHERE user_id=$1)`, userID).Scan(&yes)
 	return yes, err
 }
+func (p *Postgres) FirebaseUID(ctx context.Context, userID string) (string, error) {
+	var uid string
+	err := p.pool.QueryRow(ctx, "SELECT uid FROM firebase_identities WHERE user_id=$1", userID).Scan(&uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return uid, err
+}
 func (p *Postgres) LinkFirebase(ctx context.Context, userID, uid, email string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -2319,9 +2327,7 @@ func (p *Postgres) ListOAuthAgents(ctx context.Context) ([]OAuthAgent, error) {
 
 // BoardSignalUID is used only for the signed-in dashboard's own subscription.
 func (p *Postgres) BoardSignalUID(ctx context.Context, userID string) (string, error) {
-	var uid string
-	err := p.pool.QueryRow(ctx, "SELECT uid FROM firebase_identities WHERE user_id=$1", userID).Scan(&uid)
-	return uid, err
+	return p.FirebaseUID(ctx, userID)
 }
 
 func (p *Postgres) BoardRevision(ctx context.Context, accountID string) (int64, error) {

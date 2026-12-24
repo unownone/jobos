@@ -1066,10 +1066,13 @@ func (s *Server) me(c *gin.Context) {
 	if p.UserID != "" {
 		if u, err := s.DB.User(c.Request.Context(), p.UserID); err == nil {
 			out["user"] = publicUser(u)
-			if pg, ok := s.DB.(*store.Postgres); ok && s.firebaseEnabled() && s.Cfg.FirestoreBoardSync && p.SessionID != "" {
-				if key, err := pg.BoardSignalUID(c.Request.Context(), p.UserID); err == nil {
-					if uid, match := strings.CutPrefix(key, s.Cfg.FirebaseProjectID+":"); match {
-						out["boardSignal"] = gin.H{"uid": uid, "projectId": s.Cfg.FirebaseProjectID, "authDomain": s.Cfg.FirebaseProjectID + ".firebaseapp.com", "apiKey": s.Cfg.FirebaseAPIKey}
+			if s.firebaseEnabled() {
+				if key, err := s.DB.FirebaseUID(c.Request.Context(), p.UserID); err == nil {
+					if uid := rawFirebaseUID(key, s.Cfg.FirebaseProjectID); uid != "" {
+						out["firebaseUid"] = uid
+						if _, ok := s.DB.(*store.Postgres); ok && s.Cfg.FirestoreBoardSync && p.SessionID != "" {
+							out["boardSignal"] = gin.H{"uid": uid, "projectId": s.Cfg.FirebaseProjectID, "authDomain": s.Cfg.FirebaseProjectID + ".firebaseapp.com", "apiKey": s.Cfg.FirebaseAPIKey}
+						}
 					}
 				}
 			}

@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeE
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api, peekCache } from "./api";
-import { captureJobStatusUpdated } from "./analytics/posthog";
+import { captureJobStatusUpdated, identifyUser, resetUser } from "./analytics/posthog";
 import {
   HINTS,
   LABELS,
@@ -378,6 +378,10 @@ function isCandidateRequired(err: unknown): boolean {
 export function Gate({ children }: { children: (me: SessionMe) => ReactNode }) {
   const session = useSession();
   const location = useLocation();
+  const firebaseUid = session.status === "in" ? session.me.firebaseUid : undefined;
+  useEffect(() => {
+    if (firebaseUid) identifyUser(firebaseUid);
+  }, [firebaseUid]);
   if (session.status === "loading") {
     return (
       <div className="page-loading">
@@ -403,6 +407,7 @@ function Logout() {
         // A missing session still leaves the login page.
       }
       await closeBoardAuth();
+      resetUser();
       navigate("/login");
     });
   }

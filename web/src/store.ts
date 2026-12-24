@@ -17,9 +17,9 @@ export const workspaceApi = createApi({
       async queryFn(_, { signal }) {
         try {
           // Keep CSRF tokens and unrelated server fields out of Redux.
-          const { user, actor, role, kind, boardSignal, account_id, user_id } =
+          const { user, actor, role, kind, boardSignal, account_id, user_id, firebaseUid } =
             await api<SessionMe>("/api/auth/me", { signal, cache: "no-store" });
-          return { data: { user, actor, role, kind, boardSignal, account_id, user_id } };
+          return { data: { user, actor, role, kind, boardSignal, account_id, user_id, firebaseUid } };
         } catch (error) {
           if (error instanceof ApiError && error.status === 401) return { data: null };
           return { error: "Could not check the session" };

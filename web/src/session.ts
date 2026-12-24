@@ -16,6 +16,7 @@ export type SessionMe = {
   role?: string;
   kind?: string;
   user?: SessionUser;
+  firebaseUid?: string;
 };
 
 export type SessionState =

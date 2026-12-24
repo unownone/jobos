@@ -21,6 +21,12 @@ func TestMemoryFirebaseIdentity(t *testing.T) {
 	if linked, err := db.FirebaseLinked(ctx, "u"); err != nil || !linked {
 		t.Fatalf("linked=%v err=%v", linked, err)
 	}
+	if uid, err := db.FirebaseUID(ctx, "u"); err != nil || uid != "uid" {
+		t.Fatalf("firebase uid=%q err=%v", uid, err)
+	}
+	if _, err := db.FirebaseUID(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing firebase uid err=%v", err)
+	}
 	if err := db.CreateFirebaseAccount(ctx, Account{ID: "b"}, User{ID: "v", AccountID: "b", Email: "VERIFIED@example.com"}, "other", true); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate email err=%v", err)
 	}
