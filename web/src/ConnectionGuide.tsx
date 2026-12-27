@@ -132,6 +132,12 @@ export function ConnectionGuide({
         <p className="muted">
           When prompted, sign in to jobOS and approve access.
         </p>
+        <p>
+          <a href="https://ikr.one/skills/jobos/" target="_blank" rel="noreferrer">
+            Explore jobOS skills and setup
+          </a>{" "}
+          for finding roles, preparing applications and following up.
+        </p>
       </Card>
       <Card
         className="connection-guide"
