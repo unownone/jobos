@@ -298,17 +298,16 @@ func serveIndexHTML(c *gin.Context, file string, status int) {
 	robots := "index, follow"
 	if status != http.StatusOK || !publicIndexPath(c.Request.URL.Path) {
 		robots = "noindex, nofollow"
+		c.Header("X-Robots-Tag", robots)
 	}
 	html = strings.Replace(html, `name="robots" content="index, follow"`, `name="robots" content="`+robots+`"`, 1)
 	c.Data(status, "text/html; charset=utf-8", []byte(html))
 }
 
 func publicIndexPath(path string) bool {
-	switch path {
-	case "/", "/login", "/signin", "/start":
-		return true
-	}
-	return false
+	// The login and start aliases serve the same document as the public
+	// homepage. They stay reachable but are not independent search results.
+	return path == "/"
 }
 
 func (s *Server) robotsTxt(c *gin.Context) {
@@ -337,8 +336,6 @@ func (s *Server) sitemapXML(c *gin.Context) {
 	body := `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>` + origin + `/</loc></url>
-  <url><loc>` + origin + `/login</loc></url>
-  <url><loc>` + origin + `/signin</loc></url>
 </urlset>
 `
 	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(body))

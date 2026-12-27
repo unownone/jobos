@@ -13,7 +13,7 @@ describe("unknown routes", () => {
     show(<NotFound />);
     expect(screen.getByRole("heading", { name: "That page is not here." })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to home" })).toHaveAttribute("href", "/home");
-    expect(screen.getByRole("link", { name: "ikr.one/projects/jobos" })).toHaveAttribute("href", "https://ikr.one/projects/jobos/");
+    expect(screen.getByRole("link", { name: "ikr.one/jobos" })).toHaveAttribute("href", "https://ikr.one/jobos/");
     expect(screen.getByRole("link", { name: "ikr.one" })).toHaveAttribute("href", "https://ikr.one/");
     expect(screen.getByRole("link", { name: "GitHub" })).toHaveAttribute("href", "https://github.com/unownone/jobos");
     expect(screen.getByRole("link", { name: "Resume AI" })).toHaveAttribute("href", "https://resumes.ikr.one/");
