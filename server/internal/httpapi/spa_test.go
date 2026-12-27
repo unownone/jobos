@@ -138,6 +138,30 @@ func TestSEORobotsAndSitemap(t *testing.T) {
 	assertHomepageSitemap(readBody(hosted), "https://jobs.ikr.one/")
 }
 
+func TestCrawlerDiscoveryHEADMatchesGET(t *testing.T) {
+	repo := filepath.Clean(filepath.Join("..", "..", ".."))
+	srv := New(config.Config{RepoRoot: repo, PublicURL: "https://jobs.ikr.one"}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+
+	for _, path := range []string{"/robots.txt", "/sitemap.xml", "/llms.txt", "/.well-known/llms.txt", "/agents.txt", "/.well-known/agents.txt"} {
+		get, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		getBody := readBody(get)
+		head, err := http.Head(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		headBody := readBody(head)
+		if get.StatusCode != http.StatusOK || head.StatusCode != get.StatusCode ||
+			head.Header.Get("Content-Type") != get.Header.Get("Content-Type") || getBody == "" || headBody != "" {
+			t.Fatalf("inconsistent GET/HEAD for %s: GET %d HEAD %d", path, get.StatusCode, head.StatusCode)
+		}
+	}
+}
+
 func TestLLMSBriefingPublicResources(t *testing.T) {
 	repo := filepath.Clean(filepath.Join("..", "..", ".."))
 	srv := New(config.Config{RepoRoot: repo, PublicURL: "https://jobs.ikr.one"}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
