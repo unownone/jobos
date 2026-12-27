@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/binary"
+	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -91,12 +92,20 @@ func TestSEORobotsAndSitemap(t *testing.T) {
 	if res.StatusCode != http.StatusOK || !strings.Contains(res.Header.Get("Content-Type"), "xml") {
 		t.Fatalf("sitemap %d %s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
-	if !strings.Contains(sitemap, "<loc>https://ikr.one/</loc>") || !strings.Contains(sitemap, "<loc>https://ikr.one/login</loc>") || !strings.Contains(sitemap, "<loc>https://ikr.one/signin</loc>") {
-		t.Fatalf("sitemap %s", sitemap)
+	assertHomepageSitemap := func(body, want string) {
+		t.Helper()
+		var urls struct {
+			XMLName xml.Name `xml:"urlset"`
+			Locs    []string `xml:"url>loc"`
+		}
+		if err := xml.Unmarshal([]byte(body), &urls); err != nil {
+			t.Fatalf("invalid sitemap XML: %v", err)
+		}
+		if urls.XMLName.Space != "http://www.sitemaps.org/schemas/sitemap/0.9" || len(urls.Locs) != 1 || urls.Locs[0] != want {
+			t.Fatalf("sitemap should contain only canonical homepage %s: %s", want, body)
+		}
 	}
-	if strings.Contains(sitemap, "/home") || strings.Contains(sitemap, "/board") || strings.Contains(sitemap, "<html") {
-		t.Fatalf("sitemap leaked private pages %s", sitemap)
-	}
+	assertHomepageSitemap(sitemap, "https://ikr.one/")
 
 	req, err := http.NewRequest(http.MethodGet, ts.URL+"/robots.txt", nil)
 	if err != nil {
@@ -110,6 +119,74 @@ func TestSEORobotsAndSitemap(t *testing.T) {
 	hostedBody := readBody(hosted)
 	if !strings.Contains(hostedBody, "Sitemap: https://jobs.ikr.one/sitemap.xml") {
 		t.Fatalf("hosted robots %s", hostedBody)
+	}
+	// Keep auth aliases crawlable so bots can see their noindex directives.
+	for _, want := range []string{"Allow: /login", "Allow: /signin", "Disallow: /oauth/", "Disallow: /mcp", "Disallow: /board", "Disallow: /admin"} {
+		if !strings.Contains(hostedBody, want) {
+			t.Fatalf("hosted robots missing %s", want)
+		}
+	}
+	req, err = http.NewRequest(http.MethodGet, ts.URL+"/sitemap.xml", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "jobs.ikr.one"
+	hosted, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHomepageSitemap(readBody(hosted), "https://jobs.ikr.one/")
+}
+
+func TestCrawlerDiscoveryHEADMatchesGET(t *testing.T) {
+	repo := filepath.Clean(filepath.Join("..", "..", ".."))
+	srv := New(config.Config{RepoRoot: repo, PublicURL: "https://jobs.ikr.one"}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+
+	for _, path := range []string{"/robots.txt", "/sitemap.xml", "/llms.txt", "/.well-known/llms.txt", "/agents.txt", "/.well-known/agents.txt"} {
+		get, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		getBody := readBody(get)
+		head, err := http.Head(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		headBody := readBody(head)
+		if get.StatusCode != http.StatusOK || head.StatusCode != get.StatusCode ||
+			head.Header.Get("Content-Type") != get.Header.Get("Content-Type") || getBody == "" || headBody != "" {
+			t.Fatalf("inconsistent GET/HEAD for %s: GET %d HEAD %d", path, get.StatusCode, head.StatusCode)
+		}
+	}
+}
+
+func TestLLMSBriefingPublicResources(t *testing.T) {
+	repo := filepath.Clean(filepath.Join("..", "..", ".."))
+	srv := New(config.Config{RepoRoot: repo, PublicURL: "https://jobs.ikr.one"}, store.NewMemory(), blob.NewMemory(), cache.NewMemory(), realtime.New())
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+
+	var previous string
+	for _, path := range []string{"/llms.txt", "/.well-known/llms.txt"} {
+		res, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(res)
+		if res.StatusCode != http.StatusOK || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/plain") {
+			t.Fatalf("briefing %s: %d %s", path, res.StatusCode, res.Header.Get("Content-Type"))
+		}
+		for _, want := range []string{"# jobOS", "## Resources", "[jobOS](https://jobs.ikr.one/)", "[About jobOS](https://ikr.one/jobos/)", "https://jobs.ikr.one/agents.txt", "https://jobs.ikr.one/mcp"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("briefing %s missing %s", path, want)
+			}
+		}
+		if strings.Contains(body, "{{HUB_URL}}") || (previous != "" && body != previous) {
+			t.Fatalf("briefing %s has unresolved origin or differs from the alias", path)
+		}
+		previous = body
 	}
 }
 
@@ -132,14 +209,20 @@ func TestLoggedOutHTMLMetaAndPrivateNoIndex(t *testing.T) {
 	ts := httptest.NewServer(srv.Router())
 	defer ts.Close()
 
-	login := getBody(t, ts.URL+"/login")
 	root := getBody(t, ts.URL+"/")
-	signin := getBody(t, ts.URL+"/signin")
-	if login != root || signin != root {
-		t.Fatalf("public html mismatch")
+	if !strings.Contains(root, `content="index, follow"`) || !strings.Contains(root, "<h1>jobOS</h1>") || !strings.Contains(root, "https://jobs.ikr.one/og.png") {
+		t.Fatalf("public homepage html %s", root)
 	}
-	if !strings.Contains(login, `content="index, follow"`) || !strings.Contains(login, "<h1>jobOS</h1>") || !strings.Contains(login, "https://jobs.ikr.one/og.png") {
-		t.Fatalf("login html %s", login)
+	for _, path := range []string{"/login", "/signin", "/start"} {
+		res, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(res)
+		if res.StatusCode != http.StatusOK || res.Header.Get("X-Robots-Tag") != "noindex, nofollow" ||
+			body != strings.Replace(root, `content="index, follow"`, `content="noindex, nofollow"`, 1) {
+			t.Fatalf("auth alias %s must remain reachable with noindex: %d %s", path, res.StatusCode, body)
+		}
 	}
 	home := getBody(t, ts.URL+"/home")
 	if !strings.Contains(home, `content="noindex, nofollow"`) {
@@ -193,7 +276,7 @@ func TestPublicFaviconAndLoggedOutLinks(t *testing.T) {
 		`href="/apple-touch-icon.png"`,
 		`href="https://ikr.one/"`,
 		`href="https://github.com/unownone/jobos"`,
-		`href="https://ikr.one/projects/jobos/"`,
+		`href="https://ikr.one/jobos/"`,
 		`href="https://resumes.ikr.one/"`,
 		`href="https://resume.ikr.one/"`,
 		`href="https://hire-a-cat.com/"`,

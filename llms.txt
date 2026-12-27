@@ -1,5 +1,7 @@
 # jobOS
 
+> Coordinate job discovery, applications, and outreach through a single hub with AI agents and MCP.
+
 jobOS is a job harness — the only harness you need to find a job.
 It can be distributed among multiple agents for an efficient loop and better recon.
 
@@ -7,6 +9,14 @@ This file is text/plain. Do not scrape HTML. Curl it.
 
 Hub origin: {{HUB_URL}}
 Repo: https://github.com/unownone/jobos
+
+## Resources
+
+- [jobOS]({{HUB_URL}}/): Open the hub (sign-in is required for the private workspace).
+- [About jobOS](https://ikr.one/jobos/): Public product overview.
+- [Source repository](https://github.com/unownone/jobos): Installation and implementation.
+- [Agent playbook]({{HUB_URL}}/agents.txt): Operational roles and workflow guidance.
+- [MCP endpoint]({{HUB_URL}}/mcp): Protocol endpoint; use an authorized MCP client rather than a browser.
 
 ## Preferred path
 

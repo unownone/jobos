@@ -80,12 +80,18 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/healthz", s.health)
 	r.GET("/ready", s.ready)
 	r.GET("/robots.txt", s.robotsTxt)
+	r.HEAD("/robots.txt", s.robotsTxt)
 	r.GET("/sitemap.xml", s.sitemapXML)
+	r.HEAD("/sitemap.xml", s.sitemapXML)
 	r.GET("/site.webmanifest", s.webManifest)
 	r.GET("/llms.txt", s.briefing("llms.txt"))
+	r.HEAD("/llms.txt", s.briefing("llms.txt"))
 	r.GET("/.well-known/llms.txt", s.briefing("llms.txt"))
+	r.HEAD("/.well-known/llms.txt", s.briefing("llms.txt"))
 	r.GET("/agents.txt", s.briefing("agents.txt"))
+	r.HEAD("/agents.txt", s.briefing("agents.txt"))
 	r.GET("/.well-known/agents.txt", s.briefing("agents.txt"))
+	r.HEAD("/.well-known/agents.txt", s.briefing("agents.txt"))
 	r.GET("/.well-known/agent-card.json", s.agentCard(""))
 	r.GET("/.well-known/agent.json", s.agentCard(""))
 	r.GET("/a2a/agent-card.json", s.agentCard(""))
@@ -298,17 +304,16 @@ func serveIndexHTML(c *gin.Context, file string, status int) {
 	robots := "index, follow"
 	if status != http.StatusOK || !publicIndexPath(c.Request.URL.Path) {
 		robots = "noindex, nofollow"
+		c.Header("X-Robots-Tag", robots)
 	}
 	html = strings.Replace(html, `name="robots" content="index, follow"`, `name="robots" content="`+robots+`"`, 1)
 	c.Data(status, "text/html; charset=utf-8", []byte(html))
 }
 
 func publicIndexPath(path string) bool {
-	switch path {
-	case "/", "/login", "/signin", "/start":
-		return true
-	}
-	return false
+	// The login and start aliases serve the same document as the public
+	// homepage. They stay reachable but are not independent search results.
+	return path == "/"
 }
 
 func (s *Server) robotsTxt(c *gin.Context) {
@@ -337,8 +342,6 @@ func (s *Server) sitemapXML(c *gin.Context) {
 	body := `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>` + origin + `/</loc></url>
-  <url><loc>` + origin + `/login</loc></url>
-  <url><loc>` + origin + `/signin</loc></url>
 </urlset>
 `
 	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(body))
