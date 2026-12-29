@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState, type AnimationEvent, type ChangeE
 import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api, peekCache } from "./api";
-import { captureJobStatusUpdated, identifyUser, resetUser } from "./analytics/posthog";
+import { captureJobStatusUpdated, identifyUser, resetUser, resetUserIfIdentified } from "./analytics/posthog";
 import {
   HINTS,
   LABELS,
@@ -381,7 +381,8 @@ export function Gate({ children }: { children: (me: SessionMe) => ReactNode }) {
   const firebaseUid = session.status === "in" ? session.me.firebaseUid : undefined;
   useEffect(() => {
     if (firebaseUid) identifyUser(firebaseUid);
-  }, [firebaseUid]);
+    else if (session.status === "out") resetUserIfIdentified();
+  }, [firebaseUid, session.status]);
   if (session.status === "loading") {
     return (
       <div className="page-loading">

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { AdminSignup, Gate, Home, Login } from "./hub";
 import { useSession } from "./session";
-import { identifyUser, resetUser } from "./analytics/posthog";
+import { identifyUser, resetUser, resetUserIfIdentified } from "./analytics/posthog";
 import { deferred } from "./test-deferred";
 
 vi.mock("./api", () => ({
@@ -31,12 +31,14 @@ vi.mock("./analytics/posthog", () => ({
   captureJobStatusUpdated: vi.fn(),
   identifyUser: vi.fn(),
   resetUser: vi.fn(),
+  resetUserIfIdentified: vi.fn(),
 }));
 
 const fetchApi = vi.mocked(api);
 const session = vi.mocked(useSession);
 const identify = vi.mocked(identifyUser);
 const reset = vi.mocked(resetUser);
+const resetIfIdentified = vi.mocked(resetUserIfIdentified);
 
 describe("auth pending", () => {
   beforeEach(() => {
@@ -44,6 +46,7 @@ describe("auth pending", () => {
     session.mockReset();
     identify.mockReset();
     reset.mockReset();
+    resetIfIdentified.mockReset();
   });
 
   it("scaffolds the gate while the session loads", () => {
@@ -67,6 +70,23 @@ describe("auth pending", () => {
     );
     expect(screen.getByText("secret board")).toBeVisible();
     await waitFor(() => expect(identify).toHaveBeenCalledWith("jobos-509314:firebase-uid"));
+    expect(resetIfIdentified).not.toHaveBeenCalled();
+  });
+
+  it("does not reset analytics on a signed-out gate load", async () => {
+    session.mockReturnValue({ status: "out", me: null });
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<Gate>{() => <p>secret board</p>}</Gate>} />
+          <Route path="/login" element={<p>login page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText("login page");
+    expect(identify).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(resetIfIdentified).toHaveBeenCalledTimes(1);
   });
 
   it("grays sign out until the request settles, then returns the idle label", async () => {

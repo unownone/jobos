@@ -103,6 +103,8 @@ services:
       JOBOS_RESUME_TRANSFER_SECRET: "${JOBOS_RESUME_TRANSFER_SECRET:-}"
       OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-jobos-hub}"
       OTEL_LOGS_EXPORTER: "${OTEL_LOGS_EXPORTER:-console}"
+      POSTHOG_KEY: "${POSTHOG_KEY:-}"
+      POSTHOG_HOST: "${POSTHOG_HOST:-https://eu.i.posthog.com}"
     volumes:
       - "blobs:/var/lib/jobos/blobs"
     extra_hosts:

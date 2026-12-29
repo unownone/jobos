@@ -40,11 +40,13 @@ describe("posthog analytics", () => {
 
   it("initializes in the browser with the shared taxonomy", async () => {
     const { initPostHog, syncAnalyticsRoute } = await import("./posthog");
-    expect(initPostHog({ VITE_POSTHOG_KEY: "phc_test", VITE_POSTHOG_HOST: "https://eu.i.posthog.com" })).toBe(true);
+    expect(initPostHog({ VITE_POSTHOG_KEY: "phc_test", VITE_POSTHOG_HOST: "https://eu.i.posthog.com" }, "jobs.ikr.one")).toBe(true);
     expect(init).toHaveBeenCalledWith(
       "phc_test",
       expect.objectContaining({
         api_host: "https://eu.i.posthog.com",
+        persistence: "localStorage+cookie",
+        cookieWinsOnConflict: true,
         cross_subdomain_cookie: true,
         person_profiles: "identified_only",
         capture_pageview: false,
@@ -53,6 +55,7 @@ describe("posthog analytics", () => {
         disable_session_recording: true,
       }),
     );
+    expect(init.mock.calls[0]?.[1]).not.toHaveProperty("defaults");
     expect(register).toHaveBeenCalledWith(
       expect.objectContaining({
         product: "jobos",
@@ -64,6 +67,46 @@ describe("posthog analytics", () => {
     syncAnalyticsRoute("/board", "?pipeline");
     expect(capture).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledWith("$pageview", { site_section: "jobs" });
+  });
+
+  it("keeps preview and local hosts off the production .ikr.one cookie", async () => {
+    const { initPostHog, sharesProductionCookie } = await import("./posthog");
+    expect(sharesProductionCookie("jobs.ikr.one")).toBe(true);
+    expect(sharesProductionCookie("preview.jobs.ikr.one")).toBe(false);
+    expect(sharesProductionCookie("localhost")).toBe(false);
+    expect(initPostHog({ VITE_POSTHOG_KEY: "phc_test" }, "preview.jobs.ikr.one")).toBe(true);
+    expect(init).toHaveBeenCalledWith(
+      "phc_test",
+      expect.objectContaining({
+        cookieWinsOnConflict: true,
+        cross_subdomain_cookie: false,
+      }),
+    );
+  });
+
+  it("stamps product and environment on every event after sanitizing", async () => {
+    const { initPostHog } = await import("./posthog");
+    expect(initPostHog({ VITE_POSTHOG_KEY: "phc_test" }, "jobs.ikr.one")).toBe(true);
+    const beforeSend = init.mock.calls[0]?.[1]?.before_send as (event: { properties?: Record<string, unknown> }) => {
+      properties?: Record<string, unknown>;
+    };
+    const sent = beforeSend({
+      properties: {
+        $current_url: "https://jobs.ikr.one/login?next=/home",
+        contact: "ada@example.com",
+      },
+    });
+    expect(sent.properties).toEqual(
+      expect.objectContaining({
+        $current_url: "https://jobs.ikr.one/login",
+        contact: "[redacted]",
+        product: "jobos",
+        product_name: "jobOS",
+        app_domain: "jobs.ikr.one",
+        environment: "development",
+        site_section: "landing",
+      }),
+    );
   });
 
   it("enables recording only for the exact string true and skips redirect aliases", async () => {
@@ -86,6 +129,12 @@ describe("posthog analytics", () => {
     identifyUser("firebase-uid");
     expect(identify).toHaveBeenCalledTimes(1);
     expect(identify).toHaveBeenCalledWith("firebase-uid");
+    expect(register).toHaveBeenCalledWith(
+      expect.objectContaining({
+        product: "jobos",
+        environment: "development",
+      }),
+    );
   });
 
   it("resets identity on logout and re-registers product properties", async () => {
@@ -104,6 +153,21 @@ describe("posthog analytics", () => {
     );
     identifyUser("firebase-uid");
     expect(identify).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not reset a signed-out first load that never identified", async () => {
+    const { initPostHog, resetUserIfIdentified } = await import("./posthog");
+    expect(initPostHog({ VITE_POSTHOG_KEY: "phc_test" })).toBe(true);
+    resetUserIfIdentified();
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("resets after this tab identified and the session later ends", async () => {
+    const { initPostHog, identifyUser, resetUserIfIdentified } = await import("./posthog");
+    expect(initPostHog({ VITE_POSTHOG_KEY: "phc_test" })).toBe(true);
+    identifyUser("firebase-uid");
+    resetUserIfIdentified();
+    expect(reset).toHaveBeenCalledTimes(1);
   });
 
   it("no-ops identify and reset when PostHog is not initialized", async () => {
