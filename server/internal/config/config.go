@@ -41,6 +41,11 @@ type Config struct {
 	FirebaseAPIKey      string
 	// CORSOrigins is a strict allow-list. Empty means no cross-origin cookies.
 	CORSOrigins []string
+
+	// PostHogKey enables server-side capture for backend-only actions such as MCP.
+	// Empty disables capture. This is the public project token, not a personal key.
+	PostHogKey  string
+	PostHogHost string
 }
 
 func Load() Config {
@@ -69,6 +74,8 @@ func Load() Config {
 		FirebaseAPIKey:      strings.TrimSpace(os.Getenv("FIREBASE_API_KEY")),
 		OpenSignup:          envOn("OPEN_SIGNUP"),
 		CORSOrigins:         splitComma(os.Getenv("HUB_CORS_ORIGINS")),
+		PostHogKey:          strings.TrimSpace(os.Getenv("POSTHOG_KEY")),
+		PostHogHost:         env("POSTHOG_HOST", "https://eu.i.posthog.com"),
 	}
 	for role, key := range map[string]string{
 		"discovery":   "BOARD_TOKEN_DISCOVERY",

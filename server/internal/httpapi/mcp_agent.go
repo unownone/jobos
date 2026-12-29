@@ -521,6 +521,9 @@ func (s *Server) handleRPC(c *gin.Context, grant agentflow.Grant, session *agent
 			work = false
 		}
 		s.auditRPC(c, *session, action, outcome, work)
+		if method == "tools/call" && id != nil {
+			s.captureMCPTool(grant, action, outcome)
+		}
 	}()
 	if strings.HasPrefix(method, "notifications/") || (id == nil && method != "initialize") {
 		return nil

@@ -13,6 +13,9 @@ export type PostHogEnv = {
 let initialized = false;
 let lastPageviewKey = "";
 let identifiedUid = "";
+let reconcilingIdentity = false;
+
+const NON_PRODUCTION_PERSISTENCE_NAME = "jobos_nonprod";
 
 export function readPostHogConfig(env: PostHogEnv = import.meta.env): { key: string; host: string; sessionRecording: boolean } | null {
   const key = String(env.VITE_POSTHOG_KEY ?? "").trim();
@@ -26,15 +29,48 @@ export function isPostHogReady(): boolean {
   return initialized;
 }
 
-export function initPostHog(env: PostHogEnv = import.meta.env): boolean {
+export function analyticsBaseProperties(
+  hostname = typeof window === "undefined" ? "" : window.location.hostname,
+  pathname = typeof window === "undefined" ? "/" : window.location.pathname,
+): {
+  product: "jobos";
+  product_name: "jobOS";
+  app_domain: "jobs.ikr.one";
+  environment: ReturnType<typeof getAnalyticsEnvironment>;
+  site_section: ReturnType<typeof getSiteSection>;
+} {
+  return {
+    product: "jobos",
+    product_name: "jobOS",
+    app_domain: "jobs.ikr.one",
+    environment: getAnalyticsEnvironment(hostname),
+    site_section: getSiteSection(pathname),
+  };
+}
+
+/** Production jobOS shares the .ikr.one cookie. Other hosts must not write it. */
+export function sharesProductionCookie(hostname: string): boolean {
+  return getAnalyticsEnvironment(hostname) === "production";
+}
+
+export function initPostHog(env: PostHogEnv = import.meta.env, hostname = typeof window === "undefined" ? "" : window.location.hostname): boolean {
   if (typeof window === "undefined") return false;
   if (initialized) return true;
   const config = readPostHogConfig(env);
   if (!config) return false;
 
+  const productionCookie = sharesProductionCookie(hostname);
   posthog.init(config.key, {
     api_host: config.host,
-    cross_subdomain_cookie: true,
+    // Keep the current capture surface. Do not adopt a defaults snapshot:
+    // later snapshots turn on extra recording and browser-detection behavior.
+    persistence: "localStorage+cookie",
+    cookieWinsOnConflict: true,
+    cross_subdomain_cookie: productionCookie,
+    // A host-only cookie still uses the default token name. posthog-js deletes
+    // both cookie scopes when that flag changes, so preview hosts need a
+    // different persistence name to leave the production .ikr.one cookie alone.
+    ...(productionCookie ? {} : { persistence_name: NON_PRODUCTION_PERSISTENCE_NAME }),
     person_profiles: "identified_only",
     capture_pageview: false,
     capture_pageleave: true,
@@ -45,29 +81,28 @@ export function initPostHog(env: PostHogEnv = import.meta.env): boolean {
     mask_personal_data_properties: true,
     before_send: (event) => {
       if (!event) return event;
-      const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+      restoreSignedInIdentity();
+      const path = typeof window !== "undefined" ? window.location.pathname : "/";
+      const host = typeof window !== "undefined" ? window.location.hostname : hostname;
       event.properties = {
         ...sanitizeAnalyticsProperties(event.properties as Record<string, unknown> | undefined),
-        site_section: getSiteSection(pathname),
+        ...analyticsBaseProperties(host, path),
       };
+      if (identifiedUid && event.properties) {
+        event.properties.distinct_id = identifiedUid;
+      }
       return event;
     },
   });
 
   initialized = true;
-  registerBaseProperties();
+  registerBaseProperties(hostname);
   return true;
 }
 
 export function registerBaseProperties(hostname = typeof window === "undefined" ? "" : window.location.hostname): void {
   if (!initialized) return;
-  posthog.register({
-    product: "jobos",
-    product_name: "jobOS",
-    app_domain: "jobs.ikr.one",
-    environment: getAnalyticsEnvironment(hostname),
-    site_section: getSiteSection(typeof window === "undefined" ? "/" : window.location.pathname),
-  });
+  posthog.register(analyticsBaseProperties(hostname, typeof window === "undefined" ? "/" : window.location.pathname));
 }
 
 export function syncAnalyticsRoute(pathname: string, search = ""): void {
@@ -102,15 +137,35 @@ export function rawFirebaseUid(value: string): string {
   return trimmed;
 }
 
+function currentDistinctId(): string {
+  if (typeof posthog.get_distinct_id !== "function") return "";
+  return String(posthog.get_distinct_id() ?? "").trim();
+}
+
+function restoreSignedInIdentity(): void {
+  if (!initialized || !identifiedUid || reconcilingIdentity) return;
+  const current = currentDistinctId();
+  if (!current || current === identifiedUid) return;
+  reconcilingIdentity = true;
+  try {
+    posthog.identify(identifiedUid);
+    registerBaseProperties();
+  } finally {
+    reconcilingIdentity = false;
+  }
+}
+
 export function identifyUser(uid: string): void {
   if (!initialized) return;
   const raw = rawFirebaseUid(uid);
   if (!raw) return;
-  if (identifiedUid === raw) return;
+  const current = currentDistinctId();
+  if (identifiedUid === raw && (!current || current === raw)) return;
   identifiedUid = raw;
   // Resume AI identifies with the raw Firebase UID only. jobOS redacts emails
   // from analytics properties, so person traits stay off this call.
   posthog.identify(raw);
+  registerBaseProperties();
 }
 
 export function resetUser(): void {
@@ -120,8 +175,16 @@ export function resetUser(): void {
   registerBaseProperties();
 }
 
+/** Reset only after this tab identified someone. A first signed-out load must
+ *  leave a sibling product's shared identity alone. */
+export function resetUserIfIdentified(): void {
+  if (!identifiedUid) return;
+  resetUser();
+}
+
 export function resetPostHogForTests(): void {
   initialized = false;
   lastPageviewKey = "";
   identifiedUid = "";
+  reconcilingIdentity = false;
 }
