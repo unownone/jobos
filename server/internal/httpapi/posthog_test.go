@@ -68,11 +68,12 @@ func TestCaptureMCPToolSendsProductTagsWithoutArguments(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if len(bodies) != 1 {
+		mu.Unlock()
 		t.Fatalf("captured %d", len(bodies))
 	}
 	got := bodies[0]
+	mu.Unlock()
 	if got["event"] != "mcp_tool_call" || got["distinct_id"] != "account:acct-1" {
 		t.Fatalf("event %#v", got)
 	}
@@ -89,8 +90,11 @@ func TestCaptureMCPToolSendsProductTagsWithoutArguments(t *testing.T) {
 
 	srv.captureMCPTool(agentflow.Grant{AccountID: "acct-1"}, "heartbeat", "ok")
 	time.Sleep(50 * time.Millisecond)
-	if len(bodies) != 1 {
-		t.Fatalf("heartbeat should stay untracked, got %d", len(bodies))
+	mu.Lock()
+	n := len(bodies)
+	mu.Unlock()
+	if n != 1 {
+		t.Fatalf("heartbeat should stay untracked, got %d", n)
 	}
 }
 

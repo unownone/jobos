@@ -5,6 +5,7 @@ const register = vi.fn();
 const capture = vi.fn();
 const identify = vi.fn();
 const reset = vi.fn();
+const get_distinct_id = vi.fn();
 
 vi.mock("posthog-js", () => ({
   default: {
@@ -13,6 +14,7 @@ vi.mock("posthog-js", () => ({
     capture,
     identify,
     reset,
+    get_distinct_id,
   },
 }));
 
@@ -23,6 +25,7 @@ describe("posthog analytics", () => {
     capture.mockReset();
     identify.mockReset();
     reset.mockReset();
+    get_distinct_id.mockReset();
     const { resetPostHogForTests } = await import("./posthog");
     resetPostHogForTests();
     vi.resetModules();
@@ -56,6 +59,7 @@ describe("posthog analytics", () => {
       }),
     );
     expect(init.mock.calls[0]?.[1]).not.toHaveProperty("defaults");
+    expect(init.mock.calls[0]?.[1]).not.toHaveProperty("persistence_name");
     expect(register).toHaveBeenCalledWith(
       expect.objectContaining({
         product: "jobos",
@@ -80,6 +84,7 @@ describe("posthog analytics", () => {
       expect.objectContaining({
         cookieWinsOnConflict: true,
         cross_subdomain_cookie: false,
+        persistence_name: "jobos_nonprod",
       }),
     );
   });
@@ -118,6 +123,21 @@ describe("posthog analytics", () => {
     syncAnalyticsRoute("/home");
     expect(capture).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledWith("$pageview", { site_section: "dashboard" });
+  });
+
+  it("restores the signed-in Firebase UID after a sibling changes the shared cookie", async () => {
+    const { initPostHog, identifyUser } = await import("./posthog");
+    expect(initPostHog({ VITE_POSTHOG_KEY: "phc_test" }, "jobs.ikr.one")).toBe(true);
+    identifyUser("firebase-uid");
+    get_distinct_id.mockReturnValue("sibling-anonymous-id");
+    const beforeSend = init.mock.calls[0]?.[1]?.before_send as (event: { properties?: Record<string, unknown> }) => {
+      properties?: Record<string, unknown>;
+    };
+    const sent = beforeSend({ properties: { distinct_id: "sibling-anonymous-id" } });
+    expect(identify).toHaveBeenCalledTimes(2);
+    expect(identify).toHaveBeenLastCalledWith("firebase-uid");
+    expect(sent.properties?.distinct_id).toBe("firebase-uid");
+    expect(sent.properties?.product).toBe("jobos");
   });
 
   it("identifies with the raw Firebase UID and skips repeats", async () => {

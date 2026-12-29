@@ -13,6 +13,9 @@ export type PostHogEnv = {
 let initialized = false;
 let lastPageviewKey = "";
 let identifiedUid = "";
+let reconcilingIdentity = false;
+
+const NON_PRODUCTION_PERSISTENCE_NAME = "jobos_nonprod";
 
 export function readPostHogConfig(env: PostHogEnv = import.meta.env): { key: string; host: string; sessionRecording: boolean } | null {
   const key = String(env.VITE_POSTHOG_KEY ?? "").trim();
@@ -64,6 +67,10 @@ export function initPostHog(env: PostHogEnv = import.meta.env, hostname = typeof
     persistence: "localStorage+cookie",
     cookieWinsOnConflict: true,
     cross_subdomain_cookie: productionCookie,
+    // A host-only cookie still uses the default token name. posthog-js deletes
+    // both cookie scopes when that flag changes, so preview hosts need a
+    // different persistence name to leave the production .ikr.one cookie alone.
+    ...(productionCookie ? {} : { persistence_name: NON_PRODUCTION_PERSISTENCE_NAME }),
     person_profiles: "identified_only",
     capture_pageview: false,
     capture_pageleave: true,
@@ -74,12 +81,16 @@ export function initPostHog(env: PostHogEnv = import.meta.env, hostname = typeof
     mask_personal_data_properties: true,
     before_send: (event) => {
       if (!event) return event;
+      restoreSignedInIdentity();
       const path = typeof window !== "undefined" ? window.location.pathname : "/";
       const host = typeof window !== "undefined" ? window.location.hostname : hostname;
       event.properties = {
         ...sanitizeAnalyticsProperties(event.properties as Record<string, unknown> | undefined),
         ...analyticsBaseProperties(host, path),
       };
+      if (identifiedUid && event.properties) {
+        event.properties.distinct_id = identifiedUid;
+      }
       return event;
     },
   });
@@ -126,11 +137,30 @@ export function rawFirebaseUid(value: string): string {
   return trimmed;
 }
 
+function currentDistinctId(): string {
+  if (typeof posthog.get_distinct_id !== "function") return "";
+  return String(posthog.get_distinct_id() ?? "").trim();
+}
+
+function restoreSignedInIdentity(): void {
+  if (!initialized || !identifiedUid || reconcilingIdentity) return;
+  const current = currentDistinctId();
+  if (!current || current === identifiedUid) return;
+  reconcilingIdentity = true;
+  try {
+    posthog.identify(identifiedUid);
+    registerBaseProperties();
+  } finally {
+    reconcilingIdentity = false;
+  }
+}
+
 export function identifyUser(uid: string): void {
   if (!initialized) return;
   const raw = rawFirebaseUid(uid);
   if (!raw) return;
-  if (identifiedUid === raw) return;
+  const current = currentDistinctId();
+  if (identifiedUid === raw && (!current || current === raw)) return;
   identifiedUid = raw;
   // Resume AI identifies with the raw Firebase UID only. jobOS redacts emails
   // from analytics properties, so person traits stay off this call.
@@ -156,4 +186,5 @@ export function resetPostHogForTests(): void {
   initialized = false;
   lastPageviewKey = "";
   identifiedUid = "";
+  reconcilingIdentity = false;
 }
