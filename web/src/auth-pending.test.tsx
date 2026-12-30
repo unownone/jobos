@@ -286,3 +286,43 @@ it("describes agent consent and only accepts local destinations", async () => {
   render(<MemoryRouter initialEntries={["/login?next="+encodeURIComponent(target)]}><Login /></MemoryRouter>);
   expect(await screen.findByText("Connect to jobOS")).toBeVisible();
 });
+
+it("offers new account creation when an unknown user clicks Continue with Google and signup is open", async () => {
+  const user = userEvent.setup();
+  const { ApiError } = await import("./api");
+  fetchApi.mockReset()
+    .mockResolvedValueOnce({enabled:true, signupOpen:true})
+    .mockRejectedValueOnce(new ApiError("unknown", 409, {}))
+    .mockResolvedValueOnce({});
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<Login />} />
+    <Route path="/onboarding" element={<p>Set up profile</p>} />
+  </Routes></MemoryRouter>);
+  const button = await screen.findByRole("button", { name: "Continue with Google" });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  const confirm = await screen.findByRole("button", { name: "Create new account" });
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  await user.click(confirm);
+  await screen.findByText("Set up profile");
+  expect(fetchApi).toHaveBeenLastCalledWith("/api/auth/firebase", {
+    method:"POST", body:JSON.stringify({action:"create", idToken:"verified"}),
+  });
+});
+
+it("explains why account linking is shown when an unknown Google user signs in while signup is closed", async () => {
+  const user = userEvent.setup();
+  const { ApiError } = await import("./api");
+  fetchApi.mockReset()
+    .mockResolvedValueOnce({enabled:true, signupOpen:false})
+    .mockRejectedValueOnce(new ApiError("unknown", 409, {}));
+  render(<MemoryRouter><Login /></MemoryRouter>);
+  const button = await screen.findByRole("button", { name: "Continue with Google" });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "No jobOS account is linked to this Google account, and new signups are closed. Sign in with your existing jobOS credentials to link it, or switch Google accounts.",
+  );
+  expect(screen.getByLabelText("Username or email")).toBeVisible();
+  expect(screen.getByLabelText("Password")).toBeVisible();
+});

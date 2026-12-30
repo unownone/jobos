@@ -199,3 +199,41 @@ func TestFirebaseGeneratedHandleAndClosedRegistration(t *testing.T) {
 		t.Fatalf("unexpected signup status %d", status)
 	}
 }
+
+func TestFirebaseDefaultOpenSignupAllowsNewUsers(t *testing.T) {
+	t.Setenv("FIREBASE_PROJECT_ID", "demo-project")
+	t.Setenv("FIREBASE_API_KEY", "key")
+	t.Setenv("OPEN_SIGNUP", "")
+
+	db := store.NewMemory()
+	telemetry.Init(telemetry.Options{Exporter: "none", ServiceName: "jobos-firebase-test"})
+	srv := New(config.Load(), db, blob.NewMemory(), cache.NewMemory(), realtime.New())
+	srv.verifyFirebase = func(_ context.Context, _, token string) (string, string, error) {
+		return token, token + "@example.org", nil
+	}
+	ts := httptest.NewServer(srv.Router())
+	defer ts.Close()
+
+	signupOpen := func() bool {
+		res, err := http.Get(ts.URL + "/api/auth/firebase")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var cfg struct{ SignupOpen bool }
+		if err := json.NewDecoder(res.Body).Decode(&cfg); err != nil {
+			t.Fatal(err)
+		}
+		return cfg.SignupOpen
+	}
+
+	if status, body := firebasePost(t, ts.Client(), ts.URL, `{"idToken":"first","action":"create"}`); status != http.StatusOK {
+		t.Fatalf("first create %d %s", status, body)
+	}
+	if !signupOpen() {
+		t.Fatal("expected signupOpen true by default when Firebase Auth is configured")
+	}
+	if status, body := firebasePost(t, ts.Client(), ts.URL, `{"idToken":"second","action":"create"}`); status != http.StatusOK {
+		t.Fatalf("second create %d %s", status, body)
+	}
+}

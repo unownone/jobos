@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 )
@@ -94,5 +95,56 @@ func TestFirebaseDiscoveryOptIn(t *testing.T) {
 		if err := cfg.ResolveFirebase(ctx); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestOpenSignupDefaults(t *testing.T) {
+	unset := func(t *testing.T, key string) {
+		t.Helper()
+		prev, ok := os.LookupEnv(key)
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if ok {
+				_ = os.Setenv(key, prev)
+			} else {
+				_ = os.Unsetenv(key)
+			}
+		})
+	}
+
+	cases := []struct {
+		name         string
+		authEnabled  string
+		projectID    string
+		apiKey       string
+		openSignup   string
+		setOpenEnv   bool
+		wantOpen     bool
+	}{
+		{"password-only default", "", "", "", "", false, false},
+		{"password-only explicit true", "", "", "", "true", true, true},
+		{"firebase enabled flag unset open signup", "true", "", "", "", false, true},
+		{"firebase project and key unset open signup", "", "demo-project", "key", "", false, true},
+		{"firebase enabled flag empty open signup", "true", "", "", "", true, true},
+		{"firebase enabled flag explicit false", "true", "", "", "false", true, false},
+		{"firebase enabled flag explicit 0", "true", "", "", "0", true, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("FIREBASE_AUTH_ENABLED", tc.authEnabled)
+			t.Setenv("FIREBASE_PROJECT_ID", tc.projectID)
+			t.Setenv("FIREBASE_API_KEY", tc.apiKey)
+			if tc.setOpenEnv {
+				t.Setenv("OPEN_SIGNUP", tc.openSignup)
+			} else {
+				unset(t, "OPEN_SIGNUP")
+			}
+			if got := Load().OpenSignup; got != tc.wantOpen {
+				t.Fatalf("Load().OpenSignup = %v, want %v", got, tc.wantOpen)
+			}
+		})
 	}
 }
