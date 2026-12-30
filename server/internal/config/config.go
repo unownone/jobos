@@ -32,7 +32,8 @@ type Config struct {
 	CompatTokens   map[string]string
 	BootstrapToken string
 
-	// OpenSignup allows accounts after the first admin exists. Default false.
+	// OpenSignup allows accounts after the first admin exists. Defaults to true
+	// when Firebase Auth is configured and false otherwise unless OPEN_SIGNUP is set.
 	OpenSignup          bool
 	FirestoreBoardSync  bool
 	FirebaseAuthEnabled bool
@@ -49,6 +50,10 @@ type Config struct {
 }
 
 func Load() Config {
+	firebaseAuth := envOn("FIREBASE_AUTH_ENABLED")
+	firebaseProject := strings.TrimSpace(os.Getenv("FIREBASE_PROJECT_ID"))
+	firebaseAPIKey := strings.TrimSpace(os.Getenv("FIREBASE_API_KEY"))
+	firebaseConfigured := firebaseAuth || firebaseProject != "" || firebaseAPIKey != ""
 	cfg := Config{
 		Addr:                listenAddr(),
 		PublicURL:           publicURLFromEnv(),
@@ -68,11 +73,11 @@ func Load() Config {
 		CompatTokens:        map[string]string{},
 		BootstrapToken:      strings.TrimSpace(os.Getenv("HUB_BOOTSTRAP_TOKEN")),
 		FirestoreBoardSync:  envOn("FIRESTORE_BOARD_SYNC"),
-		FirebaseAuthEnabled: envOn("FIREBASE_AUTH_ENABLED"),
+		FirebaseAuthEnabled: firebaseAuth,
 		FirebaseWebAppID:    strings.TrimSpace(os.Getenv("FIREBASE_WEB_APP_ID")),
-		FirebaseProjectID:   strings.TrimSpace(os.Getenv("FIREBASE_PROJECT_ID")),
-		FirebaseAPIKey:      strings.TrimSpace(os.Getenv("FIREBASE_API_KEY")),
-		OpenSignup:          envOn("OPEN_SIGNUP"),
+		FirebaseProjectID:   firebaseProject,
+		FirebaseAPIKey:      firebaseAPIKey,
+		OpenSignup:          envOnDefault("OPEN_SIGNUP", firebaseConfigured),
 		CORSOrigins:         splitComma(os.Getenv("HUB_CORS_ORIGINS")),
 		PostHogKey:          strings.TrimSpace(os.Getenv("POSTHOG_KEY")),
 		PostHogHost:         env("POSTHOG_HOST", "https://eu.i.posthog.com"),
@@ -98,6 +103,14 @@ func envOn(key string) bool {
 	default:
 		return false
 	}
+}
+
+func envOnDefault(key string, fallback bool) bool {
+	raw, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return fallback
+	}
+	return envOn(key)
 }
 
 func splitComma(raw string) []string {

@@ -98,7 +98,12 @@ export function SignIn({config}: {config: GoogleConfig}) {
         await finish(action, google);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409 && action === "login") {
-          move(canCreate ? "choose" : "link");
+          if (canCreate) {
+            move("choose");
+          } else {
+            move("link");
+            setError("No jobOS account is linked to this Google account, and new signups are closed. Sign in with your existing jobOS credentials to link it, or switch Google accounts.");
+          }
           return;
         }
         if (err instanceof ApiError && err.status === 401) {
