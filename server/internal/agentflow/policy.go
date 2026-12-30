@@ -114,17 +114,44 @@ func EvaluateLane(session SessionView, lane string) map[string]any {
 	}
 }
 
-// Restrict the reserved name to ChatGPT callback destinations. This does
-// not authenticate the registrant or waive consent.
-var chatGPTCallback = regexp.MustCompile(`^https://chatgpt\.com/(connector_platform_oauth_redirect|connector/oauth/[A-Za-z0-9_-]+)$`)
+// Restrict reserved client names to their official callback destinations.
+// This does not authenticate the registrant or waive consent.
+var (
+	chatGPTCallback        = regexp.MustCompile(`^https://chatgpt\.com/(connector_platform_oauth_redirect|connector/oauth/[A-Za-z0-9_-]+)$`)
+	openAIAppsCallback     = regexp.MustCompile(`^https://platform\.openai\.com/apps-manage/oauth$`)
+	codexConnectorCallback = regexp.MustCompile(`^codex://connector/oauth_callback$`)
+	claudeAICallback       = regexp.MustCompile(`^https://claude\.ai/api/mcp/auth_callback$`)
+	claudeComCallback      = regexp.MustCompile(`^https://claude\.com/api/mcp/auth_callback$`)
+	claudeNativeCallback   = regexp.MustCompile(`^claude://claude\.ai/(mcp-auth-callback/sdk|settings/connectors)$`)
+)
 
-func chatGPTCallbacksOnly(redirects []string) bool {
+func KnownClientCallbacksAllowed(name string, redirects []string) bool {
+	if len(redirects) == 0 {
+		return false
+	}
+	var allowed []*regexp.Regexp
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "chatgpt", "openai":
+		allowed = []*regexp.Regexp{chatGPTCallback, openAIAppsCallback, codexConnectorCallback}
+	case "claude", "claude desktop", "anthropic":
+		allowed = []*regexp.Regexp{claudeAICallback, claudeComCallback, claudeNativeCallback}
+	default:
+		return false
+	}
 	for _, uri := range redirects {
-		if !chatGPTCallback.MatchString(uri) {
+		text := strings.TrimSpace(uri)
+		matched := false
+		for _, re := range allowed {
+			if re.MatchString(text) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
 			return false
 		}
 	}
-	return len(redirects) > 0
+	return true
 }
 
 func RedirectURIAllowed(uri string) bool {

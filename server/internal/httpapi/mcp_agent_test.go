@@ -63,10 +63,20 @@ func TestAgentMCPConnect(t *testing.T) {
 		t.Fatal("metadata")
 	}
 	denied, _ := client.Get(ts.URL + "/mcp")
-	if denied.StatusCode != 405 {
-		t.Fatalf("get mcp %d", denied.StatusCode)
+	if denied.StatusCode != 401 || !strings.Contains(denied.Header.Get("WWW-Authenticate"), "oauth-protected-resource") {
+		t.Fatalf("unauthenticated get mcp %d %s", denied.StatusCode, denied.Header.Get("WWW-Authenticate"))
 	}
 	denied.Body.Close()
+	authedGetReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/mcp", nil)
+	authedGetReq.Header.Set("Authorization", "Bearer "+access)
+	authedGet, err := http.DefaultClient.Do(authedGetReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authedGet.StatusCode != 405 || authedGet.Header.Get("Allow") != "POST, DELETE" {
+		t.Fatalf("authenticated get mcp %d Allow=%q", authedGet.StatusCode, authedGet.Header.Get("Allow"))
+	}
+	authedGet.Body.Close()
 
 	init := mcpCall(t, ts.URL, access, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"Cursor"}}}`)
 	session := init.Header.Get("Mcp-Session-Id")

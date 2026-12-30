@@ -79,9 +79,10 @@ func (s *Server) oauthMetadata(c *gin.Context) {
 		"issuer": origin, "authorization_endpoint": origin + "/oauth/authorize",
 		"token_endpoint": origin + "/oauth/token", "registration_endpoint": origin + "/oauth/register",
 		"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"},
-		"code_challenge_methods_supported":      []string{"S256"},
-		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_post"},
-		"scopes_supported":                      []string{"jobos"},
+		"code_challenge_methods_supported":               []string{"S256"},
+		"token_endpoint_auth_methods_supported":          []string{"none", "client_secret_post", "client_secret_basic"},
+		"authorization_response_iss_parameter_supported": true,
+		"scopes_supported":                               []string{"jobos"},
 	})
 }
 
@@ -161,7 +162,7 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 			oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
 			return
 		}
-		c.Redirect(http.StatusFound, agentflow.WithQuery(redirectURI, map[string]string{"code": code, "state": c.Query("state")}))
+		c.Redirect(http.StatusFound, agentflow.WithQuery(redirectURI, map[string]string{"code": code, "state": c.Query("state"), "iss": strings.TrimRight(s.publicURL(c), "/")}))
 		return
 	}
 	csrf := random(18)
@@ -173,7 +174,7 @@ func (s *Server) oauthAuthorizeGet(c *gin.Context) {
 	}
 	var page bytes.Buffer
 	err = consentPage.Execute(&page, gin.H{
-		"Name": client.Name, "Host": redirectHost(redirectURI), "Warn": agentflow.ImpersonatesClient(client.Name),
+		"Name": client.Name, "Host": redirectHost(redirectURI), "Warn": agentflow.ImpersonatesClient(client.Name) && !agentflow.KnownClientCallbacksAllowed(client.Name, []string{redirectURI}),
 		"CSRF": csrf, "ID": c.Query("client_id"), "Redirect": redirectURI,
 		"Challenge": c.Query("code_challenge"), "State": c.Query("state"), "Scope": scope,
 	})
@@ -242,7 +243,7 @@ func (s *Server) oauthAuthorizePost(c *gin.Context) {
 		return
 	}
 	if body["decision"] == "deny" {
-		c.Redirect(http.StatusFound, agentflow.WithQuery(body["redirect_uri"], map[string]string{"error": "access_denied", "state": body["state"]}))
+		c.Redirect(http.StatusFound, agentflow.WithQuery(body["redirect_uri"], map[string]string{"error": "access_denied", "state": body["state"], "iss": strings.TrimRight(s.publicURL(c), "/")}))
 		return
 	}
 	if body["decision"] != "approve" {
@@ -260,7 +261,7 @@ func (s *Server) oauthAuthorizePost(c *gin.Context) {
 		oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
 		return
 	}
-	c.Redirect(http.StatusFound, agentflow.WithQuery(body["redirect_uri"], map[string]string{"code": code, "state": body["state"]}))
+	c.Redirect(http.StatusFound, agentflow.WithQuery(body["redirect_uri"], map[string]string{"code": code, "state": body["state"], "iss": strings.TrimRight(s.publicURL(c), "/")}))
 }
 
 func (s *Server) oauthToken(c *gin.Context) {
@@ -274,7 +275,26 @@ func (s *Server) oauthToken(c *gin.Context) {
 			form[key] = values[0]
 		}
 	}
-	clientID := strings.TrimSpace(form["client_id"])
+	basicID, basicSecret, hasBasic := c.Request.BasicAuth()
+	if hasBasic {
+		if decoded, err := url.QueryUnescape(basicID); err == nil {
+			basicID = decoded
+		}
+		if decoded, err := url.QueryUnescape(basicSecret); err == nil {
+			basicSecret = decoded
+		}
+		basicID = strings.TrimSpace(basicID)
+	}
+	formClientID := strings.TrimSpace(form["client_id"])
+	formSecret := form["client_secret"]
+	if hasBasic && formClientID != "" && basicID != formClientID {
+		oauthFail(c, 401, "invalid_client", "client_id mismatch")
+		return
+	}
+	clientID := formClientID
+	if hasBasic {
+		clientID = basicID
+	}
 	if s.authLocked(c, "token", clientID) {
 		c.Header("Retry-After", "60")
 		oauthFail(c, 429, "temporarily_unavailable", "too many attempts")
@@ -285,7 +305,18 @@ func (s *Server) oauthToken(c *gin.Context) {
 		oauthFail(c, http.StatusInternalServerError, "server_error", "OAuth storage unavailable")
 		return
 	}
-	if !ok || !s.flow().SecretOK(client, form["client_secret"]) {
+	authOK := false
+	if ok {
+		switch client.AuthMethod {
+		case "client_secret_basic":
+			authOK = hasBasic && formSecret == "" && s.flow().SecretOK(client, basicSecret)
+		case "client_secret_post":
+			authOK = !hasBasic && s.flow().SecretOK(client, formSecret)
+		case "none":
+			authOK = !hasBasic || (basicSecret == "" && formSecret == "")
+		}
+	}
+	if !ok || !authOK {
 		s.noteAuthFailure(c, "token", clientID)
 		oauthFail(c, 401, "invalid_client", "unknown client")
 		return
@@ -392,6 +423,15 @@ func (s *Server) mcpPost(c *gin.Context) {
 }
 
 func (s *Server) mcpGet(c *gin.Context) {
+	_, reason := s.resolveMCPGrant(c, bearerToken(c))
+	if reason != "" {
+		if reason == "storage_error" {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "OAuth storage unavailable"})
+			return
+		}
+		s.mcpUnauthorized(c, reason)
+		return
+	}
 	c.Header("Allow", "POST, DELETE")
 	c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "use POST for MCP"})
 }
@@ -554,7 +594,7 @@ func (s *Server) handleRPC(c *gin.Context, grant agentflow.Grant, session *agent
 			s.flow().UpdateSession(*session)
 		}
 		version := strAny(params["protocolVersion"])
-		if version != "2025-06-18" && version != "2025-03-26" && version != "2024-11-05" {
+		if version != "2025-11-25" && version != "2025-06-18" && version != "2025-03-26" && version != "2024-11-05" {
 			version = "2025-03-26"
 		}
 		return gin.H{"jsonrpc": "2.0", "id": id, "result": gin.H{

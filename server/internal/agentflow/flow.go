@@ -154,14 +154,14 @@ func (f *Flow) RegisterClient(name, method string, redirects []string) (map[stri
 	if method == "" {
 		method = "none"
 	}
-	if method != "none" && method != "client_secret_post" {
-		return nil, errors.New("token_endpoint_auth_method must be none or client_secret_post")
+	if method != "none" && method != "client_secret_post" && method != "client_secret_basic" {
+		return nil, errors.New("token_endpoint_auth_method must be none, client_secret_post, or client_secret_basic")
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "AI client"
 	}
-	if ImpersonatesClient(name) && !(strings.EqualFold(name, "ChatGPT") && chatGPTCallbacksOnly(redirects)) {
+	if ImpersonatesClient(name) && !KnownClientCallbacksAllowed(name, redirects) {
 		return nil, errors.New("client_name must not impersonate a known app")
 	}
 	if len(name) > 120 {
@@ -183,7 +183,7 @@ func (f *Flow) RegisterClient(name, method string, redirects []string) (map[stri
 	id := clientPrefix + token(24)
 	secret := ""
 	hash := ""
-	if method == "client_secret_post" {
+	if method == "client_secret_post" || method == "client_secret_basic" {
 		secret = "jhmcp_cs_" + token(32)
 		hash = sha(secret)
 	}
