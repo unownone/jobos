@@ -25,22 +25,66 @@ import (
 func TestChatGPTRegistration(t *testing.T) {
 	ts := testServer(t)
 	defer ts.Close()
-	const stable = "https://chatgpt.com/connector_platform_oauth_redirect"
-	const scoped = "https://chatgpt.com/connector/oauth/abc-123_xyz"
+	const (
+		cgptStable   = "https://chatgpt.com/connector_platform_oauth_redirect"
+		cgptScoped   = "https://chatgpt.com/connector/oauth/abc-123_xyz"
+		openaiApps   = "https://platform.openai.com/apps-manage/oauth"
+		codexNative  = "codex://connector/oauth_callback"
+		claudeAI     = "https://claude.ai/api/mcp/auth_callback"
+		claudeCom    = "https://claude.com/api/mcp/auth_callback"
+		claudeSDK    = "claude://claude.ai/mcp-auth-callback/sdk"
+		claudeConns  = "claude://claude.ai/settings/connectors"
+		loopbackCB   = "http://127.0.0.1:9/cb"
+		httpsOtherCB = "https://example.org/cb"
+		nativeOther  = "cursor://anysphere.cursor-retrieval/oauth/callback"
+	)
 	for _, tc := range []struct {
 		name      string
 		redirects []string
 		want      int
 	}{
-		{"ChatGPT", []string{stable}, 201},
-		{"ChatGPT", []string{scoped}, 201},
-		{"ChatGPT", []string{stable, "https://example.org/cb"}, 400},
+		// Official ChatGPT / OpenAI callbacks
+		{"ChatGPT", []string{cgptStable}, 201},
+		{"ChatGPT", []string{cgptScoped}, 201},
+		{"ChatGPT", []string{openaiApps}, 201},
+		{"ChatGPT", []string{codexNative}, 201},
+		{"OpenAI", []string{cgptStable}, 201},
+		{"OpenAI", []string{cgptScoped}, 201},
+		{"OpenAI", []string{openaiApps}, 201},
+		{"OpenAI", []string{codexNative}, 201},
+		// Official Claude / Claude Desktop / Anthropic callbacks
+		{"Claude", []string{claudeAI}, 201},
+		{"Claude", []string{claudeCom}, 201},
+		{"Claude", []string{claudeSDK}, 201},
+		{"Claude", []string{claudeConns}, 201},
+		{"Claude Desktop", []string{claudeAI}, 201},
+		{"Claude Desktop", []string{claudeCom}, 201},
+		{"Claude Desktop", []string{claudeSDK}, 201},
+		{"Claude Desktop", []string{claudeConns}, 201},
+		{"Anthropic", []string{claudeAI}, 201},
+		{"Anthropic", []string{claudeCom}, 201},
+		{"Anthropic", []string{claudeSDK}, 201},
+		{"Anthropic", []string{claudeConns}, 201},
+		// Non-reserved clients
+		{"Cursor", []string{loopbackCB}, 201},
+		{"Cursor", []string{nativeOther}, 201},
+		{"Claude Code", []string{loopbackCB}, 201},
+		{"Codex", []string{loopbackCB}, 201},
+		{"Grok", []string{httpsOtherCB}, 201},
+		{"Gemini", []string{httpsOtherCB}, 201},
+		// Spoofing / mismatched / invalid callbacks
+		{"ChatGPT", []string{cgptStable, httpsOtherCB}, 400},
 		{"ChatGPT", []string{"https://chatgpt.com.example.org/connector/oauth/id"}, 400},
-		{"ChatGPT", []string{"http://127.0.0.1:9/cb"}, 400},
-		{"ChatGPT", []string{scoped + "/extra"}, 400},
-		{"ChatGPT", []string{stable + "?next=x"}, 400},
-		{"OpenAI", []string{stable}, 400},
-		{"Claude", []string{stable}, 400},
+		{"ChatGPT", []string{loopbackCB}, 400},
+		{"ChatGPT", []string{cgptScoped + "/extra"}, 400},
+		{"ChatGPT", []string{cgptStable + "?next=x"}, 400},
+		{"ChatGPT", []string{claudeAI}, 400},
+		{"Claude", []string{cgptStable}, 400},
+		{"Claude", []string{loopbackCB}, 400},
+		{"Claude", []string{httpsOtherCB}, 400},
+		{"Claude", []string{claudeAI + "/extra"}, 400},
+		{"Claude", []string{claudeAI + "?next=x"}, 400},
+		{"Claude (Official)", []string{claudeAI}, 400},
 	} {
 		body, err := json.Marshal(map[string]any{"client_name": tc.name, "redirect_uris": tc.redirects, "token_endpoint_auth_method": "client_secret_post"})
 		if err != nil {
@@ -52,6 +96,203 @@ func TestChatGPTRegistration(t *testing.T) {
 			t.Errorf("%s %v: got %d, want %d", tc.name, tc.redirects, res.StatusCode, tc.want)
 		}
 	}
+}
+
+func TestOAuthClientSecretBasicAndISS(t *testing.T) {
+	ts := testServer(t)
+	defer ts.Close()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	// Verify authorization server metadata advertises client_secret_basic and RFC 9207 iss support.
+	metaRes, err := client.Get(ts.URL + "/.well-known/oauth-authorization-server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta map[string]any
+	if err := json.NewDecoder(metaRes.Body).Decode(&meta); err != nil {
+		t.Fatal(err)
+	}
+	metaRes.Body.Close()
+	if meta["authorization_response_iss_parameter_supported"] != true {
+		t.Fatalf("missing authorization_response_iss_parameter_supported in %v", meta)
+	}
+	methodsRaw, _ := json.Marshal(meta["token_endpoint_auth_methods_supported"])
+	if !strings.Contains(string(methodsRaw), `"client_secret_basic"`) {
+		t.Fatalf("missing client_secret_basic in %s", methodsRaw)
+	}
+
+	res := postJSON(t, client, ts.URL+"/api/auth/signup", `{"username":"basicada","password":"long-enough"}`, "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("signup %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
+
+	// Register an official Claude client with client_secret_basic and verify consent has no impersonation warning.
+	claudeCB := "https://claude.ai/api/mcp/auth_callback"
+	regBody, _ := json.Marshal(map[string]any{
+		"client_name":                "Claude",
+		"redirect_uris":              []string{claudeCB},
+		"token_endpoint_auth_method": "client_secret_basic",
+	})
+	res = postJSON(t, client, ts.URL+"/oauth/register", string(regBody), "")
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("register basic %d %s", res.StatusCode, readBody(res))
+	}
+	var reg map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&reg); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	clientID := reg["client_id"].(string)
+	clientSecret := reg["client_secret"].(string)
+	if clientSecret == "" {
+		t.Fatalf("expected client_secret for client_secret_basic: %v", reg)
+	}
+
+	verifier := strings.Repeat("v", 64)
+	challenge := agentflow.PKCSES256(verifier)
+	hop := *client
+	hop.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	authURL := ts.URL + "/oauth/authorize?client_id=" + url.QueryEscape(clientID) +
+		"&redirect_uri=" + url.QueryEscape(claudeCB) +
+		"&code_challenge=" + url.QueryEscape(challenge) + "&code_challenge_method=S256&state=st1"
+	res, err = hop.Get(authURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := readBody(res)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("consent status %d %s", res.StatusCode, page)
+	}
+	if strings.Contains(page, "Its name may impersonate a known app.") {
+		t.Fatalf("verified Claude callback should not show impersonation warning")
+	}
+	if !strings.Contains(page, "claude.ai") {
+		t.Fatalf("consent page should still display redirect host")
+	}
+	csrf := csrfFromHTML(page)
+	if csrf == "" {
+		t.Fatalf("missing csrf in consent page")
+	}
+
+	// Approve and verify iss query param on redirect.
+	form := url.Values{
+		"_csrf": {csrf}, "client_id": {clientID}, "redirect_uri": {claudeCB},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "state": {"st1"},
+		"scope": {"jobos"}, "decision": {"approve"},
+	}
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/oauth/authorize", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err = hop.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	loc, err := url.Parse(res.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loc.Query().Get("iss") != ts.URL {
+		t.Fatalf("authorize approve redirect iss=%q want %q (%s)", loc.Query().Get("iss"), ts.URL, loc.String())
+	}
+	code := loc.Query().Get("code")
+	if code == "" {
+		t.Fatalf("missing code in %s", loc.String())
+	}
+
+	// Token exchange helpers
+	postToken := func(vals url.Values, useBasic bool, bUser, bPass string) *http.Response {
+		t.Helper()
+		r, err := http.NewRequest(http.MethodPost, ts.URL+"/oauth/token", strings.NewReader(vals.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if useBasic {
+			r.SetBasicAuth(bUser, bPass)
+		}
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	baseForm := func() url.Values {
+		return url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {claudeCB}, "code_verifier": {verifier}}
+	}
+
+	// Wrong secret via Basic auth -> 401
+	res = postToken(baseForm(), true, url.QueryEscape(clientID), url.QueryEscape("wrong-secret"))
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong basic secret: got %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
+
+	// Mismatched Basic auth and form client_id -> 401
+	mismatch := baseForm()
+	mismatch.Set("client_id", "jhmcp_cid_other")
+	res = postToken(mismatch, true, url.QueryEscape(clientID), url.QueryEscape(clientSecret))
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("mismatched client_id: got %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
+
+	// POST secret instead of Basic auth for client_secret_basic client -> 401
+	postMethod := baseForm()
+	postMethod.Set("client_id", clientID)
+	postMethod.Set("client_secret", clientSecret)
+	res = postToken(postMethod, false, "", "")
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("post auth on basic client: got %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
+
+	// Valid Basic auth (URL-encoded per RFC 6749 §2.3.1) -> 200
+	res = postToken(baseForm(), true, url.QueryEscape(clientID), url.QueryEscape(clientSecret))
+	body := readBody(res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(body, "jhmcp_at_") {
+		t.Fatalf("valid basic exchange: %d %s", res.StatusCode, body)
+	}
+	var tok map[string]any
+	_ = json.Unmarshal([]byte(body), &tok)
+	access := tok["access_token"].(string)
+
+	// MCP initialize accepts protocolVersion 2025-11-25.
+	initRes := mcpCall(t, ts.URL, access, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"Claude"}}}`)
+	initBody := readBody(initRes)
+	if initRes.StatusCode != http.StatusOK || !strings.Contains(initBody, `"protocolVersion":"2025-11-25"`) {
+		t.Fatalf("initialize 2025-11-25: %d %s", initRes.StatusCode, initBody)
+	}
+
+	// Pre-consented GET redirect also carries iss.
+	res, err = hop.Get(authURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusFound {
+		t.Fatalf("pre-consented redirect status %d", res.StatusCode)
+	}
+	loc, _ = url.Parse(res.Header.Get("Location"))
+	if loc.Query().Get("iss") != ts.URL {
+		t.Fatalf("pre-consented redirect iss=%q want %q", loc.Query().Get("iss"), ts.URL)
+	}
+
+	// Public ("none") client rejects Basic auth with a wrong non-empty secret.
+	pubRes := postJSON(t, client, ts.URL+"/oauth/register", `{"client_name":"Cursor","redirect_uris":["http://127.0.0.1:9/cb"],"token_endpoint_auth_method":"none"}`, "")
+	var pubReg map[string]any
+	if err := json.NewDecoder(pubRes.Body).Decode(&pubReg); err != nil {
+		t.Fatal(err)
+	}
+	pubRes.Body.Close()
+	pubID := pubReg["client_id"].(string)
+	res = postToken(url.Values{"grant_type": {"authorization_code"}, "code": {"x"}, "redirect_uri": {"http://127.0.0.1:9/cb"}, "code_verifier": {verifier}}, true, pubID, "unexpected")
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("none client with basic secret: got %d %s", res.StatusCode, readBody(res))
+	}
+	res.Body.Close()
 }
 
 func TestOAuthPersistsAcrossReload(t *testing.T) {
